@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.RemoveCircle
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Share
@@ -1118,42 +1119,90 @@ fun ProfileWalletScreen(
                 }
             }
 
-            // Wallet History
-            if (walletLogs.isNotEmpty()) {
-                item {
+            // Organized Customer Wallet Transaction History (always visible)
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        text = "سجل المحفظة",
+                        text = "سجل العمليات (إضافة / خصم)",
                         style = MaterialTheme.typography.titleMedium,
-                        color = HarajTextPrimary,
-                        modifier = Modifier.padding(top = 4.dp)
+                        fontWeight = FontWeight.Bold,
+                        color = HarajTextPrimary
                     )
-                }
-                items(walletLogs.take(8), key = { it.id }) { log ->
                     Surface(
                         shape = RoundedCornerShape(10.dp),
+                        color = HarajBlueSoft
+                    ) {
+                        Text(
+                            text = "${walletLogs.size} عملية",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = HarajBlue,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+            if (walletLogs.isEmpty()) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
                         color = Color.White,
                         border = BorderStroke(0.6.dp, HarajDivider),
                         modifier = Modifier.fillMaxWidth()
                     ) {
+                        Text(
+                            text = "لا توجد عمليات مسجلة في محفظتك بعد. اشحن النقاط أو شاهد إعلاناً لتربح 5 نقاط مجاناً!",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = HarajTextSecondary,
+                            modifier = Modifier.padding(14.dp)
+                        )
+                    }
+                }
+            } else {
+                items(walletLogs.take(20), key = { it.id }) { log ->
+                    val isCredit = log.delta >= 0
+                    val accent = if (isCredit) HarajPriceGreen else HarajPinnedAmber
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color.White,
+                        border = BorderStroke(0.7.dp, accent.copy(alpha = 0.25f)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Row(
                             modifier = Modifier.padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            Icon(
+                                imageVector = if (isCredit) Icons.Filled.AddCircle else Icons.Filled.RemoveCircle,
+                                contentDescription = if (isCredit) "إضافة نقاط" else "خصم نقاط",
+                                tint = accent,
+                                modifier = Modifier.size(22.dp)
+                            )
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(log.title, style = MaterialTheme.typography.bodyMedium, color = HarajTextPrimary)
+                                Text(log.title, style = MaterialTheme.typography.bodyMedium, color = HarajTextPrimary, fontWeight = FontWeight.Medium)
                                 Text(
-                                    text = HarajConstants.formatRelativeTimeArabic(log.createdAt),
+                                    text = "${if (isCredit) "إضافة" else "خصم"} • ${HarajConstants.formatRelativeTimeArabic(log.createdAt)}",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = HarajTextSecondary
                                 )
                             }
-                            Text(
-                                text = if (log.delta >= 0) "+${log.delta}" else "${log.delta}",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                color = if (log.delta >= 0) HarajPriceGreen else HarajPinnedAmber
-                            )
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = accent.copy(alpha = 0.14f)
+                            ) {
+                                Text(
+                                    text = if (isCredit) "+${log.delta} ن" else "${log.delta} ن",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accent,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
                         }
                     }
                 }

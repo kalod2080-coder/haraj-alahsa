@@ -14,6 +14,7 @@
         "points": { "type": "integer", "description": "Unified alias for wallet points." },
         "phone": { "type": "string", "description": "Optional phone number (05xxxxxxxx)." },
         "defaultDistrict": { "type": "string", "description": "Preferred Al-Ahsa district." },
+        "isVerified": { "type": "boolean", "description": "Whether the customer account is verified by administration." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
         "lastLoginAt": { "type": "string", "format": "date-time", "description": "Server timestamp of the user's most recent login or signup." }
@@ -160,6 +161,8 @@
         "sellerName": { "type": "string" },
         "participantUids": { "type": "array" },
         "lastMessage": { "type": "string" },
+        "lastSenderId": { "type": "string" },
+        "lastSenderName": { "type": "string" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -167,12 +170,17 @@
     },
     "ChatMessage": {
       "title": "ChatMessage",
-      "description": "Single message inside a conversation.",
+      "description": "Single text or multimedia message inside a conversation.",
       "type": "object",
       "properties": {
         "senderId": { "type": "string" },
         "senderName": { "type": "string" },
         "text": { "type": "string" },
+        "messageType": { "type": "string", "enum": ["text", "image", "audio", "video"] },
+        "mediaData": { "type": "string" },
+        "mediaMime": { "type": "string" },
+        "localMediaUri": { "type": "string" },
+        "audioDurationSec": { "type": "integer" },
         "participantUids": { "type": "array" },
         "createdAt": { "type": "string", "format": "date-time" }
       },

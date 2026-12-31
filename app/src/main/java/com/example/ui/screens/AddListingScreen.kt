@@ -1,12 +1,17 @@
 package com.example.ui.screens
 
+import android.graphics.Bitmap
 import android.net.Uri
+import android.widget.MediaController
+import android.widget.Toast
+import android.widget.VideoView
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,7 +34,9 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -37,14 +44,23 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Handshake
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -56,10 +72,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -68,22 +88,30 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
+import com.example.core.ListingMediaStore
 import com.example.data.AiListingDraft
 import com.example.data.HarajConstants
 import com.example.data.PIN_COST_POINTS
 import com.example.ui.components.AhsaMapCard
 import com.example.ui.theme.HarajBlue
+import com.example.ui.theme.HarajBlueSoft
 import com.example.ui.theme.HarajPinnedAmber
 import com.example.ui.theme.HarajPriceGreen
 import com.example.ui.theme.HarajPriceGreenSoft
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val IMAGE_PRESETS = listOf(
     "img_ahsa_car" to "سيارة",
@@ -110,9 +138,12 @@ fun AddListingScreen(
         latitude: Double,
         longitude: Double,
         pinListing: Boolean,
-        commissionPledged: Boolean
+        commissionPledged: Boolean,
+        photoUris: List<Uri>,
+        videoUri: Uri?
     ) -> Unit
 ) {
+    val context = LocalContext.current
     var currentStep by remember { mutableIntStateOf(1) }
     BackHandler {
         if (currentStep > 1) currentStep -= 1 else onBack()
@@ -125,7 +156,16 @@ fun AddListingScreen(
     var selectedCategory by remember { mutableStateOf("سيارات") }
     var selectedDistrict by remember { mutableStateOf("الهفوف") }
     var selectedImageKey by remember { mutableStateOf("img_ahsa_car") }
-    var pickedPhotoUri by remember { mutableStateOf<Uri?>(null) }
+
+    val pickedPhotoUris = remember { mutableStateListOf<Uri>() }
+    var pickedVideoUri by remember { mutableStateOf<Uri?>(null) }
+    var videoThumbnail by remember { mutableStateOf<Bitmap?>(null) }
+    var videoDurationLabel by remember { mutableStateOf("فيديو قصير") }
+    var showVideoSourceDialog by remember { mutableStateOf(false) }
+    var showVideoPlayerDialog by remember { mutableStateOf(false) }
+
+    var pendingCameraImageUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingCameraVideoUri by remember { mutableStateOf<Uri?>(null) }
 
     val initialDist = remember { HarajConstants.districtByName("الهفوف") }
     var latitude by remember { mutableDoubleStateOf(initialDist.latitude) }
@@ -134,26 +174,199 @@ fun AddListingScreen(
     var commissionPledged by remember { mutableStateOf(false) }
     var pinListing by remember { mutableStateOf(false) }
     var aiTip by remember { mutableStateOf<String?>(null) }
+    var stepValidationError by remember { mutableStateOf<String?>(null) }
 
-    val photoPickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            pickedPhotoUri = uri
+    // Extract instant video thumbnail & duration whenever video URI changes
+    LaunchedEffect(pickedVideoUri) {
+        val uri = pickedVideoUri
+        if (uri == null) {
+            videoThumbnail = null
+            videoDurationLabel = "فيديو قصير"
+        } else {
+            val (bmp, dur) = withContext(Dispatchers.IO) {
+                ListingMediaStore.loadVideoPreview(context, uri)
+            }
+            videoThumbnail = bmp
+            videoDurationLabel = dur
         }
     }
 
-    var stepValidationError by remember { mutableStateOf<String?>(null) }
+    // Zero-permission Photo Picker for up to 8 images
+    val multiPhotoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = ListingMediaStore.MAX_PHOTOS)
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            val remaining = ListingMediaStore.MAX_PHOTOS - pickedPhotoUris.size
+            if (remaining <= 0) {
+                Toast.makeText(context, "الحد الأقصى للصور هو 8 صور للإعلان.", Toast.LENGTH_SHORT).show()
+            } else {
+                uris.take(remaining).forEach { uri ->
+                    ListingMediaStore.tryTakePersistableRead(context, uri)
+                    if (!pickedPhotoUris.contains(uri)) {
+                        pickedPhotoUris.add(uri)
+                    }
+                }
+            }
+        }
+    }
+
+    // Zero-permission Camera Photo Capture via FileProvider
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture()
+    ) { success ->
+        val uri = pendingCameraImageUri
+        if (success && uri != null) {
+            if (pickedPhotoUris.size < ListingMediaStore.MAX_PHOTOS) {
+                pickedPhotoUris.add(uri)
+            } else {
+                Toast.makeText(context, "وصلت للحد الأقصى (8 صور).", Toast.LENGTH_SHORT).show()
+            }
+        }
+        pendingCameraImageUri = null
+    }
+
+    // Zero-permission Photo Picker for short Video
+    val videoGalleryLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) {
+            ListingMediaStore.tryTakePersistableRead(context, uri)
+            pickedVideoUri = uri
+        }
+    }
+
+    // Zero-permission Camera Video Capture via FileProvider
+    val captureVideoLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CaptureVideo()
+    ) { success ->
+        val uri = pendingCameraVideoUri
+        if (success && uri != null) {
+            pickedVideoUri = uri
+        }
+        pendingCameraVideoUri = null
+    }
+
+    val launchCameraPhoto: () -> Unit = {
+        if (pickedPhotoUris.size >= ListingMediaStore.MAX_PHOTOS) {
+            Toast.makeText(context, "يمكنك إرفاق 8 صور كحد أقصى.", Toast.LENGTH_SHORT).show()
+        } else {
+            runCatching {
+                val tempUri = ListingMediaStore.createTempImageUri(context)
+                pendingCameraImageUri = tempUri
+                takePictureLauncher.launch(tempUri)
+            }.onFailure {
+                pendingCameraImageUri = null
+                Toast.makeText(context, "تعذر فتح الكاميرا على هذا الجهاز.", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    val launchCameraVideo: () -> Unit = {
+        runCatching {
+            val tempUri = ListingMediaStore.createTempVideoUri(context)
+            pendingCameraVideoUri = tempUri
+            captureVideoLauncher.launch(tempUri)
+        }.onFailure {
+            pendingCameraVideoUri = null
+            Toast.makeText(context, "تعذر فتح كاميرا الفيديو على هذا الجهاز.", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    if (showVideoSourceDialog) {
+        AlertDialog(
+            onDismissRequest = { showVideoSourceDialog = false },
+            title = { Text("إضافة فيديو قصير للإعلان", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "اختر مصدر مقطع الفيديو القصير لتوضيح حالة السلعة للمشترين:",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = {
+                            showVideoSourceDialog = false
+                            videoGalleryLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.VideoOnly)
+                            )
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = HarajBlue, contentColor = Color.White),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("pick_video_gallery_button")
+                    ) {
+                        Icon(Icons.Filled.VideoLibrary, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("اختيار فيديو من الاستوديو", fontWeight = FontWeight.Bold, color = Color.White)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showVideoSourceDialog = false
+                            launchCameraVideo()
+                        },
+                        border = BorderStroke(1.2.dp, HarajBlue),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("record_video_camera_button")
+                    ) {
+                        Icon(Icons.Filled.Videocam, contentDescription = null, tint = HarajBlue, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("تصوير فيديو قصير بالكاميرا", fontWeight = FontWeight.Bold, color = HarajBlue)
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showVideoSourceDialog = false }) {
+                    Text("إلغاء")
+                }
+            }
+        )
+    }
+
+    if (showVideoPlayerDialog && pickedVideoUri != null) {
+        val videoUri = pickedVideoUri!!
+        AlertDialog(
+            onDismissRequest = { showVideoPlayerDialog = false },
+            title = { Text("معاينة فيديو الإعلان", fontWeight = FontWeight.Bold) },
+            text = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(220.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.Black),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AndroidView(
+                        factory = { ctx ->
+                            VideoView(ctx).apply {
+                                val controller = MediaController(ctx)
+                                controller.setAnchorView(this)
+                                setMediaController(controller)
+                                setVideoURI(videoUri)
+                                setOnPreparedListener { mp ->
+                                    mp.isLooping = false
+                                    start()
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showVideoPlayerDialog = false }) {
+                    Text("إغلاق المعاينة", fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
     val canAffordPin = walletPoints >= PIN_COST_POINTS
     val parsedPrice = priceText.filter { it.isDigit() }.toLongOrNull() ?: 0L
     val isStep1Valid = title.trim().length >= 3
-    val isFormValid = isStep1Valid &&
-        description.trim().length >= 5 &&
-        commissionPledged &&
-        (!pinListing || canAffordPin)
 
     val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)
-    val footerBottomPadding = if (imeBottomPx > 0) 10.dp else 90.dp
+    val footerBottomPadding = if (imeBottomPx > 0) 10.dp else 100.dp
 
     Column(
         modifier = Modifier
@@ -171,7 +384,7 @@ fun AddListingScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 6.dp, vertical = 8.dp),
+                    .padding(horizontal = 6.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 IconButton(
@@ -192,8 +405,8 @@ fun AddListingScreen(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = if (currentStep == 1) "الخطوة 1 من 2: الصورة والموقع والعنوان"
-                        else "الخطوة 2 من 2: السعر والوصف والتعهد",
+                        text = if (currentStep == 1) "الخطوة 1 من 2: الصور والفيديو والعنوان والموقع"
+                        else "الخطوة 2 من 2: السعر والوصف وميثاق العمولة",
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White.copy(alpha = 0.88f)
                     )
@@ -234,94 +447,289 @@ fun AddListingScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    // Photo Upload Card
-                    SectionCard(title = "صورة العرض") {
+                    // Media Upload Card: up to 8 Photos + 1 Short Video (Gallery or Camera)
+                    SectionCard(title = "صور وفيديو العرض (حتى 8 صور + فيديو قصير)") {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(94.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                                    .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
-                                    .clickable {
-                                        photoPickerLauncher.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                        )
-                                    },
-                                contentAlignment = Alignment.Center
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = HarajBlueSoft
                             ) {
-                                AsyncImage(
-                                    model = pickedPhotoUri ?: HarajConstants.drawableForKey(selectedImageKey),
-                                    contentDescription = "صورة العرض",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
+                                Text(
+                                    text = "الصور: ${pickedPhotoUris.size} / ${ListingMediaStore.MAX_PHOTOS}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = HarajBlue,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                 )
                             }
-
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        photoPickerLauncher.launch(
-                                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                        )
-                                    },
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, HarajBlue),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(48.dp)
-                                        .testTag("pick_photo_button")
+                            if (pickedVideoUri != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = HarajPriceGreenSoft
                                 ) {
-                                    Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, tint = HarajBlue, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("رفع صورة من الجوال", color = HarajBlue, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = "فيديو مرفق ✓ ($videoDurationLabel)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = HarajPriceGreen,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                    )
                                 }
-                                Text(
-                                    text = "أو اختر غلافاً جاهزاً حسب القسم:",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            }
+                        }
+
+                        Spacer(Modifier.height(12.dp))
+
+                        // Gallery + Camera Photo Buttons (52dp height)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Button(
+                                onClick = {
+                                    multiPhotoPickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = HarajBlue, contentColor = Color.White),
+                                contentPadding = PaddingValues(horizontal = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(52.dp)
+                                    .testTag("pick_photo_button")
+                            ) {
+                                Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("صور الاستوديو", fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 13.sp)
+                            }
+                            OutlinedButton(
+                                onClick = launchCameraPhoto,
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.2.dp, HarajBlue),
+                                contentPadding = PaddingValues(horizontal = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(52.dp)
+                                    .testTag("capture_photo_button")
+                            ) {
+                                Icon(Icons.Filled.CameraAlt, contentDescription = null, tint = HarajBlue, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("الكاميرا", color = HarajBlue, fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 13.sp)
                             }
                         }
 
                         Spacer(Modifier.height(10.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(IMAGE_PRESETS) { (key, label) ->
-                                val isSel = pickedPhotoUri == null && selectedImageKey == key
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .border(
-                                            width = if (isSel) 2.dp else 1.dp,
-                                            color = if (isSel) HarajBlue else MaterialTheme.colorScheme.outline,
-                                            shape = RoundedCornerShape(10.dp)
-                                        )
-                                        .clickable {
-                                            pickedPhotoUri = null
-                                            selectedImageKey = key
-                                        }
-                                        .padding(4.dp)
-                                ) {
-                                    AsyncImage(
-                                        model = HarajConstants.drawableForKey(key),
-                                        contentDescription = label,
-                                        contentScale = ContentScale.Crop,
+
+                        // Short Video Button (52dp height)
+                        OutlinedButton(
+                            onClick = { showVideoSourceDialog = true },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.2.dp, if (pickedVideoUri != null) HarajPriceGreen else HarajPinnedAmber),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (pickedVideoUri != null) HarajPriceGreenSoft.copy(alpha = 0.5f) else Color.Transparent
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .testTag("add_video_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Videocam,
+                                contentDescription = null,
+                                tint = if (pickedVideoUri != null) HarajPriceGreen else HarajPinnedAmber,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (pickedVideoUri != null) "تغيير الفيديو القصير ($videoDurationLabel)" else "إضافة فيديو قصير (استوديو / كاميرا)",
+                                color = if (pickedVideoUri != null) HarajPriceGreen else HarajPinnedAmber,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                fontSize = 13.sp
+                            )
+                        }
+
+                        // Instant Photos Preview Strip
+                        if (pickedPhotoUris.isNotEmpty()) {
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                text = "معاينة الصور المرفوعة (أول صورة هي الغلاف الرئيسي):",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                itemsIndexed(pickedPhotoUris) { index, uri ->
+                                    Box(
                                         modifier = Modifier
-                                            .size(width = 66.dp, height = 48.dp)
-                                            .clip(RoundedCornerShape(6.dp))
-                                    )
-                                    Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
+                                            .size(92.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .border(
+                                                width = if (index == 0) 2.dp else 1.dp,
+                                                color = if (index == 0) HarajBlue else MaterialTheme.colorScheme.outline,
+                                                shape = RoundedCornerShape(12.dp)
+                                            )
+                                    ) {
+                                        AsyncImage(
+                                            model = uri,
+                                            contentDescription = "صورة الإعلان ${index + 1}",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                        if (index == 0) {
+                                            Surface(
+                                                shape = RoundedCornerShape(bottomEnd = 8.dp),
+                                                color = HarajBlue,
+                                                modifier = Modifier.align(Alignment.TopStart)
+                                            ) {
+                                                Text(
+                                                    text = "غلاف",
+                                                    fontSize = 10.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color.White,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .minimumInteractiveComponentSize()
+                                                .clickable { pickedPhotoUris.removeAt(index) }
+                                                .padding(4.dp)
+                                                .testTag("remove_photo_$index"),
+                                            contentAlignment = Alignment.TopEnd
+                                        ) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = Color.Black.copy(alpha = 0.65f),
+                                                modifier = Modifier.size(24.dp)
+                                            ) {
+                                                Box(contentAlignment = Alignment.Center) {
+                                                    Icon(
+                                                        imageVector = Icons.Filled.Close,
+                                                        contentDescription = "حذف الصورة",
+                                                        tint = Color.White,
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Instant Video Preview Card
+                        if (pickedVideoUri != null) {
+                            Spacer(Modifier.height(12.dp))
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                border = BorderStroke(1.dp, HarajPriceGreen.copy(alpha = 0.6f)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showVideoPlayerDialog = true }
+                                    .testTag("video_preview_card")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(width = 96.dp, height = 64.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color.Black),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        val bmp = videoThumbnail
+                                        if (bmp != null) {
+                                            Image(
+                                                bitmap = bmp.asImageBitmap(),
+                                                contentDescription = "معاينة الفيديو",
+                                                contentScale = ContentScale.Crop,
+                                                modifier = Modifier.fillMaxSize()
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = Icons.Filled.PlayCircle,
+                                            contentDescription = "تشغيل الفيديو",
+                                            tint = Color.White,
+                                            modifier = Modifier.size(32.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "فيديو العرض جاهز للمعاينة",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        Text(
+                                            text = "المدة: $videoDurationLabel • اضغط للتشغيل",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = HarajPriceGreen
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { pickedVideoUri = null },
+                                        modifier = Modifier.testTag("remove_video_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Delete,
+                                            contentDescription = "إزالة الفيديو",
+                                            tint = MaterialTheme.colorScheme.error
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Preset Covers Fallback
+                        if (pickedPhotoUris.isEmpty()) {
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                text = "أو اختر غلافاً جاهزاً حسب القسم:",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(IMAGE_PRESETS) { (key, label) ->
+                                    val isSel = selectedImageKey == key
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .border(
+                                                width = if (isSel) 2.dp else 1.dp,
+                                                color = if (isSel) HarajBlue else MaterialTheme.colorScheme.outline,
+                                                shape = RoundedCornerShape(10.dp)
+                                            )
+                                            .clickable { selectedImageKey = key }
+                                            .padding(4.dp)
+                                    ) {
+                                        AsyncImage(
+                                            model = HarajConstants.drawableForKey(key),
+                                            contentDescription = label,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .size(width = 72.dp, height = 50.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                        )
+                                        Spacer(Modifier.height(2.dp))
+                                        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
+                                    }
                                 }
                             }
                         }
@@ -348,10 +756,10 @@ fun AddListingScreen(
                                 .testTag("add_title_input")
                         )
 
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(14.dp))
                         Text("اختر القسم المناسب", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(6.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Spacer(Modifier.height(8.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(HarajConstants.PUBLISH_CATEGORIES) { cat ->
                                 val sel = cat == selectedCategory
                                 Surface(
@@ -373,7 +781,7 @@ fun AddListingScreen(
                                         style = MaterialTheme.typography.labelMedium,
                                         color = if (sel) Color.White else MaterialTheme.colorScheme.onSurface,
                                         fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                                     )
                                 }
                             }
@@ -382,7 +790,7 @@ fun AddListingScreen(
 
                     // Al-Ahsa Location Card
                     SectionCard(title = "تحديد موقع السلعة في الأحساء") {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(HarajConstants.DISTRICTS) { dist ->
                                 val sel = dist.name == selectedDistrict
                                 Surface(
@@ -403,12 +811,12 @@ fun AddListingScreen(
                                         style = MaterialTheme.typography.labelMedium,
                                         color = if (sel) HarajBlue else MaterialTheme.colorScheme.onSurfaceVariant,
                                         fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp)
                                     )
                                 }
                             }
                         }
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(12.dp))
                         AhsaMapCard(
                             latitude = latitude,
                             longitude = longitude,
@@ -426,15 +834,15 @@ fun AddListingScreen(
                         )
                     }
 
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(28.dp))
                 }
             } else {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     // Summary chip of Step 1
                     Surface(
@@ -443,13 +851,17 @@ fun AddListingScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
-                            modifier = Modifier.padding(12.dp),
+                            modifier = Modifier.padding(14.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = HarajBlue, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
+                            val mediaSummary = buildString {
+                                if (pickedPhotoUris.isNotEmpty()) append(" • ${pickedPhotoUris.size} صور")
+                                if (pickedVideoUri != null) append(" • فيديو")
+                            }
                             Text(
-                                text = "$title • $selectedCategory • $selectedDistrict",
+                                text = "$title • $selectedCategory • $selectedDistrict$mediaSummary",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                                 fontWeight = FontWeight.Bold,
@@ -477,7 +889,7 @@ fun AddListingScreen(
                                 .testTag("add_price_input")
                         )
 
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(14.dp))
 
                         OutlinedTextField(
                             value = phone,
@@ -492,49 +904,48 @@ fun AddListingScreen(
                                 .testTag("add_phone_input")
                         )
 
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(14.dp))
 
-                        Surface(
+                        Button(
+                            onClick = {
+                                onGenerateAiDraft(title, selectedCategory, selectedDistrict) { draft ->
+                                    title = draft.title
+                                    description = draft.description
+                                    if (draft.suggestedPriceSar > 0L && priceText.isBlank()) {
+                                        priceText = draft.suggestedPriceSar.toString()
+                                    }
+                                    aiTip = draft.tip.takeIf { it.isNotBlank() }
+                                }
+                            },
+                            enabled = !isDraftBusy,
                             shape = RoundedCornerShape(12.dp),
-                            color = MaterialTheme.colorScheme.primaryContainer,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = HarajBlueSoft,
+                                contentColor = HarajBlue
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable(enabled = !isDraftBusy) {
-                                    onGenerateAiDraft(title, selectedCategory, selectedDistrict) { draft ->
-                                        title = draft.title
-                                        description = draft.description
-                                        if (draft.suggestedPriceSar > 0L && priceText.isBlank()) {
-                                            priceText = draft.suggestedPriceSar.toString()
-                                        }
-                                        aiTip = draft.tip.takeIf { it.isNotBlank() }
-                                    }
-                                }
+                                .height(52.dp)
                                 .testTag("ai_draft_button")
                         ) {
-                            Row(
-                                modifier = Modifier.padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.Center
-                            ) {
-                                if (isDraftBusy) {
-                                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = HarajBlue)
-                                } else {
-                                    Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = HarajBlue, modifier = Modifier.size(18.dp))
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = if (isDraftBusy) "جاري صياغة الوصف..." else "صياغة الوصف تلقائياً بالذكاء المحلي",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = HarajBlue
-                                )
+                            if (isDraftBusy) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = HarajBlue)
+                            } else {
+                                Icon(Icons.Filled.AutoAwesome, contentDescription = null, tint = HarajBlue, modifier = Modifier.size(18.dp))
                             }
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (isDraftBusy) "جاري صياغة الوصف..." else "صياغة الوصف تلقائياً بالذكاء المحلي",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = HarajBlue
+                            )
                         }
 
                         if (aiTip != null) {
-                            Spacer(Modifier.height(6.dp))
+                            Spacer(Modifier.height(8.dp))
                             Surface(
-                                shape = RoundedCornerShape(8.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 color = HarajPriceGreenSoft,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -542,17 +953,17 @@ fun AddListingScreen(
                                     text = "نصيحة: $aiTip",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = HarajPriceGreen,
-                                    modifier = Modifier.padding(8.dp)
+                                    modifier = Modifier.padding(10.dp)
                                 )
                             }
                         }
 
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(14.dp))
 
                         OutlinedTextField(
                             value = description,
                             onValueChange = { description = it.take(2500) },
-                            label = { Text("وصف العرض") },
+                            label = { Text("وصف العرض *") },
                             placeholder = { Text("اذكر الحالة والمواصفات ومكان المعاينة في الأحساء...") },
                             minLines = 4,
                             maxLines = 8,
@@ -565,7 +976,7 @@ fun AddListingScreen(
 
                     // Pin Offer Toggle (-15 points)
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(16.dp),
                         color = if (pinListing) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surface,
                         border = BorderStroke(
                             1.dp,
@@ -605,62 +1016,135 @@ fun AddListingScreen(
                         }
                     }
 
-                    // Mandatory Sharia Commission Pledge (5%)
+                    // Elegant Light Green Card: معاهدة وميثاق العمولة (5%)
                     Surface(
-                        shape = RoundedCornerShape(14.dp),
-                        color = if (commissionPledged) HarajPriceGreenSoft.copy(alpha = 0.7f) else MaterialTheme.colorScheme.surface,
+                        shape = RoundedCornerShape(16.dp),
+                        color = HarajPriceGreenSoft,
                         border = BorderStroke(
-                            width = if (commissionPledged) 1.5.dp else 1.dp,
-                            color = if (commissionPledged) HarajPriceGreen else MaterialTheme.colorScheme.error.copy(alpha = 0.55f)
+                            width = if (commissionPledged) 2.dp else 1.2.dp,
+                            color = HarajPriceGreen.copy(alpha = if (commissionPledged) 1f else 0.65f)
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { commissionPledged = !commissionPledged }
+                            .clickable {
+                                commissionPledged = !commissionPledged
+                                if (commissionPledged) stepValidationError = null
+                            }
                             .testTag("commission_pledge_card")
                     ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.Top
+                        Column(
+                            modifier = Modifier.padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Checkbox(
-                                checked = commissionPledged,
-                                onCheckedChange = { commissionPledged = it },
-                                colors = CheckboxDefaults.colors(checkedColor = HarajPriceGreen),
-                                modifier = Modifier.testTag("commission_pledge_checkbox")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = HarajPriceGreen.copy(alpha = 0.16f),
+                                    modifier = Modifier.size(38.dp)
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Handshake,
+                                            contentDescription = null,
+                                            tint = HarajPriceGreen,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "معاهدة وميثاق العمولة (5%)",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = HarajPriceGreen
+                                    )
+                                    Text(
+                                        text = "﴿ وَأَوْفُوا بِالْعَهْدِ إِنَّ الْعَهْدَ كَانَ مَسْئُولًا ﴾",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = HarajPriceGreen.copy(alpha = 0.9f)
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(color = HarajPriceGreen.copy(alpha = 0.25f))
+
+                            Text(
+                                text = "أتعهد وأقسم بالله العظيم أنا المعلن أن أدفع عمولة تطبيق حراج الأحساء البالغة 5% من قيمة البيع خلال 7 أيام من إتمام الصفقة، وأن أبرئ ذمتي أمام الله، والله على ما أقول شهيد.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Medium,
+                                color = Color(0xFF064E3B),
+                                lineHeight = 22.sp
                             )
-                            Spacer(Modifier.width(6.dp))
-                            Column {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Filled.VerifiedUser,
-                                        contentDescription = null,
-                                        tint = if (commissionPledged) HarajPriceGreen else HarajBlue,
-                                        modifier = Modifier.size(16.dp)
+
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color.White.copy(alpha = 0.78f),
+                                border = BorderStroke(
+                                    width = 1.dp,
+                                    color = if (commissionPledged) HarajPriceGreen else HarajPriceGreen.copy(alpha = 0.35f)
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Checkbox(
+                                        checked = commissionPledged,
+                                        onCheckedChange = {
+                                            commissionPledged = it
+                                            if (it) stepValidationError = null
+                                        },
+                                        colors = CheckboxDefaults.colors(
+                                            checkedColor = HarajPriceGreen,
+                                            uncheckedColor = HarajPriceGreen
+                                        ),
+                                        modifier = Modifier.testTag("commission_pledge_checkbox")
                                     )
                                     Spacer(Modifier.width(4.dp))
                                     Text(
-                                        text = "تعهد دفع عمولة 5% (إلزامي قبل النشر)",
-                                        style = MaterialTheme.typography.titleSmall,
+                                        text = "أوافق وألتزم بمعاهدة وميثاق عمولة 5% (إلزامي لتفعيل النشر)",
+                                        style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = Color(0xFF064E3B)
                                     )
                                 }
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = "أتعهد وأقسم بالله أنا المعلن أن أدفع عمولة تطبيق حراج الأحساء البالغة 5% من قيمة البيع خلال 7 أيام من إتمام الصفقة، وأبرئ ذمتي أمام الله.",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            }
+
+                            if (!commissionPledged) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.VerifiedUser,
+                                        contentDescription = null,
+                                        tint = HarajPriceGreen,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "يرجى تحديد مربع الموافقة لتفعيل زر نشر العرض.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFF065F46)
+                                    )
+                                }
                             }
                         }
                     }
 
-                    Spacer(Modifier.height(24.dp))
+                    Spacer(Modifier.height(28.dp))
                 }
             }
         }
 
-        // Fixed Bottom Progress Bar & Action Controls (always visible above bottom bar zone)
+        // Fixed Bottom Progress Bar & Action Controls (100dp bottom clearance above Bottom Nav)
         Surface(
             color = MaterialTheme.colorScheme.surface,
             shadowElevation = 10.dp,
@@ -671,8 +1155,8 @@ fun AddListingScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = footerBottomPadding),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = footerBottomPadding),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -680,8 +1164,8 @@ fun AddListingScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = if (currentStep == 1) "الخطوة 1 من 2: البيانات الأساسية والموقع"
-                        else "الخطوة 2 من 2: السعر والوصف والتعهد",
+                        text = if (currentStep == 1) "الخطوة 1 من 2: الصور والموقع والعنوان"
+                        else "الخطوة 2 من 2: السعر والوصف والميثاق",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
@@ -695,7 +1179,7 @@ fun AddListingScreen(
                 }
                 LinearProgressIndicator(
                     progress = { if (currentStep == 1) 0.5f else 1f },
-                    color = HarajBlue,
+                    color = if (currentStep == 2 && commissionPledged) HarajPriceGreen else HarajBlue,
                     trackColor = MaterialTheme.colorScheme.primaryContainer,
                     strokeCap = StrokeCap.Round,
                     modifier = Modifier
@@ -733,7 +1217,7 @@ fun AddListingScreen(
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(54.dp)
+                            .height(52.dp)
                             .testTag("add_step_next_button")
                     ) {
                         Text(
@@ -758,8 +1242,8 @@ fun AddListingScreen(
                             shape = RoundedCornerShape(14.dp),
                             border = BorderStroke(1.2.dp, HarajBlue),
                             modifier = Modifier
-                                .height(54.dp)
-                                .weight(0.36f)
+                                .height(52.dp)
+                                .weight(0.35f)
                                 .testTag("add_step_prev_button")
                         ) {
                             Text("السابق", color = HarajBlue, fontWeight = FontWeight.Bold, maxLines = 1)
@@ -778,9 +1262,6 @@ fun AddListingScreen(
                                     pinListing && !canAffordPin -> {
                                         stepValidationError = "رصيدك غير كافٍ لتثبيت الإعلان (المطلوب 15 نقطة)."
                                     }
-                                    !commissionPledged -> {
-                                        stepValidationError = "يجب الموافقة على تعهد دفع عمولة 5% قبل النشر."
-                                    }
                                     else -> {
                                         stepValidationError = null
                                         onPublish(
@@ -794,33 +1275,38 @@ fun AddListingScreen(
                                             latitude,
                                             longitude,
                                             pinListing,
-                                            commissionPledged
+                                            commissionPledged,
+                                            pickedPhotoUris.toList(),
+                                            pickedVideoUri
                                         )
                                     }
                                 }
                             },
-                            enabled = !isBusy,
+                            enabled = !isBusy && commissionPledged,
                             shape = RoundedCornerShape(14.dp),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = HarajBlue,
+                                containerColor = HarajPriceGreen,
                                 contentColor = Color.White,
-                                disabledContainerColor = HarajBlue.copy(alpha = 0.7f),
-                                disabledContentColor = Color.White
+                                disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
                             ),
                             modifier = Modifier
-                                .weight(0.64f)
-                                .height(54.dp)
+                                .weight(0.65f)
+                                .height(52.dp)
                                 .testTag("publish_listing_button")
                         ) {
                             if (isBusy) {
                                 CircularProgressIndicator(modifier = Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
                             } else {
                                 Text(
-                                    text = if (pinListing) "نشر وتثبيت (-15 ن)" else "نشر العرض",
-                                    style = MaterialTheme.typography.titleMedium,
+                                    text = when {
+                                        !commissionPledged -> "وافق على الميثاق للنشر"
+                                        pinListing -> "نشر وتثبيت (-15 ن)"
+                                        else -> "نشر العرض الآن"
+                                    },
+                                    style = MaterialTheme.typography.titleSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color.White,
                                     maxLines = 1,
                                     softWrap = false
                                 )
@@ -839,19 +1325,19 @@ private fun SectionCard(
     content: @Composable () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold
             )
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(12.dp))
             content()
         }
     }

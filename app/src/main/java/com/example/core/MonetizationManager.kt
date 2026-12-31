@@ -134,6 +134,27 @@ object HarajBankAccounts {
     )
 }
 
+enum class OwnerEarningCategory(val titleAr: String) {
+    POINTS("شحن النقاط"),
+    SUBSCRIPTIONS("اشتراكات التوثيق"),
+    COMMISSION("عمولات البيع 5%")
+}
+
+data class ManualOwnerEarnings(
+    val pointsRechargeSar: Long = 0L,
+    val subscriptionsSar: Long = 0L,
+    val commissionsSar: Long = 0L,
+    val resetCutoffMillis: Long = 0L
+)
+
+data class OwnerEarningsSummary(
+    val pointsRechargeSar: Long = 0L,
+    val subscriptionsSar: Long = 0L,
+    val commissionsSar: Long = 0L
+) {
+    val totalSar: Long get() = pointsRechargeSar + subscriptionsSar + commissionsSar
+}
+
 class MonetizationManager private constructor(context: Context) {
 
     private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -146,6 +167,9 @@ class MonetizationManager private constructor(context: Context) {
 
     private val _commissionTransfers = MutableStateFlow(loadTransfers())
     val commissionTransfers: StateFlow<List<CommissionTransfer>> = _commissionTransfers.asStateFlow()
+
+    private val _manualEarnings = MutableStateFlow(loadManualEarnings())
+    val manualEarnings: StateFlow<ManualOwnerEarnings> = _manualEarnings.asStateFlow()
 
     fun saveAdConfig(config: AdMobConfig) {
         val normalized = AdMobConfig(
@@ -218,6 +242,47 @@ class MonetizationManager private constructor(context: Context) {
         }
         persistTransfers(updated)
         _commissionTransfers.value = updated
+    }
+
+    fun addManualEarnings(category: OwnerEarningCategory, amountSar: Long) {
+        if (amountSar <= 0L) return
+        val current = _manualEarnings.value
+        val updated = when (category) {
+            OwnerEarningCategory.POINTS -> current.copy(pointsRechargeSar = current.pointsRechargeSar + amountSar)
+            OwnerEarningCategory.SUBSCRIPTIONS -> current.copy(subscriptionsSar = current.subscriptionsSar + amountSar)
+            OwnerEarningCategory.COMMISSION -> current.copy(commissionsSar = current.commissionsSar + amountSar)
+        }
+        persistManualEarnings(updated)
+        _manualEarnings.value = updated
+    }
+
+    fun resetOwnerEarnings() {
+        val cleared = ManualOwnerEarnings(
+            pointsRechargeSar = 0L,
+            subscriptionsSar = 0L,
+            commissionsSar = 0L,
+            resetCutoffMillis = System.currentTimeMillis()
+        )
+        persistManualEarnings(cleared)
+        _manualEarnings.value = cleared
+    }
+
+    private fun loadManualEarnings(): ManualOwnerEarnings {
+        return ManualOwnerEarnings(
+            pointsRechargeSar = prefs.getLong(KEY_MANUAL_POINTS_SAR, 0L).coerceAtLeast(0L),
+            subscriptionsSar = prefs.getLong(KEY_MANUAL_SUBS_SAR, 0L).coerceAtLeast(0L),
+            commissionsSar = prefs.getLong(KEY_MANUAL_COMM_SAR, 0L).coerceAtLeast(0L),
+            resetCutoffMillis = prefs.getLong(KEY_EARNINGS_RESET_CUTOFF, 0L).coerceAtLeast(0L)
+        )
+    }
+
+    private fun persistManualEarnings(value: ManualOwnerEarnings) {
+        prefs.edit()
+            .putLong(KEY_MANUAL_POINTS_SAR, value.pointsRechargeSar)
+            .putLong(KEY_MANUAL_SUBS_SAR, value.subscriptionsSar)
+            .putLong(KEY_MANUAL_COMM_SAR, value.commissionsSar)
+            .putLong(KEY_EARNINGS_RESET_CUTOFF, value.resetCutoffMillis)
+            .apply()
     }
 
     private fun loadAdConfig(): AdMobConfig {
@@ -320,6 +385,28 @@ class MonetizationManager private constructor(context: Context) {
         private const val KEY_REWARDED_ID = "rewarded_ad_unit_id"
         private const val KEY_SUBSCRIPTIONS = "merchant_subscriptions_json"
         private const val KEY_TRANSFERS = "commission_transfers_json"
+        private const val KEY_MANUAL_POINTS_SAR = "owner_manual_points_sar"
+        private const val KEY_MANUAL_SUBS_SAR = "owner_manual_subs_sar"
+        private const val KEY_MANUAL_COMM_SAR = "owner_manual_comm_sar"
+        private const val KEY_EARNINGS_RESET_CUTOFF = "owner_earnings_reset_cutoff_ms"
+
+        fun computeOwnerEarningsSummary(
+            subscriptions: List<MerchantSubscription>,
+            transfers: List<CommissionTransfer>,
+            manual: ManualOwnerEarnings
+        ): OwnerEarningsSummary {
+            val autoSubs = subscriptions
+                .filter { it.updatedAtMillis >= manual.resetCutoffMillis }
+                .sumOf { it.tier.priceSarPerMonth.toLong() }
+            val autoCommissions = transfers
+                .filter { it.status == "approved" && it.createdAtMillis >= manual.resetCutoffMillis }
+                .sumOf { it.amountSar }
+            return OwnerEarningsSummary(
+                pointsRechargeSar = manual.pointsRechargeSar,
+                subscriptionsSar = autoSubs + manual.subscriptionsSar,
+                commissionsSar = autoCommissions + manual.commissionsSar
+            )
+        }
 
         @Volatile
         private var instance: MonetizationManager? = null

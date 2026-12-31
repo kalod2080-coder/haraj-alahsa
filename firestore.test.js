@@ -182,6 +182,8 @@ test("Direct conversations restrict access to participants only", async () => {
       sellerName: "أحمد",
       participantUids: [BOB_UID, ALICE_UID],
       lastMessage: "السلام عليكم",
+      lastSenderId: BOB_UID,
+      lastSenderName: "سالم",
       createdAt: ts,
       updatedAt: ts,
     })
@@ -191,6 +193,80 @@ test("Direct conversations restrict access to participants only", async () => {
     aliceDb.collection("conversations").where("participantUids", "array-contains", ALICE_UID).get()
   );
   await assertFails(eveDb.collection("conversations").doc("conv_1").get());
+
+  // Multimedia chat messages: image, voice note, and video
+  await assertSucceeds(
+    bobDb.collection("conversations").doc("conv_1").collection("messages").doc("msg_img").set({
+      senderId: BOB_UID,
+      senderName: "سالم",
+      text: "📷 صورة",
+      messageType: "image",
+      mediaData: "AAAA",
+      mediaMime: "image/jpeg",
+      participantUids: [BOB_UID, ALICE_UID],
+      createdAt: ts,
+    })
+  );
+
+  await assertSucceeds(
+    aliceDb.collection("conversations").doc("conv_1").collection("messages").doc("msg_aud").set({
+      senderId: ALICE_UID,
+      senderName: "أحمد",
+      text: "🎤 رسالة صوتية (8 ث)",
+      messageType: "audio",
+      mediaData: "BBBB",
+      mediaMime: "audio/mp4",
+      audioDurationSec: 8,
+      participantUids: [BOB_UID, ALICE_UID],
+      createdAt: ts,
+    })
+  );
+
+  await assertSucceeds(
+    bobDb.collection("conversations").doc("conv_1").collection("messages").doc("msg_vid").set({
+      senderId: BOB_UID,
+      senderName: "سالم",
+      text: "🎥 مقطع فيديو",
+      messageType: "video",
+      mediaData: "CCCC",
+      mediaMime: "video/mp4",
+      localMediaUri: "content://media/external/video/1",
+      audioDurationSec: 12,
+      participantUids: [BOB_UID, ALICE_UID],
+      createdAt: ts,
+    })
+  );
+
+  // Conversation lastMessage + lastSender update
+  await assertSucceeds(
+    aliceDb.collection("conversations").doc("conv_1").update({
+      lastMessage: "🎤 رسالة صوتية (8 ث)",
+      lastSenderId: ALICE_UID,
+      lastSenderName: "أحمد",
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Reject non-participant sending message or invalid messageType
+  await assertFails(
+    eveDb.collection("conversations").doc("conv_1").collection("messages").doc("msg_eve").set({
+      senderId: "eve_789",
+      senderName: "Eve",
+      text: "hello",
+      participantUids: [BOB_UID, ALICE_UID],
+      createdAt: ts,
+    })
+  );
+  await assertFails(
+    bobDb.collection("conversations").doc("conv_1").collection("messages").doc("msg_bad_type").set({
+      senderId: BOB_UID,
+      senderName: "سالم",
+      text: "bad",
+      messageType: "executable",
+      participantUids: [BOB_UID, ALICE_UID],
+      createdAt: ts,
+    })
+  );
 });
 
 test("Unified users profile fields and admin_notifications real-time rules", async () => {
@@ -277,7 +353,7 @@ test("Unified users profile fields and admin_notifications real-time rules", asy
   await assertSucceeds(adminDb.collection("admin_notifications").get());
   await assertSucceeds(adminDb.collection("admin_notifications").doc("notif_alice_1").update({ isRead: true }));
 
-  // Epoch-ms lastLoginAt & timestamp via SetOptions.merge()
+  // Epoch-ms lastLoginAt & timestamp via SetOptions.merge() with isVerified: false
   const nowMs = Date.now();
   await assertSucceeds(
     bobDb.collection("users").doc(BOB_UID).set(
@@ -290,11 +366,49 @@ test("Unified users profile fields and admin_notifications real-time rules", asy
         email: "bob@example.com",
         points: 50,
         walletPoints: 50,
+        isVerified: false,
         lastLoginAt: nowMs,
       },
       { merge: true }
     )
   );
+  // Owner cannot self-escalate isVerified to true
+  await assertFails(
+    bobDb.collection("users").doc(BOB_UID).set(
+      { isVerified: true, lastLoginAt: nowMs },
+      { merge: true }
+    )
+  );
+  // New user cannot create profile with isVerified: true
+  const eveDb = testEnv.authenticatedContext("eve_verify", { email: "eve@example.com" }).firestore();
+  await assertFails(
+    eveDb.collection("users").doc("eve_verify").set({
+      uid: "eve_verify",
+      userId: "eve_verify",
+      name: "حساب تجريبي",
+      displayName: "حساب تجريبي",
+      email: "eve@example.com",
+      points: 50,
+      walletPoints: 50,
+      isVerified: true,
+      lastLoginAt: nowMs,
+    })
+  );
+  // Admin can update isVerified to true
+  await assertSucceeds(
+    adminDb.collection("users").doc(BOB_UID).update({
+      isVerified: true,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+  // Already-verified owner can still merge login with isVerified: true unchanged
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).set(
+      { isVerified: true, lastLoginAt: nowMs + 1000 },
+      { merge: true }
+    )
+  );
+
   await assertSucceeds(
     bobDb.collection("admin_notifications").doc("notif_bob_ms").set({
       userId: BOB_UID,
@@ -308,4 +422,3 @@ test("Unified users profile fields and admin_notifications real-time rules", asy
     })
   );
 });
-

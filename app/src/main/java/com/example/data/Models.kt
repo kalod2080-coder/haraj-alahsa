@@ -321,6 +321,7 @@ data class UserProfile(
     val defaultDistrict: String = "الهفوف",
     val bio: String = "",
     val verified: Boolean = false,
+    @get:PropertyName("isVerified") @PropertyName("isVerified") val isVerified: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
     @ServerTimestamp val lastLoginAt: Timestamp? = null,
@@ -350,7 +351,7 @@ data class UserProfile(
         if (email.contains("@")) score += 20
         if (phone.trim().length >= 9) score += 20
         if (defaultDistrict.isNotBlank()) score += 10
-        if (verified || bio.isNotBlank()) score += 10
+        if (verified || isVerified || bio.isNotBlank()) score += 10
         return score.coerceIn(0, 100)
     }
 
@@ -379,6 +380,7 @@ data class UserProfile(
             val nameStr = (data["name"] as? String).orEmpty()
                 .ifBlank { (data["displayName"] as? String).orEmpty() }
             val displayStr = (data["displayName"] as? String).orEmpty().ifBlank { nameStr }
+            val verifiedBool = (data["isVerified"] as? Boolean) ?: (data["verified"] as? Boolean) ?: false
             return UserProfile(
                 id = doc.id,
                 userId = (data["userId"] as? String).orEmpty().ifBlank { uidStr },
@@ -391,7 +393,8 @@ data class UserProfile(
                 phone = (data["phone"] as? String).orEmpty(),
                 defaultDistrict = (data["defaultDistrict"] as? String).orEmpty().ifBlank { "الهفوف" },
                 bio = (data["bio"] as? String).orEmpty(),
-                verified = (data["verified"] as? Boolean) ?: false,
+                verified = verifiedBool,
+                isVerified = verifiedBool,
                 createdAt = createdTs,
                 updatedAt = updatedTs,
                 lastLoginAt = lastLoginTs,
@@ -535,6 +538,8 @@ data class Conversation(
     val sellerName: String = "",
     val participantUids: List<String> = emptyList(),
     val lastMessage: String = "",
+    val lastSenderId: String = "",
+    val lastSenderName: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )
@@ -546,6 +551,11 @@ data class ChatMessage(
     val senderId: String = "",
     val senderName: String = "",
     val text: String = "",
+    val messageType: String = "text", // text | image | audio | video
+    val mediaData: String = "",
+    val mediaMime: String = "",
+    val localMediaUri: String = "",
+    val audioDurationSec: Int = 0,
     val participantUids: List<String> = emptyList(),
     @ServerTimestamp val createdAt: Timestamp? = null
 )

@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +37,8 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -72,6 +75,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
@@ -133,6 +137,8 @@ fun AuthScreen(
     var signupPasswordVisible by remember { mutableStateOf(false) }
     var confirmPassword by remember { mutableStateOf("") }
     var confirmPasswordVisible by remember { mutableStateOf(false) }
+    var acceptedTerms by remember { mutableStateOf(false) }
+    var showTermsScreen by remember { mutableStateOf(false) }
     var signupAttempted by remember { mutableStateOf(false) }
 
     // Instant strict validation flags
@@ -236,6 +242,9 @@ fun AuthScreen(
             !isConfirmValid -> {
                 errorMessage = "كلمتا المرور غير متطابقتين، يرجى التأكد وإعادة الإدخال."
             }
+            !acceptedTerms -> {
+                errorMessage = "يجب الموافقة على شروط الاستخدام وسياسة الخصوصية لإنشاء الحساب."
+            }
             else -> {
                 isLoading = true
                 val draft = PendingProfileDraft(displayName = trimmedName, phone = trimmedPhone)
@@ -328,6 +337,18 @@ fun AuthScreen(
                 isLoading = false
             }
         )
+    }
+
+    if (showTermsScreen) {
+        TermsPrivacyScreen(
+            onBack = { showTermsScreen = false },
+            onAcceptAndBack = {
+                acceptedTerms = true
+                errorMessage = null
+                showTermsScreen = false
+            }
+        )
+        return
     }
 
     Box(
@@ -754,6 +775,72 @@ fun AuthScreen(
                                     .fillMaxWidth()
                                     .testTag("signup_confirm_password_input")
                             )
+
+                            // Mandatory Terms & Privacy Checkbox
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = if (signupAttempted && !acceptedTerms) MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.55f) else HarajBackground,
+                                border = BorderStroke(
+                                    width = if (signupAttempted && !acceptedTerms) 1.dp else 0.7.dp,
+                                    color = if (signupAttempted && !acceptedTerms) MaterialTheme.colorScheme.error else HarajDivider
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Checkbox(
+                                            checked = acceptedTerms,
+                                            onCheckedChange = {
+                                                acceptedTerms = it
+                                                errorMessage = null
+                                            },
+                                            colors = CheckboxDefaults.colors(
+                                                checkedColor = HarajPriceGreen,
+                                                uncheckedColor = if (signupAttempted && !acceptedTerms) MaterialTheme.colorScheme.error else HarajTextSecondary
+                                            ),
+                                            modifier = Modifier.testTag("signup_terms_checkbox")
+                                        )
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .padding(end = 8.dp)
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                Text(
+                                                    text = "أوافق على ",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = HarajTextPrimary
+                                                )
+                                                Text(
+                                                    text = "شروط الاستخدام وسياسة الخصوصية",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = HarajBlue,
+                                                    fontWeight = FontWeight.Bold,
+                                                    textDecoration = TextDecoration.Underline,
+                                                    modifier = Modifier
+                                                        .clickable { showTermsScreen = true }
+                                                        .padding(vertical = 8.dp)
+                                                        .testTag("open_terms_privacy_link")
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (signupAttempted && !acceptedTerms) {
+                                        Text(
+                                            text = "الموافقة على الشروط وسياسة الخصوصية إلزامية للمتابعة.",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
+                                        )
+                                    }
+                                }
+                            }
 
                             Button(
                                 onClick = startEmailSignup,

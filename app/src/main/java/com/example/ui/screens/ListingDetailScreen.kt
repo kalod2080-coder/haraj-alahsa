@@ -2,6 +2,8 @@ package com.example.ui.screens
 
 import android.content.Intent
 import android.net.Uri
+import android.widget.MediaController
+import android.widget.VideoView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -42,9 +44,11 @@ import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Message
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Tag
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AlertDialog
@@ -81,8 +85,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
 import com.example.core.AdMobConfig
+import com.example.core.ListingMediaStore
 import com.example.data.HarajConstants
 import com.example.data.Listing
 import com.example.data.Reply
@@ -98,6 +104,7 @@ import com.example.ui.theme.HarajPriceGreen
 import com.example.ui.theme.HarajPriceGreenSoft
 import com.example.ui.theme.HarajTextPrimary
 import com.example.ui.theme.HarajTextSecondary
+import com.example.ui.theme.HarajVerifiedBlue
 import com.example.ui.theme.HarajWhatsApp
 
 @Composable
@@ -130,6 +137,7 @@ fun ListingDetailScreen(
     var replyText by remember { mutableStateOf("") }
     var bidText by remember { mutableStateOf("") }
     var showReportDialog by remember { mutableStateOf(false) }
+    var showVideoDialog by remember { mutableStateOf(false) }
     var selectedReason by remember { mutableStateOf(HarajConstants.REPORT_REASONS.first()) }
     var reportDetails by remember { mutableStateOf("") }
 
@@ -139,11 +147,56 @@ fun ListingDetailScreen(
         }
     }
 
-    val galleryRes = remember(listing.imageKey) {
-        val main = HarajConstants.drawableForKey(listing.imageKey)
-        listOf(main, HarajConstants.drawableForKey("img_ahsa_dates"))
+    val attachedMedia = remember(listing.id) { ListingMediaStore.getMedia(context, listing.id) }
+    val galleryModels: List<Any> = remember(listing.imageKey, attachedMedia.photoUris) {
+        if (attachedMedia.photoUris.isNotEmpty()) {
+            attachedMedia.photoUris
+        } else {
+            val main = HarajConstants.drawableForKey(listing.imageKey)
+            listOf(main, HarajConstants.drawableForKey("img_ahsa_dates"))
+        }
     }
-    val pagerState = rememberPagerState(pageCount = { galleryRes.size })
+    val fallbackDrawable = HarajConstants.drawableForKey(listing.imageKey)
+    val pagerState = rememberPagerState(pageCount = { galleryModels.size })
+
+    if (showVideoDialog && attachedMedia.videoUri != null) {
+        val videoUri = attachedMedia.videoUri
+        AlertDialog(
+            onDismissRequest = { showVideoDialog = false },
+            title = { Text("فيديو العرض", fontWeight = FontWeight.Bold) },
+            text = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(220.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.Black),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AndroidView(
+                        factory = { ctx ->
+                            VideoView(ctx).apply {
+                                val controller = MediaController(ctx)
+                                controller.setAnchorView(this)
+                                setMediaController(controller)
+                                setVideoURI(videoUri)
+                                setOnPreparedListener { mp ->
+                                    mp.isLooping = false
+                                    start()
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showVideoDialog = false }) {
+                    Text("إغلاق", fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
 
     val cleanPhone = listing.contactPhone.ifBlank { "0500000000" }
     val waPhone = cleanPhone.replaceFirst(Regex("^0"), "966").replace("+", "")
@@ -301,10 +354,10 @@ fun ListingDetailScreen(
                         state = pagerState,
                         modifier = Modifier.fillMaxSize()
                     ) { page ->
-                        val res = galleryRes[page]
-                        val previewPainter = if (LocalInspectionMode.current) painterResource(res) else null
+                        val model = galleryModels[page]
+                        val previewPainter = if (LocalInspectionMode.current) painterResource(fallbackDrawable) else null
                         AsyncImage(
-                            model = res,
+                            model = model,
                             contentDescription = "${listing.title} - صورة ${page + 1}",
                             placeholder = previewPainter,
                             error = previewPainter,
@@ -323,13 +376,34 @@ fun ListingDetailScreen(
                             .padding(horizontal = 10.dp, vertical = 5.dp),
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        repeat(galleryRes.size) { index ->
+                        repeat(galleryModels.size) { index ->
                             Box(
                                 modifier = Modifier
                                     .size(if (pagerState.currentPage == index) 8.dp else 6.dp)
                                     .clip(CircleShape)
                                     .background(if (pagerState.currentPage == index) Color.White else Color.White.copy(alpha = 0.45f))
                             )
+                        }
+                    }
+
+                    if (attachedMedia.videoUri != null) {
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = Color.Black.copy(alpha = 0.72f),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .padding(12.dp)
+                                .clickable { showVideoDialog = true }
+                                .testTag("detail_play_video_button")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(Icons.Filled.PlayCircle, contentDescription = "تشغيل فيديو العرض", tint = Color.White, modifier = Modifier.size(18.dp))
+                                Text("تشغيل الفيديو", style = MaterialTheme.typography.labelMedium, color = Color.White, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
 
@@ -465,8 +539,17 @@ fun ListingDetailScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Filled.Person, null, tint = HarajTextSecondary, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text(listing.sellerName, style = MaterialTheme.typography.titleSmall, color = HarajTextPrimary)
-                            Spacer(Modifier.width(10.dp))
+                            Text(listing.sellerName, style = MaterialTheme.typography.titleSmall, color = HarajTextPrimary, fontWeight = FontWeight.Bold)
+                            if (listing.verifiedSeller || listing.pinned) {
+                                Spacer(Modifier.width(4.dp))
+                                Icon(
+                                    imageVector = Icons.Filled.Verified,
+                                    contentDescription = "تاجر موثق",
+                                    tint = HarajVerifiedBlue,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                            Spacer(Modifier.width(8.dp))
                             if (listing.commissionPledged) {
                                 Surface(shape = RoundedCornerShape(6.dp), color = HarajPriceGreenSoft) {
                                     Row(

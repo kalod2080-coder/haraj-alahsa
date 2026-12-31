@@ -81,6 +81,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.core.AdMobDefaults
 import com.example.core.AdminCustomerAlert
 import com.example.core.AdminNotificationHelper
+import com.example.core.ChatNotificationHelper
+import com.example.core.ListingMediaStore
 import com.example.core.MonetizationManager
 import com.example.core.SubscriptionTier
 import com.example.core.configureAppCheck
@@ -591,6 +593,7 @@ private fun HarajMainShell(
     val adConfig by monetization.adConfig.collectAsStateWithLifecycle()
     val subscriptions by monetization.subscriptions.collectAsStateWithLifecycle()
     val commissionTransfers by monetization.commissionTransfers.collectAsStateWithLifecycle()
+    val manualEarnings by monetization.manualEarnings.collectAsStateWithLifecycle()
     val currentSubscription = remember(subscriptions, userEmail) {
         monetization.subscriptionForEmail(userEmail)
     }
@@ -702,10 +705,61 @@ private fun HarajMainShell(
         hasNotificationPermission = granted || AdminNotificationHelper.hasNotificationPermission(context)
     }
 
+    val knownConvTimestamps = remember(currentUserId) { mutableMapOf<String, Long>() }
+    var convBaselineReady by remember(currentUserId) { mutableStateOf(false) }
+
+    LaunchedEffect(currentUserId) {
+        ChatNotificationHelper.ensureChannel(context)
+        hasNotificationPermission = AdminNotificationHelper.hasNotificationPermission(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+        kotlinx.coroutines.delay(2000L)
+        convBaselineReady = true
+    }
+
     LaunchedEffect(isAdmin) {
         if (isAdmin) {
             AdminNotificationHelper.ensureChannel(context)
             hasNotificationPermission = AdminNotificationHelper.hasNotificationPermission(context)
+        }
+    }
+
+    // Live cross-device listener for incoming buyer/seller messages (text, voice, image, video) with sound alert
+    LaunchedEffect(currentUserId, conversations) {
+        if (!convBaselineReady) {
+            if (conversations.isNotEmpty()) {
+                conversations.forEach { conv ->
+                    val ts = (conv.updatedAt ?: conv.createdAt)?.toDate()?.time ?: 0L
+                    knownConvTimestamps[conv.id] = ts
+                }
+                convBaselineReady = true
+            }
+            return@LaunchedEffect
+        }
+
+        val activeChatId = (overlay as? AppOverlay.ChatRoom)?.conversationId
+        conversations.forEach { conv ->
+            val ts = (conv.updatedAt ?: conv.createdAt)?.toDate()?.time ?: 0L
+            val prevTs = knownConvTimestamps[conv.id]
+            val isNewerUpdate = prevTs == null || ts > prevTs
+            knownConvTimestamps[conv.id] = maxOf(ts, prevTs ?: 0L)
+
+            if (isNewerUpdate &&
+                conv.lastSenderId.isNotBlank() &&
+                conv.lastSenderId != currentUserId
+            ) {
+                ChatNotificationHelper.showIncomingMessageNotification(
+                    context = context,
+                    conversation = conv,
+                    activeConversationId = activeChatId,
+                    currentUserId = currentUserId
+                )
+                if (conv.id != activeChatId) {
+                    val senderLabel = conv.lastSenderName.ifBlank { "عضو حراج" }
+                    snackbarHostState.showSnackbar("💬 $senderLabel: ${conv.lastMessage}")
+                }
+            }
         }
     }
 
@@ -841,6 +895,7 @@ private fun HarajMainShell(
                                 adConfig = adConfig,
                                 subscriptions = subscriptions,
                                 commissionTransfers = commissionTransfers,
+                                manualEarnings = manualEarnings,
                                 onSaveAdConfig = { cfg ->
                                     monetization.saveAdConfig(cfg)
                                     scope.launch { snackbarHostState.showSnackbar("تم تحديث إعدادات Google AdMob ✅") }
@@ -853,6 +908,14 @@ private fun HarajMainShell(
                                     monetization.updateTransferStatus(id, status)
                                     val msg = if (status == "approved") "تم اعتماد تحويل العمولة ✓" else "تم رفض طلب التحويل"
                                     scope.launch { snackbarHostState.showSnackbar(msg) }
+                                },
+                                onAddManualEarnings = { category, amount ->
+                                    monetization.addManualEarnings(category, amount)
+                                    scope.launch { snackbarHostState.showSnackbar("تمت إضافة $amount ر.س إلى ${category.titleAr} ✓") }
+                                },
+                                onResetOwnerEarnings = {
+                                    monetization.resetOwnerEarnings()
+                                    scope.launch { snackbarHostState.showSnackbar("تم تصفير أرباح محفظة المالك بنجاح") }
                                 },
                                 customers = adminUsers,
                                 customersLoaded = adminUsersLoaded,
@@ -902,10 +965,13 @@ private fun HarajMainShell(
                             onGenerateAiDraft = { rawTitle, cat, dist, onDone ->
                                 viewModel.generateAiDraft(rawTitle, cat, dist, onDone)
                             },
-                            onPublish = { title, desc, price, cat, dist, imgKey, phone, lat, lng, pin, pledged ->
+                            onPublish = { title, desc, price, cat, dist, imgKey, phone, lat, lng, pin, pledged, photoUris, videoUri ->
                                 viewModel.publishListing(
                                     title, desc, price, cat, dist, imgKey, phone, lat, lng, pin, pledged
                                 ) { newId ->
+                                    if (photoUris.isNotEmpty() || videoUri != null) {
+                                        ListingMediaStore.saveMedia(context, newId, photoUris, videoUri)
+                                    }
                                     if (newId != "offline_pending") {
                                         viewModel.selectListing(newId)
                                     }
@@ -979,6 +1045,18 @@ private fun HarajMainShell(
                                 },
                                 onSendMessage = { txt, onSent ->
                                     viewModel.sendChatMessage(conv, txt, onSent)
+                                },
+                                onSendMediaMessage = { txt, msgType, mediaData, mediaMime, localUri, durSec, onSent ->
+                                    viewModel.sendMediaMessage(
+                                        conversation = conv,
+                                        text = txt,
+                                        messageType = msgType,
+                                        mediaData = mediaData,
+                                        mediaMime = mediaMime,
+                                        localMediaUri = localUri,
+                                        audioDurationSec = durSec,
+                                        onSent = onSent
+                                    )
                                 }
                             )
                         } else {
@@ -1047,6 +1125,14 @@ private fun HarajMainShell(
                             MainTab.CHATS -> ChatsScreen(
                                 conversations = conversations,
                                 currentUserId = currentUserId,
+                                hasNotificationPermission = hasNotificationPermission,
+                                onRequestNotificationPermission = {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } else {
+                                        hasNotificationPermission = true
+                                    }
+                                },
                                 onConversationClick = { conv ->
                                     viewModel.selectConversation(conv.id)
                                     overlay = AppOverlay.ChatRoom(conv.id)

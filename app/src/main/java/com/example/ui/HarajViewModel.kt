@@ -654,6 +654,33 @@ class HarajViewModel(
         }
     }
 
+    fun sendMediaMessage(
+        conversation: Conversation,
+        text: String,
+        messageType: String,
+        mediaData: String,
+        mediaMime: String,
+        localMediaUri: String = "",
+        audioDurationSec: Int = 0,
+        onSent: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repository.sendMessage(
+                conversation = conversation,
+                text = text,
+                messageType = messageType,
+                mediaData = mediaData,
+                mediaMime = mediaMime,
+                localMediaUri = localMediaUri,
+                audioDurationSec = audioDurationSec
+            ).onSuccess {
+                onSent()
+            }.onFailure { e ->
+                _events.tryEmit(e.localizedMessage ?: "تعذر إرسال الوسائط.")
+            }
+        }
+    }
+
     // --- Gemini AI Features ---
 
     fun generateAiDraft(

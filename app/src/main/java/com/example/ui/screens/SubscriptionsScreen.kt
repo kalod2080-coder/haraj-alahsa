@@ -95,13 +95,13 @@ fun SubscriptionsScreen(
             Spacer(Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "باقات التجار والاشتراكات",
+                    text = "باقات التوثيق والاشتراكات VIP",
                     style = MaterialTheme.typography.titleLarge,
                     color = Color.White,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "ضاعف مبيعاتك واحصل على شارة التوثيق ونقاط التثبيت",
+                    text = "احصل على شارة التوثيق الزرقاء ✓ ونقاط التثبيت الشهرية",
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White.copy(alpha = 0.88f)
                 )

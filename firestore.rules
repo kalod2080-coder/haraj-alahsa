@@ -71,6 +71,7 @@ service cloud.firestore {
              (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
              (!('phone' in data) || (data.phone is string && data.phone.size() <= 24)) &&
              (!('defaultDistrict' in data) || (data.defaultDistrict is string && data.defaultDistrict.size() <= 40)) &&
+             (!('isVerified' in data) || data.isVerified is bool) &&
              (!('createdAt' in data) || isValidFlexibleTimestamp(data.createdAt)) &&
              (!('updatedAt' in data) || isValidFlexibleTimestamp(data.updatedAt)) &&
              (!('lastLoginAt' in data) || isValidFlexibleTimestamp(data.lastLoginAt));
@@ -171,13 +172,15 @@ service cloud.firestore {
     function isValidConversation(data) {
       return data.listingId is string && data.listingId.size() >= 1 && data.listingId.size() <= 128 &&
              data.listingTitle is string && data.listingTitle.size() >= 1 && data.listingTitle.size() <= 120 &&
-             data.buyerId is string && data.buyerId == request.auth.uid &&
+             data.buyerId is string && data.buyerId.size() >= 1 && data.buyerId.size() <= 128 &&
              data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 80 &&
              data.sellerId is string && data.sellerId.size() >= 1 && data.sellerId.size() <= 128 &&
              data.sellerName is string && data.sellerName.size() >= 1 && data.sellerName.size() <= 80 &&
              data.participantUids is list && data.participantUids.size() == 2 &&
              request.auth.uid in data.participantUids &&
              data.lastMessage is string && data.lastMessage.size() <= 400 &&
+             (!('lastSenderId' in data) || (data.lastSenderId is string && data.lastSenderId == request.auth.uid)) &&
+             (!('lastSenderName' in data) || (data.lastSenderName is string && data.lastSenderName.size() <= 80)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
@@ -188,6 +191,11 @@ service cloud.firestore {
              data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
              data.participantUids is list && data.participantUids.size() == 2 &&
              request.auth.uid in data.participantUids &&
+             (!('messageType' in data) || data.messageType in ['text', 'image', 'audio', 'video']) &&
+             (!('mediaData' in data) || (data.mediaData is string && data.mediaData.size() <= 550000)) &&
+             (!('mediaMime' in data) || (data.mediaMime is string && data.mediaMime.size() <= 60)) &&
+             (!('localMediaUri' in data) || (data.localMediaUri is string && data.localMediaUri.size() <= 600)) &&
+             (!('audioDurationSec' in data) || (data.audioDurationSec is int && data.audioDurationSec >= 0 && data.audioDurationSec <= 300)) &&
              isValidTimestamp(data.createdAt);
     }
 
@@ -197,8 +205,9 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isValidId(userId) && isOwner(userId) &&
                        ('userId' in incoming() || 'uid' in incoming()) &&
-                       incoming().keys().hasOnly(['userId', 'uid', 'displayName', 'name', 'email', 'walletPoints', 'points', 'phone', 'defaultDistrict', 'createdAt', 'updatedAt', 'lastLoginAt']) &&
+                       incoming().keys().hasOnly(['userId', 'uid', 'displayName', 'name', 'email', 'walletPoints', 'points', 'phone', 'defaultDistrict', 'isVerified', 'createdAt', 'updatedAt', 'lastLoginAt']) &&
                        isValidUserProfile(incoming(), userId) &&
+                       (!('isVerified' in incoming()) || incoming().isVerified == false) &&
                        (!('walletPoints' in incoming()) || incoming().walletPoints == 50) &&
                        (!('points' in incoming()) || incoming().points == 50);
       allow update: if isValidId(userId) && (
@@ -206,14 +215,16 @@ service cloud.firestore {
                         isValidUserProfile(incoming(), userId) &&
                         (!('userId' in existing()) || !('userId' in incoming()) || incoming().userId == existing().userId) &&
                         (!('createdAt' in existing()) || !('createdAt' in incoming()) || incoming().createdAt == existing().createdAt) &&
-                        incoming().diff(existing()).affectedKeys().hasOnly(['userId', 'uid', 'displayName', 'name', 'email', 'phone', 'defaultDistrict', 'walletPoints', 'points', 'createdAt', 'updatedAt', 'lastLoginAt']) &&
+                        incoming().diff(existing()).affectedKeys().hasOnly(['userId', 'uid', 'displayName', 'name', 'email', 'phone', 'defaultDistrict', 'isVerified', 'walletPoints', 'points', 'createdAt', 'updatedAt', 'lastLoginAt']) &&
+                        ((!('isVerified' in existing()) && (!('isVerified' in incoming()) || incoming().isVerified == false)) ||
+                         (('isVerified' in existing()) && (!('isVerified' in incoming()) || incoming().isVerified == existing().isVerified))) &&
                         (!('walletPoints' in existing()) || !('walletPoints' in incoming()) || incoming().walletPoints <= existing().walletPoints + 500) &&
                         (!('walletPoints' in existing()) || !('points' in incoming()) || incoming().points <= existing().walletPoints + 500)) ||
                        (isAdmin() &&
                         isValidUserProfile(incoming(), userId) &&
                         (!('userId' in existing()) || !('userId' in incoming()) || incoming().userId == existing().userId) &&
                         (!('createdAt' in existing()) || !('createdAt' in incoming()) || incoming().createdAt == existing().createdAt) &&
-                        incoming().diff(existing()).affectedKeys().hasOnly(['walletPoints', 'points', 'updatedAt', 'lastLoginAt']))
+                        incoming().diff(existing()).affectedKeys().hasOnly(['walletPoints', 'points', 'isVerified', 'updatedAt', 'lastLoginAt']))
                      );
       allow delete: if false;
 
@@ -358,7 +369,7 @@ service cloud.firestore {
                        incoming().keys().hasOnly([
                          'listingId', 'listingTitle', 'buyerId', 'buyerName',
                          'sellerId', 'sellerName', 'participantUids', 'lastMessage',
-                         'createdAt', 'updatedAt'
+                         'lastSenderId', 'lastSenderName', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidConversation(incoming());
       allow update: if isValidId(conversationId) && isSignedIn() &&
@@ -368,7 +379,7 @@ service cloud.firestore {
                        incoming().buyerId == existing().buyerId &&
                        incoming().sellerId == existing().sellerId &&
                        incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'updatedAt']);
+                       incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'lastSenderId', 'lastSenderName', 'updatedAt']);
       allow delete: if false;
 
       match /messages/{messageId} {
@@ -376,7 +387,11 @@ service cloud.firestore {
         allow list: if isSignedIn() && request.auth.uid in resource.data.participantUids;
         allow create: if isValidId(messageId) && isSignedIn() &&
                          incoming().keys().hasAll(['senderId', 'senderName', 'text', 'participantUids', 'createdAt']) &&
-                         incoming().keys().hasOnly(['senderId', 'senderName', 'text', 'participantUids', 'createdAt']) &&
+                         incoming().keys().hasOnly([
+                           'senderId', 'senderName', 'text', 'participantUids',
+                           'messageType', 'mediaData', 'mediaMime', 'localMediaUri',
+                           'audioDurationSec', 'createdAt'
+                         ]) &&
                          isValidChatMessage(incoming()) &&
                          request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids;
         allow update, delete: if false;

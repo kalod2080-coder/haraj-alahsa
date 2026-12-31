@@ -113,7 +113,7 @@ fun HarajBannerAd(
                     color = MaterialTheme.colorScheme.primaryContainer
                 ) {
                     Text(
-                        text = "إعلان",
+                        text = "إعلان تجاري",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,

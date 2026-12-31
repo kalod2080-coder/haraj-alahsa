@@ -536,97 +536,102 @@ fun HomeScreen(
         }
 
         // 6. Full-Width Stacked Haraj Listing Rows (NO outer side padding, NO rounded card corners)
-        when (listingsState) {
-            is UiState.Loading -> {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        CircularProgressIndicator(color = HarajBlue)
-                        Spacer(Modifier.height(10.dp))
-                        Text(
-                            text = "جاري تحميل عروض الأحساء...",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-
-            is UiState.Error -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = "تعذر تحديث القائمة الآن، يتم عرض آخر البيانات المحفوظة.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center
-                    )
-                }
-            }
-
-            is UiState.Success -> {
-                val listings = listingsState.data
-                if (listings.isEmpty()) {
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            when (listingsState) {
+                is UiState.Loading -> {
                     Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(32.dp),
+                        modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Icon(
-                                imageVector = Icons.Filled.SearchOff,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                modifier = Modifier.size(54.dp)
-                            )
+                            CircularProgressIndicator(color = HarajBlue)
                             Spacer(Modifier.height(10.dp))
                             Text(
-                                text = "لا توجد عروض مطابقة لبحثك حالياً",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Spacer(Modifier.height(4.dp))
-                            Text(
-                                text = "جرّب تغيير الحي أو التصنيف أو أضف عرضك الجديد الآن.",
+                                text = "جاري تحميل عروض الأحساء...",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
-                } else {
-                    LazyColumn(
-                        contentPadding = PaddingValues(top = 0.dp, bottom = 116.dp),
-                        modifier = Modifier.fillMaxSize()
+                }
+
+                is UiState.Error -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
                     ) {
-                        item(key = "top_divider") {
-                            HorizontalDivider(thickness = 0.8.dp, color = MaterialTheme.colorScheme.outline)
+                        Text(
+                            text = "تعذر تحديث القائمة الآن، يتم عرض آخر البيانات المحفوظة.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+
+                is UiState.Success -> {
+                    val listings = listingsState.data
+                    if (listings.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(32.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Icon(
+                                    imageVector = Icons.Filled.SearchOff,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                    modifier = Modifier.size(54.dp)
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    text = "لا توجد عروض مطابقة لبحثك حالياً",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "جرّب تغيير الحي أو التصنيف أو أضف عرضك الجديد الآن.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
                         }
-                        items(listings, key = { it.id }) { listing ->
-                            HarajListingCard(
-                                listing = listing,
-                                onClick = { onListingClick(listing) }
-                            )
-                        }
-                        if (adConfig.adsEnabled) {
-                            item(key = "home_admob_banner") {
-                                HarajBannerAd(
-                                    adUnitId = adConfig.effectiveBannerId(),
-                                    adsEnabled = adConfig.adsEnabled,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
+                    } else {
+                        LazyColumn(
+                            contentPadding = PaddingValues(top = 0.dp, bottom = 14.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            item(key = "top_divider") {
+                                HorizontalDivider(thickness = 0.8.dp, color = MaterialTheme.colorScheme.outline)
+                            }
+                            items(listings, key = { it.id }) { listing ->
+                                HarajListingCard(
+                                    listing = listing,
+                                    onClick = { onListingClick(listing) }
                                 )
                             }
                         }
                     }
                 }
             }
+        }
+
+        // 7. Commercial Ad Strip anchored cleanly at the bottom of HomeScreen
+        if (adConfig.adsEnabled) {
+            HarajBannerAd(
+                adUnitId = adConfig.effectiveBannerId(),
+                adsEnabled = adConfig.adsEnabled,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+            )
         }
     }
 }

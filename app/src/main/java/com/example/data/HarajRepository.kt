@@ -147,6 +147,10 @@ class HarajRepository(
                 (it.data?.get("walletPoints") as? Number)?.toLong()
                     ?: (it.data?.get("points") as? Number)?.toLong()
             } ?: 50L
+            val existingIsVerified = userSnap?.let {
+                (it.data?.get("isVerified") as? Boolean)
+                    ?: (it.data?.get("verified") as? Boolean)
+            } ?: false
 
             val chosenName = pendingDraft.displayName.trim()
                 .ifBlank { existingName }
@@ -164,6 +168,7 @@ class HarajRepository(
                 "displayName" to chosenName,
                 "points" to existingPoints,
                 "walletPoints" to existingPoints,
+                "isVerified" to existingIsVerified,
                 "lastLoginAt" to nowMs,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -726,16 +731,19 @@ class HarajRepository(
             if (!snap.exists()) {
                 val otherUid = if (listing.userId == uid) uid else listing.userId
                 val participants = listOf(uid, otherUid)
+                val senderName = currentDisplayName()
                 convRef.set(
                     mapOf(
                         "listingId" to listing.id,
                         "listingTitle" to listing.title.take(120),
                         "buyerId" to uid,
-                        "buyerName" to currentDisplayName(),
+                        "buyerName" to senderName,
                         "sellerId" to listing.userId,
                         "sellerName" to listing.sellerName.take(80),
                         "participantUids" to participants,
                         "lastMessage" to "مرحباً، بخصوص إعلان: ${listing.title.take(60)}",
+                        "lastSenderId" to uid,
+                        "lastSenderName" to senderName,
                         "createdAt" to FieldValue.serverTimestamp(),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
@@ -750,28 +758,52 @@ class HarajRepository(
         }
     }
 
-    suspend fun sendMessage(conversation: Conversation, text: String): Result<Unit> {
+    suspend fun sendMessage(
+        conversation: Conversation,
+        text: String,
+        messageType: String = "text",
+        mediaData: String = "",
+        mediaMime: String = "",
+        localMediaUri: String = "",
+        audioDurationSec: Int = 0
+    ): Result<Unit> {
         val msgId = "msg_${UUID.randomUUID().toString().replace("-", "").take(14)}"
         val convRef = db.collection("conversations").document(conversation.id)
         val msgRef = convRef.collection("messages").document(msgId)
         return try {
             val uid = requireUserId()
-            require(text.trim().length in 1..1000) { "الرسالة فارغة." }
-            val batch = db.batch()
-            batch.set(
-                msgRef,
-                mapOf(
-                    "senderId" to uid,
-                    "senderName" to currentDisplayName(),
-                    "text" to text.trim(),
-                    "participantUids" to conversation.participantUids,
-                    "createdAt" to FieldValue.serverTimestamp()
-                )
+            val cleanText = text.trim()
+            require(cleanText.length in 1..1000) { "الرسالة فارغة." }
+            val senderName = currentDisplayName()
+            val msgPayload = mutableMapOf<String, Any>(
+                "senderId" to uid,
+                "senderName" to senderName,
+                "text" to cleanText,
+                "messageType" to messageType,
+                "participantUids" to conversation.participantUids,
+                "createdAt" to FieldValue.serverTimestamp()
             )
+            if (mediaData.isNotBlank()) {
+                msgPayload["mediaData"] = mediaData.take(540_000)
+            }
+            if (mediaMime.isNotBlank()) {
+                msgPayload["mediaMime"] = mediaMime.take(60)
+            }
+            if (localMediaUri.isNotBlank()) {
+                msgPayload["localMediaUri"] = localMediaUri.take(580)
+            }
+            if (audioDurationSec > 0) {
+                msgPayload["audioDurationSec"] = audioDurationSec.coerceIn(0, 300)
+            }
+
+            val batch = db.batch()
+            batch.set(msgRef, msgPayload)
             batch.update(
                 convRef,
                 mapOf(
-                    "lastMessage" to text.trim().take(380),
+                    "lastMessage" to cleanText.take(380),
+                    "lastSenderId" to uid,
+                    "lastSenderName" to senderName,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             )

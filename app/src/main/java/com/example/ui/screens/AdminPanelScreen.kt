@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SystemUpdate
@@ -71,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -87,7 +89,10 @@ import com.example.BuildConfig
 import com.example.core.AdMobConfig
 import com.example.core.AdMobDefaults
 import com.example.core.CommissionTransfer
+import com.example.core.ManualOwnerEarnings
 import com.example.core.MerchantSubscription
+import com.example.core.MonetizationManager
+import com.example.core.OwnerEarningCategory
 import com.example.core.SubscriptionTier
 import com.example.data.AppSettings
 import com.example.data.HarajConstants
@@ -95,6 +100,8 @@ import com.example.data.Listing
 import com.example.data.ListingReport
 import com.example.data.PromoBanner
 import com.example.data.UserProfile
+import java.text.NumberFormat
+import java.util.Locale
 import com.example.ui.theme.HarajBackground
 import com.example.ui.theme.HarajBlue
 import com.example.ui.theme.HarajBlueDark
@@ -129,9 +136,12 @@ fun AdminPanelScreen(
     adConfig: AdMobConfig = AdMobConfig(),
     subscriptions: List<MerchantSubscription> = emptyList(),
     commissionTransfers: List<CommissionTransfer> = emptyList(),
+    manualEarnings: ManualOwnerEarnings = ManualOwnerEarnings(),
     onSaveAdConfig: (AdMobConfig) -> Unit = {},
     onActivateSubscription: (email: String, tier: SubscriptionTier, verified: Boolean) -> Unit = { _, _, _ -> },
     onUpdateTransferStatus: (transferId: String, status: String) -> Unit = { _, _ -> },
+    onAddManualEarnings: (OwnerEarningCategory, Long) -> Unit = { _, _ -> },
+    onResetOwnerEarnings: () -> Unit = {},
     customers: List<UserProfile> = emptyList(),
     customersLoaded: Boolean = false,
     isRefreshingCustomers: Boolean = false,
@@ -275,10 +285,13 @@ fun AdminPanelScreen(
                 adConfig = adConfig,
                 subscriptions = subscriptions,
                 commissionTransfers = commissionTransfers,
+                manualEarnings = manualEarnings,
                 searchedUser = searchedUser,
                 onSaveAdConfig = onSaveAdConfig,
                 onActivateSubscription = onActivateSubscription,
-                onUpdateTransferStatus = onUpdateTransferStatus
+                onUpdateTransferStatus = onUpdateTransferStatus,
+                onAddManualEarnings = onAddManualEarnings,
+                onResetOwnerEarnings = onResetOwnerEarnings
             )
             5 -> AdminForceUpdateSection(
                 currentSettings = appSettings,
@@ -906,10 +919,13 @@ private fun AdminRevenueSection(
     adConfig: AdMobConfig,
     subscriptions: List<MerchantSubscription>,
     commissionTransfers: List<CommissionTransfer>,
+    manualEarnings: ManualOwnerEarnings,
     searchedUser: UserProfile?,
     onSaveAdConfig: (AdMobConfig) -> Unit,
     onActivateSubscription: (email: String, tier: SubscriptionTier, verified: Boolean) -> Unit,
-    onUpdateTransferStatus: (transferId: String, status: String) -> Unit
+    onUpdateTransferStatus: (transferId: String, status: String) -> Unit,
+    onAddManualEarnings: (OwnerEarningCategory, Long) -> Unit,
+    onResetOwnerEarnings: () -> Unit
 ) {
     var adsEnabled by remember(adConfig.adsEnabled) { mutableStateOf(adConfig.adsEnabled) }
     var bannerId by remember(adConfig.bannerAdUnitId) { mutableStateOf(adConfig.bannerAdUnitId) }
@@ -922,6 +938,95 @@ private fun AdminRevenueSection(
     var markVerified by remember { mutableStateOf(true) }
     var subSavedMsg by remember { mutableStateOf<String?>(null) }
 
+    var showAddEarningsDialog by remember { mutableStateOf(false) }
+    var manualCategory by remember { mutableStateOf(OwnerEarningCategory.POINTS) }
+    var manualAmountText by remember { mutableStateOf("") }
+    var showResetConfirmDialog by remember { mutableStateOf(false) }
+
+    val summary = remember(subscriptions, commissionTransfers, manualEarnings) {
+        MonetizationManager.computeOwnerEarningsSummary(subscriptions, commissionTransfers, manualEarnings)
+    }
+    val formatter = remember { NumberFormat.getNumberInstance(Locale.US) }
+
+    if (showAddEarningsDialog) {
+        AlertDialog(
+            onDismissRequest = { showAddEarningsDialog = false },
+            title = { Text("إضافة أرباح يدوياً", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("اختر مصدر الربح:", style = MaterialTheme.typography.labelLarge, color = HarajTextPrimary)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(OwnerEarningCategory.entries) { cat ->
+                            FilterChip(
+                                selected = manualCategory == cat,
+                                onClick = { manualCategory = cat },
+                                label = { Text(cat.titleAr, maxLines = 1) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = HarajPriceGreenSoft,
+                                    selectedLabelColor = HarajPriceGreen
+                                )
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = manualAmountText,
+                        onValueChange = { raw -> manualAmountText = raw.filter { it.isDigit() }.take(9) },
+                        label = { Text("المبلغ بالريال السعودي (ر.س)") },
+                        placeholder = { Text("مثال: 250") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth().testTag("owner_manual_earnings_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val amt = manualAmountText.toLongOrNull() ?: 0L
+                        if (amt > 0L) {
+                            onAddManualEarnings(manualCategory, amt)
+                            manualAmountText = ""
+                            showAddEarningsDialog = false
+                        }
+                    },
+                    enabled = (manualAmountText.toLongOrNull() ?: 0L) > 0L,
+                    colors = ButtonDefaults.buttonColors(containerColor = HarajPriceGreen, contentColor = Color.White),
+                    modifier = Modifier.testTag("owner_confirm_add_earnings_button")
+                ) {
+                    Text("إضافة للمحفظة", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showAddEarningsDialog = false }) { Text("إلغاء") }
+            }
+        )
+    }
+
+    if (showResetConfirmDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetConfirmDialog = false },
+            title = { Text("تصفير أرباح المحفظة", fontWeight = FontWeight.Bold) },
+            text = {
+                Text("هل أنت متأكد من تصفير إجمالي الأرباح الحالية في محفظة المالك (شحن النقاط، اشتراكات التوثيق، وعمولات البيع 5%)؟ سيبدأ الحساب من الصفر ابتداءً من الآن.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onResetOwnerEarnings()
+                        showResetConfirmDialog = false
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error, contentColor = Color.White),
+                    modifier = Modifier.testTag("owner_confirm_reset_earnings_button")
+                ) {
+                    Text("تأكيد التصفير", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetConfirmDialog = false }) { Text("تراجع") }
+            }
+        )
+    }
+
     LazyColumn(
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 110.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -931,11 +1036,106 @@ private fun AdminRevenueSection(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Filled.MonetizationOn, contentDescription = null, tint = HarajPriceGreen)
                 Text(
-                    text = "الأرباح والاشتراكات 💰",
+                    text = "محفظة المالك والأرباح 💰",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = HarajTextPrimary
                 )
+            }
+        }
+
+        // 0. Owner Wallet Summary Card
+        item {
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = Color.Transparent,
+                shadowElevation = 3.dp,
+                modifier = Modifier.fillMaxWidth().testTag("owner_wallet_summary_card")
+            ) {
+                Column(
+                    modifier = Modifier
+                        .background(Brush.linearGradient(listOf(HarajBlueDark, HarajPriceGreen)))
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "إجمالي أرباح التطبيق",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color.White.copy(alpha = 0.88f)
+                            )
+                            Text(
+                                text = "${formatter.format(summary.totalSar)} ر.س",
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Filled.AccountBalanceWallet,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.9f),
+                            modifier = Modifier.size(34.dp)
+                        )
+                    }
+
+                    // 3 Organized Breakdown Tiles
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OwnerEarningTile(
+                            label = "شحن النقاط",
+                            amount = "${formatter.format(summary.pointsRechargeSar)} ر.س",
+                            modifier = Modifier.weight(1f)
+                        )
+                        OwnerEarningTile(
+                            label = "اشتراكات التوثيق",
+                            amount = "${formatter.format(summary.subscriptionsSar)} ر.س",
+                            modifier = Modifier.weight(1f)
+                        )
+                        OwnerEarningTile(
+                            label = "عمولات 5%",
+                            amount = "${formatter.format(summary.commissionsSar)} ر.س",
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    // Action Buttons: Add Manual Earnings + Reset Earnings
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = { showAddEarningsDialog = true },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = HarajBlueDark),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier.weight(1.3f).height(48.dp).testTag("owner_add_earnings_button")
+                        ) {
+                            Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("إضافة أرباح يدوياً", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, fontSize = 12.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { showResetConfirmDialog = true },
+                            border = BorderStroke(1.2.dp, Color.White.copy(alpha = 0.85f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 8.dp),
+                            modifier = Modifier.weight(0.95f).height(48.dp).testTag("owner_reset_earnings_button")
+                        ) {
+                            Icon(Icons.Filled.RestartAlt, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("تصفير الأرباح", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, fontSize = 12.sp)
+                        }
+                    }
+                }
             }
         }
 
@@ -1238,6 +1438,44 @@ private fun AdminRevenueSection(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun OwnerEarningTile(
+    label: String,
+    amount: String,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = Color.White.copy(alpha = 0.16f),
+        border = BorderStroke(0.8.dp, Color.White.copy(alpha = 0.28f)),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.White.copy(alpha = 0.88f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
+            Text(
+                text = amount,
+                style = MaterialTheme.typography.labelMedium,
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center
+            )
         }
     }
 }
