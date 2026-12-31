@@ -3,9 +3,6 @@ name: Build Android APK
 on:
   workflow_dispatch:
 
-permissions:
-  contents: write
-
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -16,15 +13,16 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
-      - name: Generate Fixed Debug Keystore if Missing
+      - name: Cache Fixed Keystore
+        id: cache-keystore
+        uses: actions/cache@v4
+        with:
+          path: debug.keystore
+          key: haraj-alahsa-fixed-keystore-v1
+      - name: Generate Keystore if Not Cached
         run: |
           if [ ! -f debug.keystore ]; then
             keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-            git config --global user.name "GitHub Action"
-            git config --global user.email "action@github.com"
-            git add -f debug.keystore
-            git commit -m "chore: add fixed debug keystore"
-            git push
           fi
           keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android
       - name: Setup Gradle
