@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -97,6 +98,7 @@ import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.Locale
 
 private val SAUDI_PHONE_REGEX = Regex("^05\\d{8}$")
@@ -129,6 +131,48 @@ fun AuthScreen(
     var signupEmail by remember { mutableStateOf("") }
     var signupPassword by remember { mutableStateOf("") }
     var signupPasswordVisible by remember { mutableStateOf(false) }
+    var confirmPassword by remember { mutableStateOf("") }
+    var confirmPasswordVisible by remember { mutableStateOf(false) }
+    var signupAttempted by remember { mutableStateOf(false) }
+
+    // Instant strict validation flags
+    val trimmedName = fullName.trim()
+    val trimmedPhone = saudiPhone.trim()
+    val trimmedSignupEmail = signupEmail.trim().lowercase(Locale.ROOT)
+    val isNameValid = trimmedName.length >= 3
+    val isPhoneValid = SAUDI_PHONE_REGEX.matches(trimmedPhone)
+    val isSignupEmailValid = trimmedSignupEmail.isNotEmpty() && Patterns.EMAIL_ADDRESS.matcher(trimmedSignupEmail).matches()
+    val isPasswordValid = signupPassword.length >= 6
+    val isConfirmValid = confirmPassword.isNotEmpty() && confirmPassword == signupPassword
+
+    val nameErrorText = when {
+        !(fullName.isNotEmpty() || signupAttempted) -> null
+        !isNameValid -> "الاسم الكامل للمعلن إلزامي (3 أحرف على الأقل)."
+        else -> null
+    }
+    val phoneErrorText = when {
+        !(saudiPhone.isNotEmpty() || signupAttempted) -> null
+        trimmedPhone.isEmpty() -> "رقم الجوال السعودي إلزامي."
+        !trimmedPhone.startsWith("05") -> "يجب أن يبدأ رقم الجوال بـ 05."
+        trimmedPhone.length != 10 -> "يجب أن يتكون من 10 أرقام بالضبط (${trimmedPhone.length}/10)."
+        else -> null
+    }
+    val emailErrorText = when {
+        !(signupEmail.isNotEmpty() || signupAttempted) -> null
+        !isSignupEmailValid -> "يرجى إدخال بريد إلكتروني صحيح."
+        else -> null
+    }
+    val passwordErrorText = when {
+        !(signupPassword.isNotEmpty() || signupAttempted) -> null
+        !isPasswordValid -> "كلمة المرور يجب أن تكون 6 خانات على الأقل (${signupPassword.length}/6)."
+        else -> null
+    }
+    val confirmErrorText = when {
+        !(confirmPassword.isNotEmpty() || signupAttempted) -> null
+        confirmPassword.isEmpty() -> "تأكيد كلمة المرور إلزامي."
+        confirmPassword != signupPassword -> "كلمتا المرور غير متطابقتين!"
+        else -> null
+    }
 
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -151,12 +195,14 @@ fun AuthScreen(
                     try {
                         Firebase.auth.signInWithEmailAndPassword(email, loginPassword).await()
                         val db = FirebaseFirestore.getInstance(dbId)
-                        HarajRepository(db).ensureProfileAndSeedMarketplace(
-                            PendingProfileDraft(
-                                displayName = Firebase.auth.currentUser?.displayName.orEmpty(),
-                                phone = ""
+                        withTimeoutOrNull(8000L) {
+                            HarajRepository(db).ensureProfileAndSeedMarketplace(
+                                PendingProfileDraft(
+                                    displayName = Firebase.auth.currentUser?.displayName.orEmpty(),
+                                    phone = ""
+                                )
                             )
-                        )
+                        }
                         isLoading = false
                         onAuthSuccess()
                     } catch (e: CancellationException) {
@@ -173,43 +219,46 @@ fun AuthScreen(
     val startEmailSignup: () -> Unit = {
         errorMessage = null
         successMessage = null
-        val name = fullName.trim()
-        val phone = saudiPhone.trim()
-        val email = signupEmail.trim().lowercase(Locale.ROOT)
+        signupAttempted = true
         when {
-            name.length < 3 -> {
-                errorMessage = "يرجى إدخال الاسم الكامل أو اسم المعلن (3 أحرف على الأقل)."
+            !isNameValid -> {
+                errorMessage = "يرجى إدخال الاسم الكامل للمعلن (3 أحرف على الأقل)."
             }
-            !SAUDI_PHONE_REGEX.matches(phone) -> {
-                errorMessage = "يرجى إدخال رقم جوال سعودي صحيح يبدأ بـ 05 (10 أرقام)."
+            !isPhoneValid -> {
+                errorMessage = "رقم الجوال السعودي يجب أن يبدأ بـ 05 ويتكون من 10 أرقام بالضبط."
             }
-            email.isEmpty() || !Patterns.EMAIL_ADDRESS.matcher(email).matches() -> {
+            !isSignupEmailValid -> {
                 errorMessage = "يرجى إدخال بريد إلكتروني صحيح."
             }
-            signupPassword.length < 6 -> {
-                errorMessage = "كلمة المرور يجب أن تكون 6 أحرف على الأقل."
+            !isPasswordValid -> {
+                errorMessage = "كلمة المرور يجب أن تكون 6 خانات على الأقل."
+            }
+            !isConfirmValid -> {
+                errorMessage = "كلمتا المرور غير متطابقتين، يرجى التأكد وإعادة الإدخال."
             }
             else -> {
                 isLoading = true
-                onPendingDraftChanged(PendingProfileDraft(displayName = name, phone = phone))
+                val draft = PendingProfileDraft(displayName = trimmedName, phone = trimmedPhone)
+                onPendingDraftChanged(draft)
                 scope.launch {
                     try {
-                        val result = Firebase.auth.createUserWithEmailAndPassword(email, signupPassword).await()
+                        val result = Firebase.auth
+                            .createUserWithEmailAndPassword(trimmedSignupEmail, signupPassword)
+                            .await()
                         val createdUser = result.user
                         if (createdUser != null) {
                             runCatching {
                                 createdUser.updateProfile(
                                     UserProfileChangeRequest.Builder()
-                                        .setDisplayName(name)
+                                        .setDisplayName(trimmedName)
                                         .build()
                                 ).await()
                             }
                         }
                         val db = FirebaseFirestore.getInstance(dbId)
-                        val repo = HarajRepository(db)
-                        repo.ensureProfileAndSeedMarketplace(
-                            PendingProfileDraft(displayName = name, phone = phone)
-                        )
+                        withTimeoutOrNull(8000L) {
+                            HarajRepository(db).ensureProfileAndSeedMarketplace(draft)
+                        }
                         isLoading = false
                         onAuthSuccess()
                     } catch (e: CancellationException) {
@@ -284,6 +333,7 @@ fun AuthScreen(
             .fillMaxSize()
             .background(HarajBackground)
             .safeDrawingPadding()
+            .imePadding()
     ) {
         Column(
             modifier = Modifier
@@ -491,7 +541,7 @@ fun AuthScreen(
                                 colors = ButtonDefaults.buttonColors(containerColor = HarajBlue),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(50.dp)
+                                    .height(54.dp)
                                     .testTag("email_login_submit_button")
                             ) {
                                 if (isLoading) {
@@ -529,7 +579,7 @@ fun AuthScreen(
                             OutlinedTextField(
                                 value = fullName,
                                 onValueChange = {
-                                    fullName = it
+                                    fullName = it.take(80)
                                     errorMessage = null
                                     onPendingDraftChanged(
                                         PendingProfileDraft(
@@ -538,9 +588,20 @@ fun AuthScreen(
                                         )
                                     )
                                 },
-                                label = { Text("الاسم الكامل / اسم المعلن") },
+                                label = { Text("الاسم الكامل للمعلن *") },
                                 placeholder = { Text("مثال: أبو عبدالله العتيبي") },
                                 leadingIcon = { Icon(Icons.Filled.Person, null, tint = HarajBlue) },
+                                trailingIcon = if (isNameValid) {
+                                    { Icon(Icons.Filled.CheckCircle, "صحيح", tint = HarajPriceGreen) }
+                                } else null,
+                                isError = nameErrorText != null,
+                                supportingText = {
+                                    if (nameErrorText != null) {
+                                        Text(nameErrorText, color = MaterialTheme.colorScheme.error)
+                                    } else if (isNameValid) {
+                                        Text("الاسم مقبول ✓", color = HarajPriceGreen)
+                                    }
+                                },
                                 singleLine = true,
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = HarajBlue,
@@ -564,13 +625,21 @@ fun AuthScreen(
                                         )
                                     )
                                 },
-                                label = { Text("رقم الجوال السعودي") },
+                                label = { Text("رقم الجوال السعودي *") },
                                 placeholder = { Text("05xxxxxxxx") },
                                 leadingIcon = { Icon(Icons.Filled.Phone, null, tint = HarajPriceGreen) },
+                                trailingIcon = if (isPhoneValid) {
+                                    { Icon(Icons.Filled.CheckCircle, "صحيح", tint = HarajPriceGreen) }
+                                } else null,
+                                isError = phoneErrorText != null,
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                                 supportingText = {
-                                    Text("يجب أن يبدأ بـ 05 ويتكون من 10 أرقام")
+                                    when {
+                                        phoneErrorText != null -> Text(phoneErrorText, color = MaterialTheme.colorScheme.error)
+                                        isPhoneValid -> Text("رقم جوال سعودي صحيح ✓", color = HarajPriceGreen)
+                                        else -> Text("يجب أن يبدأ بـ 05 ويتكون من 10 أرقام بالضبط")
+                                    }
                                 },
                                 colors = OutlinedTextFieldDefaults.colors(
                                     focusedBorderColor = HarajBlue,
@@ -587,9 +656,20 @@ fun AuthScreen(
                                     signupEmail = it
                                     errorMessage = null
                                 },
-                                label = { Text("البريد الإلكتروني") },
+                                label = { Text("البريد الإلكتروني الصحيح *") },
                                 placeholder = { Text("name@example.com") },
                                 leadingIcon = { Icon(Icons.Filled.Email, null, tint = HarajBlue) },
+                                trailingIcon = if (isSignupEmailValid) {
+                                    { Icon(Icons.Filled.CheckCircle, "صحيح", tint = HarajPriceGreen) }
+                                } else null,
+                                isError = emailErrorText != null,
+                                supportingText = {
+                                    if (emailErrorText != null) {
+                                        Text(emailErrorText, color = MaterialTheme.colorScheme.error)
+                                    } else if (isSignupEmailValid) {
+                                        Text("بريد إلكتروني صحيح ✓", color = HarajPriceGreen)
+                                    }
+                                },
                                 singleLine = true,
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
                                 colors = OutlinedTextFieldDefaults.colors(
@@ -607,7 +687,7 @@ fun AuthScreen(
                                     signupPassword = it
                                     errorMessage = null
                                 },
-                                label = { Text("كلمة المرور") },
+                                label = { Text("كلمة المرور *") },
                                 leadingIcon = { Icon(Icons.Filled.Lock, null, tint = HarajBlue) },
                                 trailingIcon = {
                                     IconButton(onClick = { signupPasswordVisible = !signupPasswordVisible }) {
@@ -615,6 +695,14 @@ fun AuthScreen(
                                             imageVector = if (signupPasswordVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
                                             contentDescription = if (signupPasswordVisible) "إخفاء كلمة المرور" else "إظهار كلمة المرور"
                                         )
+                                    }
+                                },
+                                isError = passwordErrorText != null,
+                                supportingText = {
+                                    when {
+                                        passwordErrorText != null -> Text(passwordErrorText, color = MaterialTheme.colorScheme.error)
+                                        isPasswordValid -> Text("كلمة مرور مقبولة ✓", color = HarajPriceGreen)
+                                        else -> Text("6 خانات على الأقل")
                                     }
                                 },
                                 singleLine = true,
@@ -629,6 +717,42 @@ fun AuthScreen(
                                     .testTag("signup_password_input")
                             )
 
+                            OutlinedTextField(
+                                value = confirmPassword,
+                                onValueChange = {
+                                    confirmPassword = it
+                                    errorMessage = null
+                                },
+                                label = { Text("تأكيد كلمة المرور *") },
+                                leadingIcon = { Icon(Icons.Filled.Lock, null, tint = if (isConfirmValid) HarajPriceGreen else HarajBlue) },
+                                trailingIcon = {
+                                    IconButton(onClick = { confirmPasswordVisible = !confirmPasswordVisible }) {
+                                        Icon(
+                                            imageVector = if (confirmPasswordVisible) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                            contentDescription = if (confirmPasswordVisible) "إخفاء تأكيد كلمة المرور" else "إظهار تأكيد كلمة المرور"
+                                        )
+                                    }
+                                },
+                                isError = confirmErrorText != null,
+                                supportingText = {
+                                    when {
+                                        confirmErrorText != null -> Text(confirmErrorText, color = MaterialTheme.colorScheme.error)
+                                        isConfirmValid -> Text("كلمتا المرور متطابقتان ✓", color = HarajPriceGreen)
+                                        else -> Text("أعد إدخال كلمة المرور للتأكيد")
+                                    }
+                                },
+                                singleLine = true,
+                                visualTransformation = if (confirmPasswordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = if (isConfirmValid) HarajPriceGreen else HarajBlue,
+                                    unfocusedBorderColor = HarajDivider
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("signup_confirm_password_input")
+                            )
+
                             Button(
                                 onClick = startEmailSignup,
                                 enabled = !isLoading,
@@ -636,7 +760,7 @@ fun AuthScreen(
                                 colors = ButtonDefaults.buttonColors(containerColor = HarajPriceGreen),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(50.dp)
+                                    .height(54.dp)
                                     .testTag("email_signup_submit_button")
                             ) {
                                 if (isLoading) {
@@ -650,7 +774,8 @@ fun AuthScreen(
                                         text = "إنشاء حساب والحصول على 50 نقطة",
                                         style = MaterialTheme.typography.titleSmall,
                                         color = Color.White,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
                                     )
                                 }
                             }
@@ -724,7 +849,7 @@ fun AuthScreen(
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(52.dp)
+                                .height(54.dp)
                                 .testTag("google_sign_in_button")
                         ) {
                             if (isLoading) {

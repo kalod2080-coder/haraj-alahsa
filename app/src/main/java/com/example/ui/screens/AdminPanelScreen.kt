@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Search
@@ -52,11 +53,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
@@ -130,12 +131,18 @@ fun AdminPanelScreen(
     commissionTransfers: List<CommissionTransfer> = emptyList(),
     onSaveAdConfig: (AdMobConfig) -> Unit = {},
     onActivateSubscription: (email: String, tier: SubscriptionTier, verified: Boolean) -> Unit = { _, _, _ -> },
-    onUpdateTransferStatus: (transferId: String, status: String) -> Unit = { _, _ -> }
+    onUpdateTransferStatus: (transferId: String, status: String) -> Unit = { _, _ -> },
+    customers: List<UserProfile> = emptyList(),
+    customersLoaded: Boolean = false,
+    hasNotificationPermission: Boolean = true,
+    onRequestNotificationPermission: () -> Unit = {},
+    onSelectUserForTopUp: (UserProfile) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
 
     var selectedTab by remember { mutableIntStateOf(0) }
     val tabs = listOf(
+        "العملاء والأعضاء 👥" to Icons.Filled.Group,
         "البنرات" to Icons.Filled.Campaign,
         "النقاط" to Icons.Filled.AccountBalanceWallet,
         "الرقابة" to Icons.Filled.Gavel,
@@ -170,16 +177,17 @@ fun AdminPanelScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "إدارة حراج الأحساء (${allListings.size} إعلان • ${reports.size} بلاغ)",
+                    text = "${customers.size} عميل • ${allListings.size} إعلان • ${reports.size} بلاغ",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.8f)
+                    color = Color.White.copy(alpha = 0.85f)
                 )
             }
         }
 
-        // Balanced 4 Admin Tabs with stacked icon + full Arabic label (no clipping on compact screens)
-        TabRow(
+        // Scrollable Admin Tabs so Arabic labels never clip on compact screens
+        ScrollableTabRow(
             selectedTabIndex = selectedTab,
+            edgePadding = 8.dp,
             containerColor = Color.White,
             contentColor = HarajBlueDark,
             indicator = { tabPositions ->
@@ -202,19 +210,19 @@ fun AdminPanelScreen(
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Center,
-                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 6.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
                             tint = if (isSelected) HarajBlue else HarajTextSecondary,
-                            modifier = Modifier.size(17.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.height(3.dp))
                         Text(
                             text = label,
-                            fontSize = 10.sp,
-                            lineHeight = 12.sp,
+                            fontSize = 11.sp,
+                            lineHeight = 13.sp,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                             color = if (isSelected) HarajBlueDark else HarajTextSecondary,
                             textAlign = TextAlign.Center,
@@ -227,21 +235,31 @@ fun AdminPanelScreen(
         }
 
         when (selectedTab) {
-            0 -> AdminBannersSection(
+            0 -> AdminCustomersSection(
+                customers = customers,
+                isLoaded = customersLoaded,
+                hasNotificationPermission = hasNotificationPermission,
+                onRequestNotificationPermission = onRequestNotificationPermission,
+                onTopUpCustomerClick = { customer ->
+                    onSelectUserForTopUp(customer)
+                    selectedTab = 2
+                }
+            )
+            1 -> AdminBannersSection(
                 banners = banners,
                 isBusy = isBusy,
                 onAddBanner = onAddBanner,
                 onToggleActive = onToggleBannerActive,
                 onDeleteBanner = onDeleteBanner
             )
-            1 -> AdminWalletTopUpSection(
+            2 -> AdminWalletTopUpSection(
                 searchedUser = searchedUser,
                 searchUserMessage = searchUserMessage,
                 isBusy = isBusy,
                 onSearchUserByEmail = onSearchUserByEmail,
                 onTopUpUser = onTopUpUser
             )
-            2 -> AdminModerationSection(
+            3 -> AdminModerationSection(
                 listings = allListings,
                 reports = reports,
                 isBusy = isBusy,
@@ -249,7 +267,7 @@ fun AdminPanelScreen(
                 onDeleteListing = onDeleteListing,
                 onDeleteReport = onDeleteReport
             )
-            3 -> AdminRevenueSection(
+            4 -> AdminRevenueSection(
                 adConfig = adConfig,
                 subscriptions = subscriptions,
                 commissionTransfers = commissionTransfers,
@@ -258,7 +276,7 @@ fun AdminPanelScreen(
                 onActivateSubscription = onActivateSubscription,
                 onUpdateTransferStatus = onUpdateTransferStatus
             )
-            4 -> AdminForceUpdateSection(
+            5 -> AdminForceUpdateSection(
                 currentSettings = appSettings,
                 isBusy = isBusy,
                 onSaveAppSettings = onSaveAppSettings

@@ -40,6 +40,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Verified
@@ -96,6 +97,7 @@ import com.example.ui.theme.HarajTextSecondary
 import com.example.ui.theme.HarajVerifiedBlue
 import com.example.ui.theme.HarajWhatsApp
 import java.text.NumberFormat
+import java.text.SimpleDateFormat
 import java.util.Locale
 import kotlin.math.roundToLong
 
@@ -590,6 +592,41 @@ fun ProfileWalletScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = HarajTextSecondary
                                     )
+                                }
+                                val dateFmt = remember { SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.US) }
+                                val createdText = profile?.createdAt?.toDate()?.let { dateFmt.format(it) }
+                                val updatedText = profile?.updatedAt?.toDate()?.let { dateFmt.format(it) }
+                                if (createdText != null || updatedText != null) {
+                                    Spacer(Modifier.height(4.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.Top,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Schedule,
+                                            contentDescription = null,
+                                            tint = HarajTextSecondary,
+                                            modifier = Modifier
+                                                .padding(top = 2.dp)
+                                                .size(13.dp)
+                                        )
+                                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                            if (createdText != null) {
+                                                Text(
+                                                    text = "تاريخ التسجيل: $createdText",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = HarajTextSecondary
+                                                )
+                                            }
+                                            if (updatedText != null) {
+                                                Text(
+                                                    text = "آخر دخول: $updatedText",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = HarajTextSecondary
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

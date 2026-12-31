@@ -321,6 +321,28 @@ class HarajViewModel(
         MutableStateFlow<List<ListingReport>>(emptyList()).asStateFlow()
     }
 
+    private val _adminUsersLoaded = MutableStateFlow(false)
+    val adminUsersLoaded: StateFlow<Boolean> = _adminUsersLoaded.asStateFlow()
+
+    val adminUsers: StateFlow<List<UserProfile>> = if (isAdmin) {
+        repository.observeAllUsers()
+            .map { list ->
+                _adminUsersLoaded.value = true
+                list
+            }
+            .catch { error ->
+                val fsError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (fsError == null && error is CancellationException) throw error
+                Log.w(TAG, "Error observing admin users", fsError ?: error)
+                emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+    } else {
+        MutableStateFlow<List<UserProfile>>(emptyList()).asStateFlow()
+    }
+
     // --- Admin User Search State ---
     private val _searchedUser = MutableStateFlow<UserProfile?>(null)
     val searchedUser: StateFlow<UserProfile?> = _searchedUser.asStateFlow()
@@ -720,6 +742,11 @@ class HarajViewModel(
                 }
             _isBusy.value = false
         }
+    }
+
+    fun selectUserForTopUp(user: UserProfile) {
+        _searchUserMessage.value = null
+        _searchedUser.value = user
     }
 
     fun adminTopUpUserWallet(targetUser: UserProfile, amount: Long, note: String, onSuccess: () -> Unit) {

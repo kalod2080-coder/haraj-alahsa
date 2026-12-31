@@ -16,9 +16,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -66,9 +69,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.AiListingDraft
@@ -138,6 +143,7 @@ fun AddListingScreen(
         }
     }
 
+    var stepValidationError by remember { mutableStateOf<String?>(null) }
     val canAffordPin = walletPoints >= PIN_COST_POINTS
     val parsedPrice = priceText.filter { it.isDigit() }.toLongOrNull() ?: 0L
     val isStep1Valid = title.trim().length >= 3
@@ -146,10 +152,14 @@ fun AddListingScreen(
         commissionPledged &&
         (!pinListing || canAffordPin)
 
+    val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)
+    val footerBottomPadding = if (imeBottomPx > 0) 10.dp else 90.dp
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .imePadding()
     ) {
         // Blue Top Bar with step badge
         Column(
@@ -321,10 +331,14 @@ fun AddListingScreen(
                     SectionCard(title = "عنوان العرض والقسم") {
                         OutlinedTextField(
                             value = title,
-                            onValueChange = { title = it.take(120) },
-                            label = { Text("عنوان العرض") },
+                            onValueChange = {
+                                title = it.take(120)
+                                if (it.trim().length >= 3) stepValidationError = null
+                            },
+                            label = { Text("عنوان العرض *") },
                             placeholder = { Text("مثال: كامري 2023 نظيفة جداً في الهفوف") },
                             singleLine = true,
+                            isError = stepValidationError != null && title.trim().length < 3,
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = HarajBlue,
                                 unfocusedBorderColor = MaterialTheme.colorScheme.outline
@@ -412,34 +426,7 @@ fun AddListingScreen(
                         )
                     }
 
-                    Spacer(Modifier.height(4.dp))
-
-                    Button(
-                        onClick = { currentStep = 2 },
-                        enabled = isStep1Valid,
-                        shape = RoundedCornerShape(14.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = HarajBlue,
-                            contentColor = Color.White,
-                            disabledContainerColor = HarajBlue.copy(alpha = 0.45f),
-                            disabledContentColor = Color.White
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(54.dp)
-                            .navigationBarsPadding()
-                            .testTag("add_step_next_button")
-                    ) {
-                        Text(
-                            text = "التالي",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                    Spacer(Modifier.height(110.dp))
+                    Spacer(Modifier.height(24.dp))
                 }
             } else {
                 Column(
@@ -668,17 +655,108 @@ fun AddListingScreen(
                         }
                     }
 
-                    // Bottom Actions: Previous + Full-Width Publish
-                    Row(
+                    Spacer(Modifier.height(24.dp))
+                }
+            }
+        }
+
+        // Fixed Bottom Progress Bar & Action Controls (always visible above bottom bar zone)
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 10.dp,
+            border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = footerBottomPadding),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (currentStep == 1) "الخطوة 1 من 2: البيانات الأساسية والموقع"
+                        else "الخطوة 2 من 2: السعر والوصف والتعهد",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = if (currentStep == 1) "50%" else "100%",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = HarajPriceGreen
+                    )
+                }
+                LinearProgressIndicator(
+                    progress = { if (currentStep == 1) 0.5f else 1f },
+                    color = HarajBlue,
+                    trackColor = MaterialTheme.colorScheme.primaryContainer,
+                    strokeCap = StrokeCap.Round,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                )
+
+                if (stepValidationError != null) {
+                    Text(
+                        text = stepValidationError.orEmpty(),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                if (currentStep == 1) {
+                    Button(
+                        onClick = {
+                            if (isStep1Valid) {
+                                stepValidationError = null
+                                currentStep = 2
+                            } else {
+                                stepValidationError = "يرجى إدخال عنوان العرض (3 أحرف على الأقل) للمتابعة."
+                            }
+                        },
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = HarajBlue,
+                            contentColor = Color.White
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .navigationBarsPadding(),
+                            .height(54.dp)
+                            .testTag("add_step_next_button")
+                    ) {
+                        Text(
+                            text = "التالي ←",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         OutlinedButton(
-                            onClick = { currentStep = 1 },
+                            onClick = {
+                                stepValidationError = null
+                                currentStep = 1
+                            },
                             shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, HarajBlue),
+                            border = BorderStroke(1.2.dp, HarajBlue),
                             modifier = Modifier
                                 .height(54.dp)
                                 .weight(0.36f)
@@ -689,27 +767,45 @@ fun AddListingScreen(
 
                         Button(
                             onClick = {
-                                onPublish(
-                                    title,
-                                    description,
-                                    parsedPrice,
-                                    selectedCategory,
-                                    selectedDistrict,
-                                    selectedImageKey,
-                                    phone,
-                                    latitude,
-                                    longitude,
-                                    pinListing,
-                                    commissionPledged
-                                )
+                                when {
+                                    !isStep1Valid -> {
+                                        stepValidationError = "يرجى إدخال عنوان العرض (3 أحرف على الأقل)."
+                                        currentStep = 1
+                                    }
+                                    description.trim().length < 5 -> {
+                                        stepValidationError = "يرجى كتابة وصف للعرض (5 أحرف على الأقل)."
+                                    }
+                                    pinListing && !canAffordPin -> {
+                                        stepValidationError = "رصيدك غير كافٍ لتثبيت الإعلان (المطلوب 15 نقطة)."
+                                    }
+                                    !commissionPledged -> {
+                                        stepValidationError = "يجب الموافقة على تعهد دفع عمولة 5% قبل النشر."
+                                    }
+                                    else -> {
+                                        stepValidationError = null
+                                        onPublish(
+                                            title,
+                                            description,
+                                            parsedPrice,
+                                            selectedCategory,
+                                            selectedDistrict,
+                                            selectedImageKey,
+                                            phone,
+                                            latitude,
+                                            longitude,
+                                            pinListing,
+                                            commissionPledged
+                                        )
+                                    }
+                                }
                             },
-                            enabled = isFormValid && !isBusy,
+                            enabled = !isBusy,
                             shape = RoundedCornerShape(14.dp),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = HarajBlue,
                                 contentColor = Color.White,
-                                disabledContainerColor = HarajBlue.copy(alpha = 0.45f),
+                                disabledContainerColor = HarajBlue.copy(alpha = 0.7f),
                                 disabledContentColor = Color.White
                             ),
                             modifier = Modifier
@@ -731,8 +827,6 @@ fun AddListingScreen(
                             }
                         }
                     }
-
-                    Spacer(Modifier.height(110.dp))
                 }
             }
         }

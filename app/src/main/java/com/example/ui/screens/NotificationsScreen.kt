@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -38,6 +39,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.core.AdminCustomerAlert
+import com.example.core.AdminNotificationHelper
 import com.example.data.HarajConstants
 import com.example.data.WalletLog
 import com.example.ui.theme.HarajBlue
@@ -48,6 +51,8 @@ fun NotificationsScreen(
     walletLogs: List<WalletLog>,
     isGuest: Boolean,
     onOpenDrawer: () -> Unit,
+    isAdmin: Boolean = false,
+    adminAlerts: List<AdminCustomerAlert> = emptyList(),
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -79,6 +84,32 @@ fun NotificationsScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxSize()
         ) {
+            if (isAdmin && adminAlerts.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "تنبيهات انضمام العملاء الجدد (المالك)",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = HarajPriceGreen,
+                        modifier = Modifier.padding(top = 2.dp, start = 4.dp)
+                    )
+                }
+                items(adminAlerts, key = { it.id }) { alert ->
+                    val phoneLabel = alert.phone.ifBlank { "غير مسجل" }
+                    NotificationItemCard(
+                        icon = Icons.Filled.PersonAdd,
+                        iconTint = HarajPriceGreen,
+                        title = AdminNotificationHelper.NEW_CUSTOMER_TITLE,
+                        body = buildString {
+                            append("الاسم: ${alert.customerName}\n")
+                            append("الجوال: $phoneLabel")
+                            if (alert.email.isNotBlank()) append("\nالبريد: ${alert.email}")
+                        },
+                        time = alert.registeredAtText
+                    )
+                }
+            }
+
             item {
                 NotificationItemCard(
                     icon = Icons.Filled.Campaign,

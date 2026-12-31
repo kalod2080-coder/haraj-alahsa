@@ -151,24 +151,34 @@ class HarajRepository(
                         "createdAt" to FieldValue.serverTimestamp()
                     )
                 )
-                batch.commit()
+                try {
+                    batch.commit().await()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (!isOfflineOrTransientError(e)) throw e
+                }
             } else {
                 val existingEmail = userSnap.getString("email").orEmpty()
                 val needsEmailBackfill = userEmail.isNotBlank() && existingEmail != userEmail
-                if (pendingDraft.displayName.isNotBlank() || pendingDraft.phone.isNotBlank() || needsEmailBackfill) {
-                    val updates = mutableMapOf<String, Any>(
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                    if (pendingDraft.displayName.isNotBlank()) {
-                        updates["displayName"] = pendingDraft.displayName.trim().take(80)
-                    }
-                    if (pendingDraft.phone.isNotBlank()) {
-                        updates["phone"] = pendingDraft.phone.trim().take(20)
-                    }
-                    if (needsEmailBackfill) {
-                        updates["email"] = userEmail.take(160)
-                    }
-                    userRef.update(updates)
+                val updates = mutableMapOf<String, Any>(
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (pendingDraft.displayName.isNotBlank()) {
+                    updates["displayName"] = pendingDraft.displayName.trim().take(80)
+                }
+                if (pendingDraft.phone.isNotBlank()) {
+                    updates["phone"] = pendingDraft.phone.trim().take(20)
+                }
+                if (needsEmailBackfill) {
+                    updates["email"] = userEmail.take(160)
+                }
+                try {
+                    userRef.update(updates).await()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (!isOfflineOrTransientError(e)) throw e
                 }
             }
 
@@ -776,6 +786,18 @@ class HarajRepository(
             .map { snap ->
                 snap.toObjects(ListingReport::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                     .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+            }
+
+    fun observeAllUsers(): Flow<List<UserProfile>> =
+        db.collection("users")
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedByDescending {
+                        it.createdAt?.toDate()?.time
+                            ?: it.updatedAt?.toDate()?.time
+                            ?: 0L
+                    }
             }
 
     suspend fun addBanner(

@@ -1,12 +1,16 @@
 package com.example
 
+import android.Manifest
 import android.content.Context
+import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -75,6 +79,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.core.AdMobDefaults
+import com.example.core.AdminCustomerAlert
+import com.example.core.AdminNotificationHelper
 import com.example.core.MonetizationManager
 import com.example.core.SubscriptionTier
 import com.example.core.configureAppCheck
@@ -629,6 +635,8 @@ private fun HarajMainShell(
     val banners by viewModel.banners.collectAsStateWithLifecycle()
     val appSettings by viewModel.appSettings.collectAsStateWithLifecycle()
     val adminReports by viewModel.adminReports.collectAsStateWithLifecycle()
+    val adminUsers by viewModel.adminUsers.collectAsStateWithLifecycle()
+    val adminUsersLoaded by viewModel.adminUsersLoaded.collectAsStateWithLifecycle()
     val searchedUser by viewModel.searchedUser.collectAsStateWithLifecycle()
     val searchUserMessage by viewModel.searchUserMessage.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
@@ -640,6 +648,57 @@ private fun HarajMainShell(
     val aiStreamingText by viewModel.aiStreamingText.collectAsStateWithLifecycle()
     val aiBusy by viewModel.aiBusy.collectAsStateWithLifecycle()
     val aiError by viewModel.aiError.collectAsStateWithLifecycle()
+
+    // Admin new-customer notification state & runtime permission (Android 13+)
+    var hasNotificationPermission by remember {
+        mutableStateOf(AdminNotificationHelper.hasNotificationPermission(context))
+    }
+    var adminAlerts by remember(currentUserId, isAdmin) {
+        mutableStateOf(
+            if (isAdmin) AdminNotificationHelper.loadStoredAlerts(context, currentUserId)
+            else emptyList()
+        )
+    }
+    val unreadAdminAlertsCount = remember(adminAlerts, isAdmin) {
+        if (isAdmin) adminAlerts.count { it.isUnread } else 0
+    }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        hasNotificationPermission = granted || AdminNotificationHelper.hasNotificationPermission(context)
+    }
+
+    LaunchedEffect(isAdmin) {
+        if (isAdmin) {
+            AdminNotificationHelper.ensureChannel(context)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    LaunchedEffect(isAdmin, adminUsersLoaded, adminUsers) {
+        if (isAdmin && adminUsersLoaded) {
+            val (updatedAlerts, newlyDetected) = AdminNotificationHelper.processUsersSnapshot(
+                context = context,
+                adminUid = currentUserId,
+                users = adminUsers
+            )
+            adminAlerts = updatedAlerts
+            newlyDetected.forEach { alert ->
+                val phoneInfo = alert.phone.ifBlank { "بدون جوال" }
+                snackbarHostState.showSnackbar(
+                    "${AdminNotificationHelper.NEW_CUSTOMER_TITLE}\n${alert.customerName} ($phoneInfo) • ${alert.registeredAtText}"
+                )
+            }
+        }
+    }
+
+    LaunchedEffect(activeTab, isAdmin) {
+        if (isAdmin && activeTab == MainTab.NOTIFICATIONS && adminAlerts.any { it.isUnread }) {
+            adminAlerts = AdminNotificationHelper.markAllAlertsRead(context, currentUserId)
+        }
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { msg ->
@@ -758,7 +817,18 @@ private fun HarajMainShell(
                                     monetization.updateTransferStatus(id, status)
                                     val msg = if (status == "approved") "تم اعتماد تحويل العمولة ✓" else "تم رفض طلب التحويل"
                                     scope.launch { snackbarHostState.showSnackbar(msg) }
-                                }
+                                },
+                                customers = adminUsers,
+                                customersLoaded = adminUsersLoaded,
+                                hasNotificationPermission = hasNotificationPermission,
+                                onRequestNotificationPermission = {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                        notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                    } else {
+                                        hasNotificationPermission = true
+                                    }
+                                },
+                                onSelectUserForTopUp = viewModel::selectUserForTopUp
                             )
                         } else {
                             overlay = AppOverlay.None
@@ -931,6 +1001,8 @@ private fun HarajMainShell(
                             MainTab.NOTIFICATIONS -> NotificationsScreen(
                                 walletLogs = walletLogs,
                                 isGuest = false,
+                                isAdmin = isAdmin,
+                                adminAlerts = adminAlerts,
                                 onOpenDrawer = { scope.launch { drawerState.open() } }
                             )
 
@@ -993,6 +1065,7 @@ private fun HarajMainShell(
 
                         HarajBottomBar(
                             activeTab = activeTab,
+                            unreadNotificationsCount = unreadAdminAlertsCount,
                             onSelectTab = { activeTab = it },
                             onAddClick = { overlay = AppOverlay.AddListing },
                             modifier = Modifier.align(Alignment.BottomCenter)
@@ -1013,6 +1086,7 @@ private fun HarajBottomBar(
     activeTab: MainTab,
     onSelectTab: (MainTab) -> Unit,
     onAddClick: () -> Unit,
+    unreadNotificationsCount: Int = 0,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -1096,6 +1170,7 @@ private fun HarajBottomBar(
                     selected = activeTab == MainTab.NOTIFICATIONS,
                     selectedIcon = Icons.Filled.Notifications,
                     unselectedIcon = Icons.Outlined.Notifications,
+                    badgeCount = unreadNotificationsCount,
                     testTag = "nav_notifications",
                     onClick = { onSelectTab(MainTab.NOTIFICATIONS) }
                 )
@@ -1120,6 +1195,7 @@ private fun BottomNavItem(
     selectedIcon: ImageVector,
     unselectedIcon: ImageVector,
     testTag: String,
+    badgeCount: Int = 0,
     onClick: () -> Unit
 ) {
     val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
@@ -1133,12 +1209,32 @@ private fun BottomNavItem(
             .padding(horizontal = 8.dp, vertical = 4.dp)
             .testTag(testTag)
     ) {
-        Icon(
-            imageVector = if (selected) selectedIcon else unselectedIcon,
-            contentDescription = label,
-            tint = tint,
-            modifier = Modifier.size(23.dp)
-        )
+        Box(contentAlignment = Alignment.TopEnd) {
+            Icon(
+                imageVector = if (selected) selectedIcon else unselectedIcon,
+                contentDescription = label,
+                tint = tint,
+                modifier = Modifier.size(23.dp)
+            )
+            if (badgeCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .offset(x = 4.dp, y = (-3).dp)
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.error),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (badgeCount > 9) "9+" else "$badgeCount",
+                        color = Color.White,
+                        fontSize = 9.sp,
+                        lineHeight = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
         Spacer(Modifier.height(2.dp))
         Text(
             text = label,
