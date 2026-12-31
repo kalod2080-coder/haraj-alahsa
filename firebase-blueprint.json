@@ -2,13 +2,14 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Private account profile and wallet balance for a Haraj Al-Ahsa user.",
+      "description": "Account profile and wallet balance for a Haraj Al-Ahsa user.",
       "type": "object",
       "properties": {
         "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
         "displayName": { "type": "string", "description": "Display name shown in profile and posts." },
+        "email": { "type": "string", "description": "Lowercase email address for admin wallet lookup." },
         "walletPoints": { "type": "integer", "description": "Available Haraj wallet points for pinning listings." },
-        "phone": { "type": "string", "description": "Optional private phone number." },
+        "phone": { "type": "string", "description": "Optional phone number (05xxxxxxxx)." },
         "defaultDistrict": { "type": "string", "description": "Preferred Al-Ahsa district." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
@@ -51,13 +52,13 @@
         "viewsCount": { "type": "integer", "description": "Total view counter for the listing." },
         "latitude": { "type": "number", "description": "Listing location latitude in Al-Ahsa." },
         "longitude": { "type": "number", "description": "Listing location longitude in Al-Ahsa." },
-        "pinned": { "type": "boolean", "description": "True if pinned to top of feed using 15 wallet points." },
+        "pinned": { "type": "boolean", "description": "True if pinned to top of feed." },
         "commissionPledged": { "type": "boolean", "description": "Mandatory seller pledge to pay 5% Haraj commission." },
         "status": { "type": "string", "enum": ["active", "sold"] },
         "highestBid": { "type": "integer", "description": "Highest recorded bid amount in SAR." },
         "repliesCount": { "type": "integer", "description": "Number of replies/bids on this listing." },
-        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
-        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
         "userId", "sellerName", "title", "description", "price",
@@ -65,6 +66,37 @@
         "pinned", "commissionPledged", "status", "highestBid", "repliesCount",
         "createdAt", "updatedAt"
       ]
+    },
+    "PromoBanner": {
+      "title": "PromoBanner",
+      "description": "Animated promotional banner displayed at the top of HomeScreen.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string" },
+        "subtitle": { "type": "string" },
+        "imageKey": { "type": "string" },
+        "imageUrl": { "type": "string" },
+        "targetUrl": { "type": "string" },
+        "themeKey": { "type": "string", "enum": ["blue", "green", "amber", "navy"] },
+        "active": { "type": "boolean" },
+        "createdBy": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["title", "subtitle", "imageKey", "themeKey", "active", "createdBy", "createdAt"]
+    },
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Global application configuration including mandatory force-update version.",
+      "type": "object",
+      "properties": {
+        "minVersion": { "type": "integer", "description": "Minimum required versionCode integer." },
+        "minVersionName": { "type": "string", "description": "Human-readable minimum version string." },
+        "updateUrl": { "type": "string", "description": "HTTPS link to download or open app update." },
+        "updateMessage": { "type": "string", "description": "Arabic message shown in the force-update dialog." },
+        "updatedBy": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["minVersion", "updateUrl", "updatedAt"]
     },
     "Report": {
       "title": "Report",
@@ -85,13 +117,13 @@
       "description": "Public comment or bid (سوم) on a listing.",
       "type": "object",
       "properties": {
-        "listingId": { "type": "string", "description": "Parent listing ID." },
-        "listingOwnerId": { "type": "string", "description": "Denormalized seller UID." },
-        "userId": { "type": "string", "description": "Author UID." },
-        "authorName": { "type": "string", "description": "Author display name." },
-        "text": { "type": "string", "description": "Reply text." },
-        "bidAmount": { "type": "integer", "description": "Optional bid amount in SAR (0 if comment only)." },
-        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+        "listingId": { "type": "string" },
+        "listingOwnerId": { "type": "string" },
+        "userId": { "type": "string" },
+        "authorName": { "type": "string" },
+        "text": { "type": "string" },
+        "bidAmount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["listingId", "listingOwnerId", "userId", "authorName", "text", "bidAmount", "createdAt"]
     },
@@ -144,12 +176,14 @@
     }
   },
   "firestore": {
-    "/users/{userId}": { "schema": "UserProfile", "description": "Private user account and wallet balance." },
+    "/users/{userId}": { "schema": "UserProfile", "description": "User account and wallet balance." },
     "/users/{userId}/favorites/{listingId}": { "schema": "Favorite", "description": "User's bookmarked favorite listings." },
     "/users/{userId}/wallet_logs/{logId}": { "schema": "WalletLog", "description": "User's wallet points history." },
     "/listings/{listingId}": { "schema": "Listing", "description": "Active and sold Haraj Al-Ahsa classified listings." },
     "/listings/{listingId}/replies/{replyId}": { "schema": "Reply", "description": "Replies and bids on a listing." },
-    "/reports/{reportId}": { "schema": "Report", "description": "Violation reports submitted by users." },
+    "/banners/{bannerId}": { "schema": "PromoBanner", "description": "Home promotional slider banners managed by admins." },
+    "/app_config/settings": { "schema": "AppSettings", "description": "Global force-update configuration managed by admins." },
+    "/reports/{reportId}": { "schema": "Report", "description": "Violation reports submitted by users and reviewed by admins." },
     "/conversations/{conversationId}": { "schema": "Conversation", "description": "Direct buyer-seller conversations." },
     "/conversations/{conversationId}/messages/{messageId}": { "schema": "ChatMessage", "description": "Messages in a conversation." }
   }

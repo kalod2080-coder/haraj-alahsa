@@ -55,8 +55,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.HarajConstants
 import com.example.data.Listing
+import com.example.data.PromoBanner
 import com.example.ui.UiState
 import com.example.ui.components.HarajListingCard
+import com.example.ui.components.PromoBannerCarousel
 import com.example.ui.theme.HarajBackground
 import com.example.ui.theme.HarajBlue
 import com.example.ui.theme.HarajBlueSoft
@@ -74,6 +76,7 @@ fun HomeScreen(
     listingsState: UiState<List<Listing>>,
     walletPoints: Long,
     isGuest: Boolean = false,
+    banners: List<PromoBanner> = HarajConstants.DEFAULT_PROMO_BANNERS,
     onSearchQueryChanged: (String) -> Unit,
     onCategorySelected: (String) -> Unit,
     onDistrictSelected: (String) -> Unit,
@@ -362,6 +365,12 @@ fun HomeScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
+                        val activeBanners = banners.filter { it.active }
+                        if (activeBanners.isNotEmpty()) {
+                            item(key = "home_banners") {
+                                PromoBannerCarousel(banners = activeBanners)
+                            }
+                        }
                         items(listings, key = { it.id }) { listing ->
                             HarajListingCard(
                                 listing = listing,

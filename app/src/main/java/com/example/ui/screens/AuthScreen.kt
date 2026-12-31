@@ -26,8 +26,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.CardGiftcard
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Email
-import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
@@ -75,16 +75,29 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.core.onGoogleSignInClicked
+import com.example.data.HarajRepository
 import com.example.data.PendingProfileDraft
 import com.example.ui.theme.HarajBackground
 import com.example.ui.theme.HarajBlue
 import com.example.ui.theme.HarajBlueDark
-import com.example.ui.theme.HarajBlueSoft
 import com.example.ui.theme.HarajDivider
 import com.example.ui.theme.HarajPriceGreen
 import com.example.ui.theme.HarajPriceGreenSoft
 import com.example.ui.theme.HarajTextPrimary
 import com.example.ui.theme.HarajTextSecondary
+import com.google.firebase.Firebase
+import com.google.firebase.FirebaseNetworkException
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
+import com.google.firebase.auth.FirebaseAuthWeakPasswordException
+import com.google.firebase.auth.UserProfileChangeRequest
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import java.util.Locale
 
 private val SAUDI_PHONE_REGEX = Regex("^05\\d{8}$")
 
@@ -100,6 +113,7 @@ fun AuthScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember { CredentialManager.create(context) }
+    val dbId = remember { context.getString(R.string.firestore_database_id) }
 
     // 0 = تسجيل الدخول, 1 = إنشاء حساب جديد
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -118,11 +132,123 @@ fun AuthScreen(
 
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    var infoMessage by remember { mutableStateOf<String?>(null) }
+    var successMessage by remember { mutableStateOf<String?>(null) }
+
+    val startEmailLogin: () -> Unit = {
+        errorMessage = null
+        successMessage = null
+        val email = loginEmail.trim().lowercase(Locale.ROOT)
+        when {
+            email.isEmpty() || !Patterns.EMAIL_ADDRESS.matcher(email).matches() -> {
+                errorMessage = "يرجى إدخال بريد إلكتروني صحيح."
+            }
+            loginPassword.length < 6 -> {
+                errorMessage = "كلمة المرور يجب أن تكون 6 أحرف على الأقل."
+            }
+            else -> {
+                isLoading = true
+                scope.launch {
+                    try {
+                        Firebase.auth.signInWithEmailAndPassword(email, loginPassword).await()
+                        val db = FirebaseFirestore.getInstance(dbId)
+                        HarajRepository(db).ensureProfileAndSeedMarketplace(
+                            PendingProfileDraft(
+                                displayName = Firebase.auth.currentUser?.displayName.orEmpty(),
+                                phone = ""
+                            )
+                        )
+                        isLoading = false
+                        onAuthSuccess()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        isLoading = false
+                        errorMessage = mapFirebaseAuthError(e)
+                    }
+                }
+            }
+        }
+    }
+
+    val startEmailSignup: () -> Unit = {
+        errorMessage = null
+        successMessage = null
+        val name = fullName.trim()
+        val phone = saudiPhone.trim()
+        val email = signupEmail.trim().lowercase(Locale.ROOT)
+        when {
+            name.length < 3 -> {
+                errorMessage = "يرجى إدخال الاسم الكامل أو اسم المعلن (3 أحرف على الأقل)."
+            }
+            !SAUDI_PHONE_REGEX.matches(phone) -> {
+                errorMessage = "يرجى إدخال رقم جوال سعودي صحيح يبدأ بـ 05 (10 أرقام)."
+            }
+            email.isEmpty() || !Patterns.EMAIL_ADDRESS.matcher(email).matches() -> {
+                errorMessage = "يرجى إدخال بريد إلكتروني صحيح."
+            }
+            signupPassword.length < 6 -> {
+                errorMessage = "كلمة المرور يجب أن تكون 6 أحرف على الأقل."
+            }
+            else -> {
+                isLoading = true
+                onPendingDraftChanged(PendingProfileDraft(displayName = name, phone = phone))
+                scope.launch {
+                    try {
+                        val result = Firebase.auth.createUserWithEmailAndPassword(email, signupPassword).await()
+                        val createdUser = result.user
+                        if (createdUser != null) {
+                            runCatching {
+                                createdUser.updateProfile(
+                                    UserProfileChangeRequest.Builder()
+                                        .setDisplayName(name)
+                                        .build()
+                                ).await()
+                            }
+                        }
+                        val db = FirebaseFirestore.getInstance(dbId)
+                        val repo = HarajRepository(db)
+                        repo.ensureProfileAndSeedMarketplace(
+                            PendingProfileDraft(displayName = name, phone = phone)
+                        )
+                        isLoading = false
+                        onAuthSuccess()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        isLoading = false
+                        errorMessage = mapFirebaseAuthError(e)
+                    }
+                }
+            }
+        }
+    }
+
+    val startPasswordReset: () -> Unit = {
+        errorMessage = null
+        successMessage = null
+        val email = loginEmail.trim().lowercase(Locale.ROOT)
+        if (email.isEmpty() || !Patterns.EMAIL_ADDRESS.matcher(email).matches()) {
+            errorMessage = "أدخل بريدك الإلكتروني أولاً لإرسال رابط إعادة تعيين كلمة المرور."
+        } else {
+            isLoading = true
+            scope.launch {
+                try {
+                    Firebase.auth.sendPasswordResetEmail(email).await()
+                    isLoading = false
+                    successMessage = "تم إرسال رابط إعادة تعيين كلمة المرور إلى بريدك الإلكتروني."
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    isLoading = false
+                    errorMessage = mapFirebaseAuthError(e)
+                }
+            }
+        }
+    }
 
     val startGoogleSignIn: () -> Unit = {
         errorMessage = null
-        infoMessage = null
+        successMessage = null
         val draft = PendingProfileDraft(
             displayName = fullName.trim(),
             phone = saudiPhone.trim().takeIf { SAUDI_PHONE_REGEX.matches(it) } ?: ""
@@ -133,8 +259,14 @@ fun AuthScreen(
             context = context,
             credentialManager = credentialManager,
             onAuthSuccess = {
-                isLoading = false
-                onAuthSuccess()
+                scope.launch {
+                    runCatching {
+                        val db = FirebaseFirestore.getInstance(dbId)
+                        HarajRepository(db).ensureProfileAndSeedMarketplace(draft)
+                    }
+                    isLoading = false
+                    onAuthSuccess()
+                }
             },
             onAuthError = { msg ->
                 isLoading = false
@@ -250,7 +382,7 @@ fun AuthScreen(
                             onClick = {
                                 selectedTab = 0
                                 errorMessage = null
-                                infoMessage = null
+                                successMessage = null
                             },
                             modifier = Modifier.testTag("auth_tab_login"),
                             text = {
@@ -266,7 +398,7 @@ fun AuthScreen(
                             onClick = {
                                 selectedTab = 1
                                 errorMessage = null
-                                infoMessage = null
+                                successMessage = null
                             },
                             modifier = Modifier.testTag("auth_tab_signup"),
                             text = {
@@ -340,15 +472,8 @@ fun AuthScreen(
                                 horizontalArrangement = Arrangement.End
                             ) {
                                 TextButton(
-                                    onClick = {
-                                        errorMessage = null
-                                        val trimmed = loginEmail.trim()
-                                        if (trimmed.isEmpty() || !Patterns.EMAIL_ADDRESS.matcher(trimmed).matches()) {
-                                            errorMessage = "أدخل بريدك الإلكتروني أولاً لاستعادة كلمة المرور."
-                                        } else {
-                                            infoMessage = "خدمة استعادة كلمة المرور بالبريد غير مفعّلة حالياً في إعدادات المشروع. يمكنك الدخول الفوري عبر حساب Google أو تفعيل مزوّد البريد وكلمة المرور من لوحة تحكم Firebase."
-                                        }
-                                    },
+                                    onClick = startPasswordReset,
+                                    enabled = !isLoading,
                                     modifier = Modifier.testTag("forgot_password_button")
                                 ) {
                                     Text(
@@ -360,22 +485,7 @@ fun AuthScreen(
                             }
 
                             Button(
-                                onClick = {
-                                    errorMessage = null
-                                    infoMessage = null
-                                    val email = loginEmail.trim()
-                                    when {
-                                        email.isEmpty() || !Patterns.EMAIL_ADDRESS.matcher(email).matches() -> {
-                                            errorMessage = "يرجى إدخال بريد إلكتروني صحيح."
-                                        }
-                                        loginPassword.length < 6 -> {
-                                            errorMessage = "كلمة المرور يجب أن تكون 6 أحرف على الأقل."
-                                        }
-                                        else -> {
-                                            infoMessage = "الدخول بالبريد الإلكتروني وكلمة المرور يتطلب تفعيل هذا المزوّد يدوياً في Firebase Console. اضغط «المتابعة بحساب Google» للدخول الفوري الآن."
-                                        }
-                                    }
-                                },
+                                onClick = startEmailLogin,
                                 enabled = !isLoading,
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = HarajBlue),
@@ -384,7 +494,15 @@ fun AuthScreen(
                                     .height(50.dp)
                                     .testTag("email_login_submit_button")
                             ) {
-                                Text("تسجيل الدخول", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                                if (isLoading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(22.dp),
+                                        color = Color.White,
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Text("تسجيل الدخول", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                                }
                             }
                         } else {
                             // --- SIGN UP TAB ---
@@ -512,31 +630,7 @@ fun AuthScreen(
                             )
 
                             Button(
-                                onClick = {
-                                    errorMessage = null
-                                    infoMessage = null
-                                    val name = fullName.trim()
-                                    val phone = saudiPhone.trim()
-                                    val email = signupEmail.trim()
-                                    when {
-                                        name.length < 3 -> {
-                                            errorMessage = "يرجى إدخال الاسم الكامل أو اسم المعلن (3 أحرف على الأقل)."
-                                        }
-                                        !SAUDI_PHONE_REGEX.matches(phone) -> {
-                                            errorMessage = "يرجى إدخال رقم جوال سعودي صحيح يبدأ بـ 05 (10 أرقام)."
-                                        }
-                                        email.isEmpty() || !Patterns.EMAIL_ADDRESS.matcher(email).matches() -> {
-                                            errorMessage = "يرجى إدخال بريد إلكتروني صحيح."
-                                        }
-                                        signupPassword.length < 6 -> {
-                                            errorMessage = "كلمة المرور يجب أن تكون 6 أحرف على الأقل."
-                                        }
-                                        else -> {
-                                            onPendingDraftChanged(PendingProfileDraft(displayName = name, phone = phone))
-                                            infoMessage = "تم حفظ اسم المعلن ورقم الجوال مؤقتاً. لأن تسجيل البريد وكلمة المرور يتطلب تفعيل المزوّد من لوحة Firebase، اضغط «المتابعة بحساب Google» لإنشاء حسابك وحفظ بياناتك وإضافة 50 نقطة ترحيبية فوراً."
-                                        }
-                                    }
-                                },
+                                onClick = startEmailSignup,
                                 enabled = !isLoading,
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = HarajPriceGreen),
@@ -545,11 +639,24 @@ fun AuthScreen(
                                     .height(50.dp)
                                     .testTag("email_signup_submit_button")
                             ) {
-                                Text("إنشاء حساب والحصول على 50 نقطة", style = MaterialTheme.typography.titleSmall, color = Color.White, fontWeight = FontWeight.Bold)
+                                if (isLoading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(22.dp),
+                                        color = Color.White,
+                                        strokeWidth = 2.dp
+                                    )
+                                } else {
+                                    Text(
+                                        text = "إنشاء حساب والحصول على 50 نقطة",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                             }
                         }
 
-                        // Error & Info feedback banners
+                        // Real auth error feedback only (no instructional blue boxes)
                         if (errorMessage != null) {
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
@@ -566,23 +673,23 @@ fun AuthScreen(
                             }
                         }
 
-                        if (infoMessage != null) {
+                        if (successMessage != null) {
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = HarajBlueSoft,
-                                border = BorderStroke(0.8.dp, HarajBlue.copy(alpha = 0.35f)),
+                                color = HarajPriceGreenSoft,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
                                     modifier = Modifier.padding(10.dp),
-                                    verticalAlignment = Alignment.Top
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Filled.Info, null, tint = HarajBlue, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Filled.CheckCircle, null, tint = HarajPriceGreen, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(8.dp))
                                     Text(
-                                        text = infoMessage ?: "",
+                                        text = successMessage ?: "",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = HarajTextPrimary
+                                        color = HarajPriceGreen,
+                                        fontWeight = FontWeight.Medium
                                     )
                                 }
                             }
@@ -605,7 +712,7 @@ fun AuthScreen(
                             HorizontalDivider(modifier = Modifier.weight(1f), color = HarajDivider)
                         }
 
-                        // Primary provisioned Google Sign-In button
+                        // Google Sign-In button
                         OutlinedButton(
                             onClick = startGoogleSignIn,
                             enabled = !isLoading,
@@ -675,4 +782,13 @@ fun AuthScreen(
             Spacer(Modifier.height(12.dp))
         }
     }
+}
+
+private fun mapFirebaseAuthError(error: Exception): String = when (error) {
+    is FirebaseAuthInvalidUserException -> "لا يوجد حساب مسجّل بهذا البريد الإلكتروني."
+    is FirebaseAuthInvalidCredentialsException -> "البريد الإلكتروني أو كلمة المرور غير صحيحة."
+    is FirebaseAuthUserCollisionException -> "هذا البريد الإلكتروني مسجّل مسبقاً، يرجى تسجيل الدخول."
+    is FirebaseAuthWeakPasswordException -> "كلمة المرور ضعيفة جداً، اختر كلمة مرور أقوى (6 أحرف فأكثر)."
+    is FirebaseNetworkException -> "تعذر الاتصال بالإنترنت، تحقق من الشبكة وحاول مجدداً."
+    else -> error.localizedMessage ?: "حدث خطأ أثناء المصادقة، يرجى المحاولة مرة أخرى."
 }

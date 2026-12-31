@@ -5,13 +5,17 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.AiChatMessage
 import com.example.data.AiListingDraft
+import com.example.data.AppSettings
 import com.example.data.ChatMessage
 import com.example.data.Conversation
 import com.example.data.FavoriteItem
+import com.example.data.HarajAdminConfig
 import com.example.data.HarajAiRepository
 import com.example.data.HarajRepository
 import com.example.data.Listing
+import com.example.data.ListingReport
 import com.example.data.PendingProfileDraft
+import com.example.data.PromoBanner
 import com.example.data.Reply
 import com.example.data.UserProfile
 import com.example.data.WalletLog
@@ -50,9 +54,12 @@ class HarajViewModel(
     private val repository: HarajRepository,
     private val aiRepository: HarajAiRepository,
     val currentUserId: String,
+    val currentUserEmail: String? = null,
     initialDraft: PendingProfileDraft = PendingProfileDraft(),
     onDraftConsumed: () -> Unit = {}
 ) : ViewModel() {
+
+    val isAdmin: Boolean = HarajAdminConfig.isAdminEmail(currentUserEmail)
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -242,6 +249,50 @@ class HarajViewModel(
             emit(emptyList())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    val banners: StateFlow<List<PromoBanner>> = repository.observeBanners()
+        .catch { error ->
+            val fsError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (fsError == null && error is CancellationException) throw error
+            Log.w(TAG, "Error observing banners", fsError ?: error)
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    val appSettings: StateFlow<AppSettings?> = repository.observeAppSettings()
+        .catch { error ->
+            val fsError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (fsError == null && error is CancellationException) throw error
+            Log.w(TAG, "Error observing app settings", fsError ?: error)
+            emit(null)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    val adminReports: StateFlow<List<ListingReport>> = if (isAdmin) {
+        repository.observeReports()
+            .catch { error ->
+                val fsError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (fsError == null && error is CancellationException) throw error
+                Log.w(TAG, "Error observing admin reports", fsError ?: error)
+                emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+    } else {
+        MutableStateFlow<List<ListingReport>>(emptyList()).asStateFlow()
+    }
+
+    // --- Admin User Search State ---
+    private val _searchedUser = MutableStateFlow<UserProfile?>(null)
+    val searchedUser: StateFlow<UserProfile?> = _searchedUser.asStateFlow()
+
+    private val _searchUserMessage = MutableStateFlow<String?>(null)
+    val searchUserMessage: StateFlow<String?> = _searchUserMessage.asStateFlow()
 
     // --- UI Filters & Selection ---
 
@@ -544,6 +595,140 @@ class HarajViewModel(
                 _aiError.value = e.localizedMessage ?: "تعذر الحصول على رد من المساعد الذكي."
             }
             _aiBusy.value = false
+        }
+    }
+
+    // --- Admin Panel Actions ---
+
+    fun addBanner(
+        title: String,
+        subtitle: String,
+        imageKey: String,
+        imageUrl: String,
+        targetUrl: String,
+        themeKey: String,
+        onDone: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.addBanner(title, subtitle, imageKey, imageUrl, targetUrl, themeKey)
+                .onSuccess {
+                    _events.tryEmit("تم إضافة البنر الإعلاني بنجاح.")
+                    onDone()
+                }
+                .onFailure { e ->
+                    _events.tryEmit(e.localizedMessage ?: "تعذر إضافة البنر.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun toggleBannerActive(banner: PromoBanner) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.toggleBannerActive(banner)
+                .onSuccess {
+                    _events.tryEmit(if (banner.active) "تم إخفاء البنر مؤقتاً." else "تم تفعيل البنر.")
+                }
+                .onFailure { e ->
+                    _events.tryEmit(e.localizedMessage ?: "تعذر تحديث حالة البنر.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun deleteBanner(bannerId: String) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.deleteBanner(bannerId)
+                .onSuccess { _events.tryEmit("تم حذف البنر الإعلاني.") }
+                .onFailure { e -> _events.tryEmit(e.localizedMessage ?: "تعذر حذف البنر.") }
+            _isBusy.value = false
+        }
+    }
+
+    fun searchUserByEmail(email: String) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            _searchUserMessage.value = null
+            _searchedUser.value = null
+            repository.findUserByEmail(email)
+                .onSuccess { user ->
+                    if (user != null) {
+                        _searchedUser.value = user
+                    } else {
+                        _searchUserMessage.value = "لم يتم العثور على مستخدم بهذا البريد الإلكتروني."
+                    }
+                }
+                .onFailure { e ->
+                    _searchUserMessage.value = e.localizedMessage ?: "تعذر البحث عن المستخدم."
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun adminTopUpUserWallet(targetUser: UserProfile, amount: Long, note: String, onSuccess: () -> Unit) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.adminTopUpUserWallet(targetUser.id.ifBlank { targetUser.userId }, amount, note)
+                .onSuccess { newBalance ->
+                    _searchedUser.value = targetUser.copy(walletPoints = newBalance)
+                    _events.tryEmit("تم شحن $amount نقطة لـ ${targetUser.displayName}. الرصيد الجديد: $newBalance نقطة.")
+                    onSuccess()
+                }
+                .onFailure { e ->
+                    _events.tryEmit(e.localizedMessage ?: "تعذر شحن الرصيد.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun adminTogglePinListing(listing: Listing) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.adminTogglePinListing(listing)
+                .onSuccess {
+                    _events.tryEmit(if (listing.pinned) "تم إلغاء تثبيت الإعلان." else "تم تثبيت الإعلان مجاناً من الإدارة.")
+                }
+                .onFailure { e ->
+                    _events.tryEmit(e.localizedMessage ?: "تعذر تحديث حالة التثبيت.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun adminDeleteListing(listing: Listing) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.adminDeleteListing(listing)
+                .onSuccess { _events.tryEmit("تم حذف الإعلان المخالف بنجاح.") }
+                .onFailure { e -> _events.tryEmit(e.localizedMessage ?: "تعذر حذف الإعلان.") }
+            _isBusy.value = false
+        }
+    }
+
+    fun adminDeleteReport(reportId: String) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.adminDeleteReport(reportId)
+                .onSuccess { _events.tryEmit("تم إغلاق البلاغ وحذفه.") }
+                .onFailure { e -> _events.tryEmit(e.localizedMessage ?: "تعذر حذف البلاغ.") }
+            _isBusy.value = false
+        }
+    }
+
+    fun saveAppSettings(
+        minVersion: Long,
+        minVersionName: String,
+        updateUrl: String,
+        updateMessage: String
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.updateAppSettings(minVersion, minVersionName, updateUrl, updateMessage)
+                .onSuccess { _events.tryEmit("تم حفظ إعدادات التحديث الإجباري بنجاح.") }
+                .onFailure { e -> _events.tryEmit(e.localizedMessage ?: "تعذر حفظ الإعدادات.") }
+            _isBusy.value = false
         }
     }
 }

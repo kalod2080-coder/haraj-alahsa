@@ -13,6 +13,25 @@ import kotlin.math.abs
 const val PIN_COST_POINTS = 15L
 const val COMMISSION_PERCENT = 5
 
+object HarajAdminConfig {
+    val ADMIN_EMAILS = setOf(
+        "kalod2080@gmail.com",
+        "a05093843030509@gmail.com"
+    )
+
+    fun isAdminEmail(email: String?): Boolean {
+        val normalized = email?.trim()?.lowercase(Locale.ROOT) ?: return false
+        return normalized in ADMIN_EMAILS
+    }
+
+    fun isSafeHttpUrl(raw: String): Boolean {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return false
+        return trimmed.startsWith("https://", ignoreCase = true) ||
+            trimmed.startsWith("http://", ignoreCase = true)
+    }
+}
+
 data class AhsaDistrict(
     val name: String,
     val latitude: Double,
@@ -239,6 +258,33 @@ object HarajConstants {
             repliesCount = 0L
         )
     )
+
+    val DEFAULT_PROMO_BANNERS = listOf(
+        PromoBanner(
+            id = "default_banner_1",
+            title = "مرحباً بك في حراج الأحساء الرسمي",
+            subtitle = "تصفح آلاف السيارات والعقارات والنوادر في الهفوف والمبرز والعيون",
+            imageKey = "img_ahsa_villa",
+            themeKey = "blue",
+            active = true
+        ),
+        PromoBanner(
+            id = "default_banner_2",
+            title = "موسم تمر خلاص الأحساء الفاخر",
+            subtitle = "تواصل مباشرة مع مزارع العيون والقرى الشرقية بأفضل الأسعار",
+            imageKey = "img_ahsa_dates",
+            themeKey = "green",
+            active = true
+        ),
+        PromoBanner(
+            id = "default_banner_3",
+            title = "ثبّت إعلانك في المقدمة بـ 15 نقطة فقط",
+            subtitle = "اعرض سلعتك أمام آلاف المشترين داخل الأحساء وضاعف فرص البيع",
+            imageKey = "img_ahsa_car",
+            themeKey = "amber",
+            active = true
+        )
+    )
 }
 
 @Keep
@@ -247,6 +293,7 @@ data class UserProfile(
     @DocumentId val id: String = "",
     val userId: String = "",
     val displayName: String = "",
+    val email: String = "",
     val walletPoints: Long = 50L,
     val phone: String = "",
     val defaultDistrict: String = "الهفوف",
@@ -365,4 +412,43 @@ data class AiChatMessage(
     val id: String,
     val isUser: Boolean,
     val text: String
+)
+
+@Keep
+@IgnoreExtraProperties
+data class PromoBanner(
+    @DocumentId val id: String = "",
+    val title: String = "",
+    val subtitle: String = "",
+    val imageKey: String = "img_ahsa_car",
+    val imageUrl: String = "",
+    val targetUrl: String = "",
+    val themeKey: String = "blue",
+    val active: Boolean = true,
+    val createdBy: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class AppSettings(
+    @DocumentId val id: String = "settings",
+    val minVersion: Long = 1L,
+    val minVersionName: String = "1.0",
+    val updateUrl: String = "",
+    val updateMessage: String = "",
+    val updatedBy: String = "",
+    @ServerTimestamp val updatedAt: Timestamp? = null
+)
+
+@Keep
+@IgnoreExtraProperties
+data class ListingReport(
+    @DocumentId val id: String = "",
+    val listingId: String = "",
+    val listingTitle: String = "",
+    val reporterId: String = "",
+    val reason: String = "",
+    val details: String = "",
+    @ServerTimestamp val createdAt: Timestamp? = null
 )

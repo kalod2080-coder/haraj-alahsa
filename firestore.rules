@@ -1,4 +1,5 @@
 rules_version = '2';
+
 service cloud.firestore {
   match /databases/{database}/documents {
     // Default deny safety net
@@ -27,8 +28,22 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isAdmin() {
+      return isSignedIn() &&
+             request.auth.token.email != null &&
+             request.auth.token.email.lower() in [
+               'kalod2080@gmail.com',
+               'a05093843030509@gmail.com'
+             ];
+    }
+
     function isValidTimestamp(ts) {
       return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidHttpUrl(url) {
+      return url is string && url.size() <= 500 &&
+             (url == '' || url.matches('^https?://.*'));
     }
 
     function isValidCategory(cat) {
@@ -40,20 +55,32 @@ service cloud.firestore {
     }
 
     // --- Validation Blueprints ---
-    function isValidUserProfile(data) {
-      return data.userId is string && data.userId == request.auth.uid &&
+    function isValidUserProfile(data, ownerUid) {
+      return data.userId is string && data.userId == ownerUid &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
-             data.walletPoints is int && data.walletPoints >= 0 && data.walletPoints <= 100000 &&
+             data.walletPoints is int && data.walletPoints >= 0 && data.walletPoints <= 1000000 &&
+             (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
              (!('phone' in data) || (data.phone is string && data.phone.size() <= 20)) &&
              (!('defaultDistrict' in data) || (data.defaultDistrict is string && data.defaultDistrict.size() <= 40)) &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
     }
 
-    function isValidWalletLog(data) {
-      return data.userId is string && data.userId == request.auth.uid &&
+    function isValidWalletLog(data, ownerUid) {
+      return data.userId is string && data.userId == ownerUid &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             data.delta is int && data.delta >= -1000 && data.delta <= 100000 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidFavorite(data, listingId) {
+      return data.listingId is string && data.listingId == listingId &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
-             data.delta is int && data.delta >= -10000 && data.delta <= 10000 &&
+             data.price is int && data.price >= 0 && data.price <= 100000000 &&
+             isValidDistrict(data.district) &&
+             isValidCategory(data.category) &&
+             data.imageKey is string && data.imageKey.size() <= 80 &&
+             data.pinned is bool &&
              isValidTimestamp(data.createdAt);
     }
 
@@ -63,30 +90,21 @@ service cloud.firestore {
              data.title is string && data.title.size() >= 3 && data.title.size() <= 120 &&
              data.description is string && data.description.size() >= 5 && data.description.size() <= 2500 &&
              data.price is int && data.price >= 0 && data.price <= 100000000 &&
-             data.category is string && isValidCategory(data.category) &&
-             data.district is string && isValidDistrict(data.district) &&
-             data.imageKey is string && data.imageKey.size() <= 80 &&
+             isValidCategory(data.category) &&
+             isValidDistrict(data.district) &&
+             data.imageKey is string && data.imageKey.size() >= 1 && data.imageKey.size() <= 80 &&
              (!('contactPhone' in data) || (data.contactPhone is string && data.contactPhone.size() <= 24)) &&
              (!('serialNumber' in data) || (data.serialNumber is int && data.serialNumber >= 0 && data.serialNumber <= 999999999)) &&
              (!('viewsCount' in data) || (data.viewsCount is int && data.viewsCount >= 0 && data.viewsCount <= 100000000)) &&
-             data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
-             data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
+             data.latitude is number && data.latitude >= 24.0 && data.latitude <= 27.0 &&
+             data.longitude is number && data.longitude >= 48.0 && data.longitude <= 51.5 &&
              data.pinned is bool &&
              data.commissionPledged == true &&
              data.status in ['active', 'sold'] &&
              data.highestBid is int && data.highestBid >= 0 && data.highestBid <= 100000000 &&
-             data.repliesCount is int && data.repliesCount >= 0 && data.repliesCount <= 100000 &&
+             data.repliesCount is int && data.repliesCount >= 0 &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
-    }
-
-    function isValidReport(data) {
-      return data.listingId is string && data.listingId.size() >= 1 && data.listingId.size() <= 128 &&
-             data.listingTitle is string && data.listingTitle.size() >= 1 && data.listingTitle.size() <= 120 &&
-             data.reporterId is string && data.reporterId == request.auth.uid &&
-             data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 100 &&
-             (!('details' in data) || (data.details is string && data.details.size() <= 500)) &&
-             isValidTimestamp(data.createdAt);
     }
 
     function isValidReply(data, listingId) {
@@ -99,26 +117,44 @@ service cloud.firestore {
              isValidTimestamp(data.createdAt);
     }
 
-    function isValidFavorite(data, listingId) {
-      return data.listingId is string && data.listingId == listingId &&
-             data.title is string && data.title.size() >= 1 && data.title.size() <= 120 &&
-             data.price is int && data.price >= 0 && data.price <= 100000000 &&
-             data.district is string && data.district.size() <= 40 &&
-             data.category is string && data.category.size() <= 40 &&
-             data.imageKey is string && data.imageKey.size() <= 80 &&
-             data.pinned is bool &&
+    function isValidReport(data) {
+      return data.listingId is string && data.listingId.size() >= 1 && data.listingId.size() <= 128 &&
+             data.listingTitle is string && data.listingTitle.size() >= 1 && data.listingTitle.size() <= 120 &&
+             data.reporterId is string && data.reporterId == request.auth.uid &&
+             data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 100 &&
+             (!('details' in data) || (data.details is string && data.details.size() <= 500)) &&
              isValidTimestamp(data.createdAt);
+    }
+
+    function isValidBanner(data) {
+      return data.title is string && data.title.size() >= 2 && data.title.size() <= 100 &&
+             data.subtitle is string && data.subtitle.size() <= 200 &&
+             data.imageKey is string && data.imageKey.size() <= 80 &&
+             (!('imageUrl' in data) || isValidHttpUrl(data.imageUrl)) &&
+             (!('targetUrl' in data) || isValidHttpUrl(data.targetUrl)) &&
+             data.themeKey in ['blue', 'green', 'amber', 'navy'] &&
+             data.active is bool &&
+             data.createdBy is string && data.createdBy.size() <= 128 &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidAppSettings(data) {
+      return data.minVersion is int && data.minVersion >= 1 && data.minVersion <= 10000 &&
+             (!('minVersionName' in data) || (data.minVersionName is string && data.minVersionName.size() <= 40)) &&
+             isValidHttpUrl(data.updateUrl) &&
+             (!('updateMessage' in data) || (data.updateMessage is string && data.updateMessage.size() <= 400)) &&
+             (!('updatedBy' in data) || (data.updatedBy is string && data.updatedBy.size() <= 128)) &&
+             isValidTimestamp(data.updatedAt);
     }
 
     function isValidConversation(data) {
       return data.listingId is string && data.listingId.size() >= 1 && data.listingId.size() <= 128 &&
              data.listingTitle is string && data.listingTitle.size() >= 1 && data.listingTitle.size() <= 120 &&
-             data.buyerId is string && data.buyerId.size() >= 1 && data.buyerId.size() <= 128 &&
+             data.buyerId is string && data.buyerId == request.auth.uid &&
              data.buyerName is string && data.buyerName.size() >= 1 && data.buyerName.size() <= 80 &&
              data.sellerId is string && data.sellerId.size() >= 1 && data.sellerId.size() <= 128 &&
              data.sellerName is string && data.sellerName.size() >= 1 && data.sellerName.size() <= 80 &&
              data.participantUids is list && data.participantUids.size() == 2 &&
-             data.participantUids[0] is string && data.participantUids[1] is string &&
              request.auth.uid in data.participantUids &&
              data.lastMessage is string && data.lastMessage.size() <= 400 &&
              isValidTimestamp(data.createdAt) &&
@@ -130,62 +166,62 @@ service cloud.firestore {
              data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 80 &&
              data.text is string && data.text.size() >= 1 && data.text.size() <= 1000 &&
              data.participantUids is list && data.participantUids.size() == 2 &&
-             data.participantUids[0] is string && data.participantUids[1] is string &&
              request.auth.uid in data.participantUids &&
              isValidTimestamp(data.createdAt);
     }
 
-    // --- /users/{userId} (Private profile & wallet) ---
+    // --- /users/{userId} (Account & Wallet) ---
     match /users/{userId} {
-      allow get: if isValidId(userId) && isOwner(userId);
-      allow list: if isOwner(userId);
-
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
       allow create: if isValidId(userId) && isOwner(userId) &&
                        incoming().keys().hasAll(['userId', 'displayName', 'walletPoints', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'walletPoints', 'phone', 'defaultDistrict', 'createdAt', 'updatedAt']) &&
-                       isValidUserProfile(incoming());
-
-      allow update: if isValidId(userId) && isOwner(userId) &&
-                       isValidUserProfile(incoming()) &&
-                       incoming().userId == existing().userId &&
-                       incoming().createdAt == existing().createdAt &&
-                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'walletPoints', 'phone', 'defaultDistrict', 'updatedAt']);
-
-      allow delete: if isValidId(userId) && isOwner(userId);
+                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'walletPoints', 'phone', 'defaultDistrict', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming(), userId) &&
+                       incoming().walletPoints == 50;
+      allow update: if isValidId(userId) && (
+                       (isOwner(userId) &&
+                        isValidUserProfile(incoming(), userId) &&
+                        incoming().userId == existing().userId &&
+                        incoming().createdAt == existing().createdAt &&
+                        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'phone', 'defaultDistrict', 'walletPoints', 'updatedAt']) &&
+                        incoming().walletPoints <= existing().walletPoints + 500) ||
+                       (isAdmin() &&
+                        isValidUserProfile(incoming(), userId) &&
+                        incoming().userId == existing().userId &&
+                        incoming().createdAt == existing().createdAt &&
+                        incoming().diff(existing()).affectedKeys().hasOnly(['walletPoints', 'updatedAt']))
+                     );
+      allow delete: if false;
 
       // Favorites subcollection
       match /favorites/{listingId} {
         allow get: if isValidId(listingId) && isOwner(userId);
         allow list: if isOwner(userId);
-
         allow create: if isValidId(listingId) && isOwner(userId) &&
                          incoming().keys().hasAll(['listingId', 'title', 'price', 'district', 'category', 'imageKey', 'pinned', 'createdAt']) &&
                          incoming().keys().hasOnly(['listingId', 'title', 'price', 'district', 'category', 'imageKey', 'pinned', 'createdAt']) &&
                          isValidFavorite(incoming(), listingId);
-
         allow update: if false;
         allow delete: if isValidId(listingId) && isOwner(userId);
       }
 
       // Wallet history subcollection
       match /wallet_logs/{logId} {
-        allow get: if isValidId(logId) && isOwner(userId);
-        allow list: if isOwner(userId);
-
-        allow create: if isValidId(logId) && isOwner(userId) &&
+        allow get: if isValidId(logId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(logId) && (isOwner(userId) || isAdmin()) &&
                          incoming().keys().hasAll(['userId', 'title', 'delta', 'createdAt']) &&
                          incoming().keys().hasOnly(['userId', 'title', 'delta', 'createdAt']) &&
-                         isValidWalletLog(incoming());
-
+                         isValidWalletLog(incoming(), userId);
         allow update, delete: if false;
       }
     }
 
     // --- /listings/{listingId} (Marketplace feed) ---
     match /listings/{listingId} {
-      allow get: if isValidId(listingId) && isSignedIn() && existing().status in ['active', 'sold'];
-      allow list: if isSignedIn() && resource.data.status in ['active', 'sold'];
-
+      allow get: if isValidId(listingId) && (existing().status in ['active', 'sold'] || isAdmin());
+      allow list: if resource.data.status in ['active', 'sold'] || isAdmin();
       allow create: if isValidId(listingId) && isSignedIn() &&
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll([
@@ -201,7 +237,6 @@ service cloud.firestore {
                          'highestBid', 'repliesCount', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidListing(incoming());
-
       allow update: if isValidId(listingId) && isSignedIn() &&
                        isValidListing(incoming()) &&
                        incoming().userId == existing().userId &&
@@ -212,6 +247,11 @@ service cloud.firestore {
                             'title', 'description', 'price', 'category', 'district',
                             'contactPhone', 'latitude', 'longitude', 'pinned', 'status',
                             'highestBid', 'repliesCount', 'viewsCount', 'updatedAt'
+                          ])) ||
+                         // Admin moderates pin/status freely
+                         (isAdmin() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'pinned', 'status', 'updatedAt'
                           ])) ||
                          // Buyer posts a reply/bid updating aggregate stats only
                          (incoming().diff(existing()).affectedKeys().hasOnly([
@@ -225,44 +265,67 @@ service cloud.firestore {
                           ((!('viewsCount' in existing()) && incoming().viewsCount == 1) ||
                            ('viewsCount' in existing() && incoming().viewsCount == existing().viewsCount + 1)))
                        );
-
-      allow delete: if isValidId(listingId) && isSignedIn() && existing().userId == request.auth.uid;
+      allow delete: if isValidId(listingId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
 
       // Replies & bids subcollection
       match /replies/{replyId} {
         allow get: if isValidId(replyId) && isSignedIn() && existing().listingId == listingId;
         allow list: if isSignedIn() && resource.data.listingId == listingId;
-
         allow create: if isValidId(replyId) && isSignedIn() &&
                          incoming().keys().hasAll(['listingId', 'listingOwnerId', 'userId', 'authorName', 'text', 'bidAmount', 'createdAt']) &&
                          incoming().keys().hasOnly(['listingId', 'listingOwnerId', 'userId', 'authorName', 'text', 'bidAmount', 'createdAt']) &&
                          isValidReply(incoming(), listingId) &&
                          exists(/databases/$(database)/documents/listings/$(listingId));
-
         allow update: if false;
         allow delete: if isValidId(replyId) && isSignedIn() &&
-                         (existing().userId == request.auth.uid || existing().listingOwnerId == request.auth.uid);
+                         (existing().userId == request.auth.uid || existing().listingOwnerId == request.auth.uid || isAdmin());
       }
     }
 
-    // --- /reports/{reportId} (Violation reports submitted by users) ---
-    match /reports/{reportId} {
-      allow get: if isValidId(reportId) && isSignedIn() && existing().reporterId == request.auth.uid;
-      allow list: if isSignedIn() && resource.data.reporterId == request.auth.uid;
+    // --- /banners/{bannerId} (Publicly readable animated banners, admin writable) ---
+    match /banners/{bannerId} {
+      allow get, list: if true;
+      allow create: if isValidId(bannerId) && isAdmin() &&
+                       incoming().keys().hasAll(['title', 'subtitle', 'imageKey', 'themeKey', 'active', 'createdBy', 'createdAt']) &&
+                       incoming().keys().hasOnly(['title', 'subtitle', 'imageKey', 'imageUrl', 'targetUrl', 'themeKey', 'active', 'createdBy', 'createdAt']) &&
+                       isValidBanner(incoming());
+      allow update: if isValidId(bannerId) && isAdmin() &&
+                       isValidBanner(incoming()) &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['title', 'subtitle', 'imageKey', 'imageUrl', 'targetUrl', 'themeKey', 'active']);
+      allow delete: if isValidId(bannerId) && isAdmin();
+    }
 
+    // --- /app_config/settings (Publicly readable force-update config, admin writable) ---
+    match /app_config/{docId} {
+      allow get: if docId == 'settings';
+      allow list: if false;
+      allow create: if docId == 'settings' && isAdmin() &&
+                       incoming().keys().hasAll(['minVersion', 'updateUrl', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['minVersion', 'minVersionName', 'updateUrl', 'updateMessage', 'updatedBy', 'updatedAt']) &&
+                       isValidAppSettings(incoming());
+      allow update: if docId == 'settings' && isAdmin() &&
+                       isValidAppSettings(incoming()) &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['minVersion', 'minVersionName', 'updateUrl', 'updateMessage', 'updatedBy', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // --- /reports/{reportId} (Violation reports submitted by users, managed by admins) ---
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId) && isSignedIn() && (existing().reporterId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.reporterId == request.auth.uid || isAdmin());
       allow create: if isValidId(reportId) && isSignedIn() &&
                        incoming().keys().hasAll(['listingId', 'listingTitle', 'reporterId', 'reason', 'createdAt']) &&
                        incoming().keys().hasOnly(['listingId', 'listingTitle', 'reporterId', 'reason', 'details', 'createdAt']) &&
                        isValidReport(incoming());
-
-      allow update, delete: if false;
+      allow update: if false;
+      allow delete: if isValidId(reportId) && isAdmin();
     }
 
     // --- /conversations/{conversationId} (Direct messaging) ---
     match /conversations/{conversationId} {
       allow get: if isValidId(conversationId) && isSignedIn() && request.auth.uid in existing().participantUids;
       allow list: if isSignedIn() && request.auth.uid in resource.data.participantUids;
-
       allow create: if isValidId(conversationId) && isSignedIn() &&
                        incoming().keys().hasAll([
                          'listingId', 'listingTitle', 'buyerId', 'buyerName',
@@ -275,7 +338,6 @@ service cloud.firestore {
                          'createdAt', 'updatedAt'
                        ]) &&
                        isValidConversation(incoming());
-
       allow update: if isValidId(conversationId) && isSignedIn() &&
                        isValidConversation(incoming()) &&
                        incoming().participantUids == existing().participantUids &&
@@ -284,19 +346,16 @@ service cloud.firestore {
                        incoming().sellerId == existing().sellerId &&
                        incoming().createdAt == existing().createdAt &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['lastMessage', 'updatedAt']);
-
       allow delete: if false;
 
       match /messages/{messageId} {
         allow get: if isValidId(messageId) && isSignedIn() && request.auth.uid in existing().participantUids;
         allow list: if isSignedIn() && request.auth.uid in resource.data.participantUids;
-
         allow create: if isValidId(messageId) && isSignedIn() &&
                          incoming().keys().hasAll(['senderId', 'senderName', 'text', 'participantUids', 'createdAt']) &&
                          incoming().keys().hasOnly(['senderId', 'senderName', 'text', 'participantUids', 'createdAt']) &&
                          isValidChatMessage(incoming()) &&
                          request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids;
-
         allow update, delete: if false;
       }
     }

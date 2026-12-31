@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.AlertDialog
@@ -102,6 +103,8 @@ fun ProfileWalletScreen(
     onPinListing: (Listing) -> Unit = {},
     onToggleListingSold: (Listing) -> Unit = {},
     onDeleteListing: (Listing) -> Unit = {},
+    isAdmin: Boolean = false,
+    onOpenAdminPanel: () -> Unit = {},
     onOpenAiAssistant: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier
@@ -391,6 +394,26 @@ fun ProfileWalletScreen(
                             Icon(Icons.Filled.Edit, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("تعديل الملف الشخصي", style = MaterialTheme.typography.titleSmall)
+                        }
+
+                        if (isAdmin) {
+                            Spacer(Modifier.height(10.dp))
+                            Button(
+                                onClick = onOpenAdminPanel,
+                                shape = RoundedCornerShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = HarajBlueDark,
+                                    contentColor = Color.White
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp)
+                                    .testTag("open_admin_panel_button")
+                            ) {
+                                Icon(Icons.Filled.Security, null, tint = Color(0xFFFFD166), modifier = Modifier.size(20.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("لوحة تحكم المدير 🛡️", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
                 }

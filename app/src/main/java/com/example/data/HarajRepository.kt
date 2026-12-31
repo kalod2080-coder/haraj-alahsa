@@ -103,6 +103,7 @@ class HarajRepository(
         var path = "users"
         return try {
             val uid = requireUserId()
+            val userEmail = auth.currentUser?.email?.trim()?.lowercase().orEmpty()
             val userRef = db.collection("users").document(uid)
             path = userRef.path
             val userSnap = userRef.get().await()
@@ -116,6 +117,9 @@ class HarajRepository(
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
+                if (userEmail.isNotBlank()) {
+                    profilePayload["email"] = userEmail.take(160)
+                }
                 if (pendingDraft.phone.isNotBlank()) {
                     profilePayload["phone"] = pendingDraft.phone.trim().take(20)
                 }
@@ -132,17 +136,24 @@ class HarajRepository(
                     )
                 )
                 batch.commit().await()
-            } else if (pendingDraft.displayName.isNotBlank() || pendingDraft.phone.isNotBlank()) {
-                val updates = mutableMapOf<String, Any>(
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                if (pendingDraft.displayName.isNotBlank()) {
-                    updates["displayName"] = pendingDraft.displayName.trim().take(80)
+            } else {
+                val existingEmail = userSnap.getString("email").orEmpty()
+                val needsEmailBackfill = userEmail.isNotBlank() && existingEmail != userEmail
+                if (pendingDraft.displayName.isNotBlank() || pendingDraft.phone.isNotBlank() || needsEmailBackfill) {
+                    val updates = mutableMapOf<String, Any>(
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                    if (pendingDraft.displayName.isNotBlank()) {
+                        updates["displayName"] = pendingDraft.displayName.trim().take(80)
+                    }
+                    if (pendingDraft.phone.isNotBlank()) {
+                        updates["phone"] = pendingDraft.phone.trim().take(20)
+                    }
+                    if (needsEmailBackfill) {
+                        updates["email"] = userEmail.take(160)
+                    }
+                    userRef.update(updates).await()
                 }
-                if (pendingDraft.phone.isNotBlank()) {
-                    updates["phone"] = pendingDraft.phone.trim().take(20)
-                }
-                userRef.update(updates).await()
             }
 
             // Seed realistic Al-Ahsa listings once if marketplace is empty
@@ -684,6 +695,262 @@ class HarajRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, msgRef.path)
+            Result.failure(e)
+        }
+    }
+
+    // --- Public Banners & App Force-Update Config ---
+
+    fun observeBanners(): Flow<List<PromoBanner>> =
+        db.collection("banners")
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(PromoBanner::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+            }
+
+    fun observeAppSettings(): Flow<AppSettings?> =
+        db.collection("app_config").document("settings")
+            .snapshots()
+            .map { snap ->
+                snap.toObject(AppSettings::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            }
+
+    // --- Admin Panel Operations ---
+
+    private fun requireAdmin(): String {
+        val user = auth.currentUser
+            ?: throw IllegalStateException("يجب تسجيل الدخول أولاً.")
+        if (!HarajAdminConfig.isAdminEmail(user.email)) {
+            throw SecurityException("هذه الصلاحية مخصصة لمدير التطبيق فقط.")
+        }
+        return user.uid
+    }
+
+    fun observeReports(): Flow<List<ListingReport>> =
+        db.collection("reports")
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(ListingReport::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+            }
+
+    suspend fun addBanner(
+        title: String,
+        subtitle: String,
+        imageKey: String,
+        imageUrl: String,
+        targetUrl: String,
+        themeKey: String
+    ): Result<Unit> {
+        val bannerId = "bnr_${UUID.randomUUID().toString().replace("-", "").take(14)}"
+        val path = "banners/$bannerId"
+        return try {
+            val adminUid = requireAdmin()
+            val cleanTitle = title.trim()
+            require(cleanTitle.length in 2..100) { "عنوان البنر يجب أن يكون بين حرفين و100 حرف." }
+            val cleanImgUrl = imageUrl.trim()
+            val cleanTargetUrl = targetUrl.trim()
+            require(cleanImgUrl.isEmpty() || HarajAdminConfig.isSafeHttpUrl(cleanImgUrl)) {
+                "رابط الصورة يجب أن يبدأ بـ https:// أو http://"
+            }
+            require(cleanTargetUrl.isEmpty() || HarajAdminConfig.isSafeHttpUrl(cleanTargetUrl)) {
+                "رابط التوجيه يجب أن يبدأ بـ https:// أو http://"
+            }
+            val safeTheme = if (themeKey in listOf("blue", "green", "amber", "navy")) themeKey else "blue"
+            val payload = mutableMapOf<String, Any>(
+                "title" to cleanTitle,
+                "subtitle" to subtitle.trim().take(200),
+                "imageKey" to imageKey.ifBlank { "img_ahsa_villa" }.take(80),
+                "themeKey" to safeTheme,
+                "active" to true,
+                "createdBy" to adminUid,
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            if (cleanImgUrl.isNotEmpty()) payload["imageUrl"] = cleanImgUrl.take(500)
+            if (cleanTargetUrl.isNotEmpty()) payload["targetUrl"] = cleanTargetUrl.take(500)
+            db.collection("banners").document(bannerId).set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun toggleBannerActive(banner: PromoBanner): Result<Unit> {
+        val path = "banners/${banner.id}"
+        return try {
+            requireAdmin()
+            db.collection("banners").document(banner.id)
+                .update("active", !banner.active)
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteBanner(bannerId: String): Result<Unit> {
+        val path = "banners/$bannerId"
+        return try {
+            requireAdmin()
+            db.collection("banners").document(bannerId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun findUserByEmail(rawEmail: String): Result<UserProfile?> {
+        val path = "users"
+        return try {
+            requireAdmin()
+            val emailLower = rawEmail.trim().lowercase()
+            require(emailLower.contains("@")) { "أدخل بريداً إلكترونياً صحيحاً للبحث." }
+            val querySnap = db.collection("users")
+                .whereEqualTo("email", emailLower)
+                .limit(1)
+                .get()
+                .await()
+            val user = querySnap.documents.firstOrNull()
+                ?.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+            Result.success(user)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminTopUpUserWallet(targetUserId: String, amount: Long, note: String = ""): Result<Long> {
+        val path = "users/$targetUserId"
+        return try {
+            requireAdmin()
+            require(targetUserId.isNotBlank()) { "المستخدم غير محدد." }
+            require(amount in 1L..100000L) { "أدخل عدداً صحيحاً من النقاط (1 إلى 100,000)." }
+            val userRef = db.collection("users").document(targetUserId)
+            val newBalance = db.runTransaction { tx ->
+                val snap = tx.get(userRef)
+                if (!snap.exists()) {
+                    throw IllegalStateException("حساب المستخدم غير موجود.")
+                }
+                val current = snap.getLong("walletPoints") ?: 0L
+                val updated = (current + amount).coerceAtMost(1000000L)
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "walletPoints" to updated,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                val logTitle = note.trim().ifBlank { "شحن رصيد من إدارة حراج الأحساء (+$amount نقطة)" }.take(140)
+                val logRef = userRef.collection("wallet_logs")
+                    .document("adm_${UUID.randomUUID().toString().replace("-", "").take(12)}")
+                tx.set(
+                    logRef,
+                    mapOf(
+                        "userId" to targetUserId,
+                        "title" to logTitle,
+                        "delta" to amount,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                updated
+            }.await()
+            Result.success(newBalance)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminTogglePinListing(listing: Listing): Result<Unit> {
+        val path = "listings/${listing.id}"
+        return try {
+            requireAdmin()
+            db.collection("listings").document(listing.id)
+                .update(
+                    mapOf(
+                        "pinned" to !listing.pinned,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminDeleteListing(listing: Listing): Result<Unit> {
+        val path = "listings/${listing.id}"
+        return try {
+            requireAdmin()
+            db.collection("listings").document(listing.id).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminDeleteReport(reportId: String): Result<Unit> {
+        val path = "reports/$reportId"
+        return try {
+            requireAdmin()
+            db.collection("reports").document(reportId).delete().await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun updateAppSettings(
+        minVersion: Long,
+        minVersionName: String,
+        updateUrl: String,
+        updateMessage: String
+    ): Result<Unit> {
+        val path = "app_config/settings"
+        return try {
+            val adminUid = requireAdmin()
+            require(minVersion in 1L..10000L) { "رقم الإصدار المطلوب يجب أن يكون بين 1 و 10000." }
+            val cleanUrl = updateUrl.trim()
+            require(cleanUrl.isEmpty() || HarajAdminConfig.isSafeHttpUrl(cleanUrl)) {
+                "رابط التحديث يجب أن يبدأ بـ https:// أو http://"
+            }
+            val payload = mutableMapOf<String, Any>(
+                "minVersion" to minVersion,
+                "minVersionName" to minVersionName.trim().ifBlank { "$minVersion.0" }.take(40),
+                "updateUrl" to cleanUrl.take(500),
+                "updateMessage" to updateMessage.trim().take(400),
+                "updatedBy" to adminUid,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("app_config").document("settings").set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
     }

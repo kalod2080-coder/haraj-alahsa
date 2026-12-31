@@ -72,14 +72,19 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.core.configureAppCheck
 import com.example.core.performSignOut
 import com.example.data.AiChatMessage
+import com.example.data.AppSettings
+import com.example.data.HarajAdminConfig
 import com.example.data.HarajAiRepository
 import com.example.data.HarajConstants
 import com.example.data.HarajRepository
 import com.example.data.PendingProfileDraft
+import com.example.data.PromoBanner
 import com.example.ui.HarajViewModel
 import com.example.ui.MainTab
 import com.example.ui.UiState
+import com.example.ui.components.ForceUpdateDialog
 import com.example.ui.screens.AddListingScreen
+import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.AiAssistantScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ChatRoomScreen
@@ -96,6 +101,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import java.util.UUID
 
@@ -105,6 +111,7 @@ sealed interface AppOverlay {
     data class ListingDetail(val listingId: String) : AppOverlay
     data class ChatRoom(val conversationId: String) : AppOverlay
     data object AiAssistant : AppOverlay
+    data object AdminPanel : AppOverlay
 }
 
 class MainActivity : ComponentActivity() {
@@ -184,21 +191,53 @@ private fun HarajAppRoot() {
 
 /**
  * Guest-first browsing shell matching official Haraj:
- * Opens immediately on HomeScreen without forcing sign-in and performs zero Firestore calls.
+ * Opens immediately on HomeScreen without forcing sign-in.
  */
 @Composable
 private fun HarajGuestShell(
     onRequireAuth: (String) -> Unit
 ) {
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val aiRepository = remember { HarajAiRepository() }
+    val publicRepo = remember {
+        val dbId = context.getString(R.string.firestore_database_id)
+        HarajRepository(FirebaseFirestore.getInstance(dbId))
+    }
+
+    // Observe public promotional banners & force-update settings gracefully
+    var remoteBanners by remember { mutableStateOf<List<PromoBanner>>(emptyList()) }
+    var appSettings by remember { mutableStateOf<AppSettings?>(null) }
+
+    LaunchedEffect(publicRepo) {
+        launch {
+            publicRepo.observeBanners()
+                .catch { emit(emptyList()) }
+                .collect { remoteBanners = it }
+        }
+        launch {
+            publicRepo.observeAppSettings()
+                .catch { emit(null) }
+                .collect { appSettings = it }
+        }
+    }
+
+    val displayBanners = remember(remoteBanners) {
+        val active = remoteBanners.filter { it.active }
+        if (active.isNotEmpty()) active else HarajConstants.DEFAULT_PROMO_BANNERS
+    }
+
+    val requiresForceUpdate = appSettings != null && (appSettings?.minVersion ?: 1L) > BuildConfig.VERSION_CODE
+    if (requiresForceUpdate) {
+        appSettings?.let { ForceUpdateDialog(settings = it) }
+    }
 
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("الكل") }
     var selectedDistrict by remember { mutableStateOf("كل الأحياء") }
     var overlay by remember { mutableStateOf<AppOverlay>(AppOverlay.None) }
 
-    // Guest AI Assistant state (Firebase AI Logic requires no sign-in)
+    // Guest AI Assistant state
     var aiMessages by remember {
         mutableStateOf(
             listOf(
@@ -327,6 +366,7 @@ private fun HarajGuestShell(
                         listingsState = UiState.Success(filteredGuestListings),
                         walletPoints = 0L,
                         isGuest = true,
+                        banners = displayBanners,
                         onSearchQueryChanged = { searchQuery = it },
                         onCategorySelected = { selectedCategory = it },
                         onDistrictSelected = { selectedDistrict = it },
@@ -373,6 +413,7 @@ private fun HarajMainShell(
     val scope = rememberCoroutineScope()
     val credentialManager = remember { CredentialManager.create(context) }
     val snackbarHostState = remember { SnackbarHostState() }
+    val isAdmin = remember(userEmail) { HarajAdminConfig.isAdminEmail(userEmail) }
 
     val viewModel: HarajViewModel = viewModel(
         key = currentUserId,
@@ -387,6 +428,7 @@ private fun HarajMainShell(
                     repository = HarajRepository(db),
                     aiRepository = HarajAiRepository(),
                     currentUserId = currentUserId,
+                    currentUserEmail = userEmail,
                     initialDraft = initialDraft,
                     onDraftConsumed = onDraftConsumed
                 )
@@ -409,6 +451,11 @@ private fun HarajMainShell(
     val conversations by viewModel.conversations.collectAsStateWithLifecycle()
     val replies by viewModel.selectedListingReplies.collectAsStateWithLifecycle()
     val activeMessages by viewModel.activeMessages.collectAsStateWithLifecycle()
+    val banners by viewModel.banners.collectAsStateWithLifecycle()
+    val appSettings by viewModel.appSettings.collectAsStateWithLifecycle()
+    val adminReports by viewModel.adminReports.collectAsStateWithLifecycle()
+    val searchedUser by viewModel.searchedUser.collectAsStateWithLifecycle()
+    val searchUserMessage by viewModel.searchUserMessage.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
     val draftBusy by viewModel.draftBusy.collectAsStateWithLifecycle()
     val bidAdviceText by viewModel.bidAdviceText.collectAsStateWithLifecycle()
@@ -427,6 +474,16 @@ private fun HarajMainShell(
 
     val allListings = (listingsState as? UiState.Success)?.data ?: emptyList()
     val walletPoints = profile?.walletPoints ?: 50L
+    val homeBanners = remember(banners) {
+        val active = banners.filter { it.active }
+        if (active.isNotEmpty()) active else HarajConstants.DEFAULT_PROMO_BANNERS
+    }
+
+    // Force-update dialog shown to non-admin clients when minVersion > current BuildConfig.VERSION_CODE
+    val requiresForceUpdate = !isAdmin && appSettings != null && (appSettings?.minVersion ?: 1L) > BuildConfig.VERSION_CODE
+    if (requiresForceUpdate) {
+        appSettings?.let { ForceUpdateDialog(settings = it) }
+    }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -438,6 +495,32 @@ private fun HarajMainShell(
                 .padding(innerPadding)
         ) {
             when (val current = overlay) {
+                is AppOverlay.AdminPanel -> {
+                    if (isAdmin) {
+                        AdminPanelScreen(
+                            banners = banners,
+                            allListings = allListings,
+                            reports = adminReports,
+                            appSettings = appSettings,
+                            searchedUser = searchedUser,
+                            searchUserMessage = searchUserMessage,
+                            isBusy = isBusy,
+                            onBack = { overlay = AppOverlay.None },
+                            onAddBanner = viewModel::addBanner,
+                            onToggleBannerActive = viewModel::toggleBannerActive,
+                            onDeleteBanner = viewModel::deleteBanner,
+                            onSearchUserByEmail = viewModel::searchUserByEmail,
+                            onTopUpUser = viewModel::adminTopUpUserWallet,
+                            onTogglePinListing = viewModel::adminTogglePinListing,
+                            onDeleteListing = viewModel::adminDeleteListing,
+                            onDeleteReport = viewModel::adminDeleteReport,
+                            onSaveAppSettings = viewModel::saveAppSettings
+                        )
+                    } else {
+                        overlay = AppOverlay.None
+                    }
+                }
+
                 is AppOverlay.AddListing -> {
                     AddListingScreen(
                         walletPoints = walletPoints,
@@ -544,6 +627,7 @@ private fun HarajMainShell(
                             listingsState = filteredListingsState,
                             walletPoints = walletPoints,
                             isGuest = false,
+                            banners = homeBanners,
                             onSearchQueryChanged = viewModel::onSearchQueryChanged,
                             onCategorySelected = viewModel::onCategorySelected,
                             onDistrictSelected = viewModel::onDistrictSelected,
@@ -591,6 +675,8 @@ private fun HarajMainShell(
                             onPinListing = { item -> viewModel.pinExistingListing(item) },
                             onToggleListingSold = { item -> viewModel.toggleListingSold(item) },
                             onDeleteListing = { item -> viewModel.deleteListing(item) {} },
+                            isAdmin = isAdmin,
+                            onOpenAdminPanel = { overlay = AppOverlay.AdminPanel },
                             onOpenAiAssistant = { overlay = AppOverlay.AiAssistant },
                             onSignOut = {
                                 performSignOut(credentialManager, scope)
