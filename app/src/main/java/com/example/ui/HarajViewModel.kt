@@ -4,6 +4,7 @@ import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.isOfflineOrTransientError
+import com.example.data.AdminNotification
 import com.example.data.AiChatMessage
 import com.example.data.AiListingDraft
 import com.example.data.AppSettings
@@ -341,6 +342,21 @@ class HarajViewModel(
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
     } else {
         MutableStateFlow<List<UserProfile>>(emptyList()).asStateFlow()
+    }
+
+    val adminNotifications: StateFlow<List<AdminNotification>> = if (isAdmin) {
+        repository.observeAdminNotifications()
+            .catch { error ->
+                val fsError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (fsError == null && error is CancellationException) throw error
+                Log.w(TAG, "Error observing admin notifications", fsError ?: error)
+                emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+    } else {
+        MutableStateFlow<List<AdminNotification>>(emptyList()).asStateFlow()
     }
 
     // --- Admin User Search State ---
@@ -747,6 +763,13 @@ class HarajViewModel(
     fun selectUserForTopUp(user: UserProfile) {
         _searchUserMessage.value = null
         _searchedUser.value = user
+    }
+
+    fun markAdminNotificationRead(notifId: String) {
+        if (!isAdmin || notifId.isBlank()) return
+        viewModelScope.launch {
+            repository.markAdminNotificationRead(notifId)
+        }
     }
 
     fun adminTopUpUserWallet(targetUser: UserProfile, amount: Long, note: String, onSuccess: () -> Unit) {

@@ -69,6 +69,14 @@ object AdminNotificationHelper {
                 ).apply {
                     description = CHANNEL_DESC
                     enableVibration(true)
+                    vibrationPattern = longArrayOf(0, 250, 150, 250)
+                    setSound(
+                        android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION),
+                        android.media.AudioAttributes.Builder()
+                            .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                            .build()
+                    )
                 }
                 manager.createNotificationChannel(channel)
             }
@@ -94,7 +102,8 @@ object AdminNotificationHelper {
         if (!hasNotificationPermission(context)) return
 
         val phoneLabel = alert.phone.ifBlank { "غير مسجل" }
-        val body = "الاسم: ${alert.customerName}\nالجوال: $phoneLabel\nوقت التسجيل: ${alert.registeredAtText}"
+        val emailLabel = alert.email.ifBlank { "غير مسجل" }
+        val body = "الاسم: ${alert.customerName}\nالجوال: $phoneLabel\nالبريد: $emailLabel\nالوقت: ${alert.registeredAtText}"
 
         val launchIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
@@ -112,12 +121,52 @@ object AdminNotificationHelper {
             .setContentText("${alert.customerName} • $phoneLabel")
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setVibrate(longArrayOf(0, 250, 150, 250))
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()
 
         runCatching {
             NotificationManagerCompat.from(context).notify(alert.id.hashCode(), notification)
+        }
+    }
+
+    fun showFirestoreAdminNotification(
+        context: Context,
+        notifId: String,
+        title: String,
+        body: String,
+        timeFormatted: String
+    ) {
+        ensureChannel(context)
+        if (!hasNotificationPermission(context)) return
+
+        val fullBody = "$body\nالوقت: $timeFormatted"
+        val launchIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            notifId.hashCode(),
+            launchIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification_haraj)
+            .setContentTitle(title.ifBlank { NEW_CUSTOMER_TITLE })
+            .setContentText(body)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(fullBody))
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setDefaults(NotificationCompat.DEFAULT_ALL)
+            .setVibrate(longArrayOf(0, 250, 150, 250))
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        runCatching {
+            NotificationManagerCompat.from(context).notify(notifId.hashCode(), notification)
         }
     }
 

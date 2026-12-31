@@ -309,9 +309,11 @@ fun AuthScreen(
             credentialManager = credentialManager,
             onAuthSuccess = {
                 scope.launch {
-                    runCatching {
-                        val db = FirebaseFirestore.getInstance(dbId)
-                        HarajRepository(db).ensureProfileAndSeedMarketplace(draft)
+                    withTimeoutOrNull(8000L) {
+                        runCatching {
+                            val db = FirebaseFirestore.getInstance(dbId)
+                            HarajRepository(db).ensureProfileAndSeedMarketplace(draft)
+                        }
                     }
                     isLoading = false
                     onAuthSuccess()

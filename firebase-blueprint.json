@@ -6,13 +6,17 @@
       "type": "object",
       "properties": {
         "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "uid": { "type": "string", "description": "Unified alias for Firebase Auth UID." },
         "displayName": { "type": "string", "description": "Display name shown in profile and posts." },
+        "name": { "type": "string", "description": "Unified alias for customer full name." },
         "email": { "type": "string", "description": "Lowercase email address for admin wallet lookup." },
         "walletPoints": { "type": "integer", "description": "Available Haraj wallet points for pinning listings." },
+        "points": { "type": "integer", "description": "Unified alias for wallet points." },
         "phone": { "type": "string", "description": "Optional phone number (05xxxxxxxx)." },
         "defaultDistrict": { "type": "string", "description": "Preferred Al-Ahsa district." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
-        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "lastLoginAt": { "type": "string", "format": "date-time", "description": "Server timestamp of the user's most recent login or signup." }
       },
       "required": ["userId", "displayName", "walletPoints", "createdAt", "updatedAt"]
     },
@@ -173,6 +177,22 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["senderId", "senderName", "text", "participantUids", "createdAt"]
+    },
+    "AdminNotification": {
+      "title": "AdminNotification",
+      "description": "Real-time notification sent to owners when a customer signs up or logs in.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated UID of the customer triggering the event." },
+        "title": { "type": "string" },
+        "body": { "type": "string" },
+        "userName": { "type": "string" },
+        "userPhone": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "timestamp": { "type": "string", "format": "date-time" },
+        "isRead": { "type": "boolean" }
+      },
+      "required": ["userId", "title", "body", "userName", "userPhone", "userEmail", "timestamp", "isRead"]
     }
   },
   "firestore": {
@@ -185,6 +205,7 @@
     "/app_config/settings": { "schema": "AppSettings", "description": "Global force-update configuration managed by admins." },
     "/reports/{reportId}": { "schema": "Report", "description": "Violation reports submitted by users and reviewed by admins." },
     "/conversations/{conversationId}": { "schema": "Conversation", "description": "Direct buyer-seller conversations." },
-    "/conversations/{conversationId}/messages/{messageId}": { "schema": "ChatMessage", "description": "Messages in a conversation." }
+    "/conversations/{conversationId}/messages/{messageId}": { "schema": "ChatMessage", "description": "Messages in a conversation." },
+    "/admin_notifications/{notifId}": { "schema": "AdminNotification", "description": "Owner real-time alerts for customer signups and logins." }
   }
 }

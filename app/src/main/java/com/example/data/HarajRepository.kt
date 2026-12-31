@@ -23,6 +23,20 @@ class HarajRepository(
     private val db: FirebaseFirestore,
     private val auth: FirebaseAuth = Firebase.auth
 ) {
+    companion object {
+        private const val ADMIN_NOTIF_DEDUPE_MS = 15_000L
+        private val lastNotifiedByUid = mutableMapOf<String, Long>()
+
+        private fun shouldEmitAdminNotification(uid: String): Boolean {
+            synchronized(lastNotifiedByUid) {
+                val now = System.currentTimeMillis()
+                val prev = lastNotifiedByUid[uid] ?: 0L
+                if (now - prev < ADMIN_NOTIF_DEDUPE_MS) return false
+                lastNotifiedByUid[uid] = now
+                return true
+            }
+        }
+    }
     private fun requireUserId(): String =
         auth.currentUser?.uid
             ?: throw IllegalStateException("يجب تسجيل الدخول بحساب Google أولاً.")
@@ -123,21 +137,29 @@ class HarajRepository(
                 // Client is offline with empty cache: gracefully skip remote seed for now
                 return Result.success(Unit)
             }
-            if (!userSnap.exists()) {
-                val chosenName = pendingDraft.displayName.trim().ifBlank { currentDisplayName() }.take(80)
+            val isNewUser = !userSnap.exists()
+            var notifName = pendingDraft.displayName.trim().ifBlank { currentDisplayName() }.take(80)
+            var notifPhone = pendingDraft.phone.trim().take(20)
+
+            if (isNewUser) {
+                val chosenName = notifName
                 val profilePayload = mutableMapOf<String, Any>(
                     "userId" to uid,
+                    "uid" to uid,
                     "displayName" to chosenName,
+                    "name" to chosenName,
                     "walletPoints" to 50L,
+                    "points" to 50L,
                     "defaultDistrict" to "الهفوف",
                     "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                    "lastLoginAt" to FieldValue.serverTimestamp()
                 )
                 if (userEmail.isNotBlank()) {
                     profilePayload["email"] = userEmail.take(160)
                 }
-                if (pendingDraft.phone.isNotBlank()) {
-                    profilePayload["phone"] = pendingDraft.phone.trim().take(20)
+                if (notifPhone.isNotBlank()) {
+                    profilePayload["phone"] = notifPhone
                 }
                 val logRef = userRef.collection("wallet_logs").document("welcome_${uid.take(12)}")
                 val batch = db.batch()
@@ -159,16 +181,26 @@ class HarajRepository(
                     if (!isOfflineOrTransientError(e)) throw e
                 }
             } else {
+                val existingName = userSnap.getString("name").orEmpty()
+                    .ifBlank { userSnap.getString("displayName").orEmpty() }
+                val existingPhone = userSnap.getString("phone").orEmpty()
                 val existingEmail = userSnap.getString("email").orEmpty()
+                val existingPoints = userSnap.getLong("walletPoints") ?: userSnap.getLong("points") ?: 50L
+
+                notifName = pendingDraft.displayName.trim().ifBlank { existingName }.ifBlank { currentDisplayName() }.take(80)
+                notifPhone = pendingDraft.phone.trim().ifBlank { existingPhone }.take(20)
+
                 val needsEmailBackfill = userEmail.isNotBlank() && existingEmail != userEmail
                 val updates = mutableMapOf<String, Any>(
-                    "updatedAt" to FieldValue.serverTimestamp()
+                    "uid" to uid,
+                    "displayName" to notifName,
+                    "name" to notifName,
+                    "points" to existingPoints,
+                    "updatedAt" to FieldValue.serverTimestamp(),
+                    "lastLoginAt" to FieldValue.serverTimestamp()
                 )
-                if (pendingDraft.displayName.isNotBlank()) {
-                    updates["displayName"] = pendingDraft.displayName.trim().take(80)
-                }
-                if (pendingDraft.phone.isNotBlank()) {
-                    updates["phone"] = pendingDraft.phone.trim().take(20)
+                if (notifPhone.isNotBlank()) {
+                    updates["phone"] = notifPhone
                 }
                 if (needsEmailBackfill) {
                     updates["email"] = userEmail.take(160)
@@ -180,6 +212,16 @@ class HarajRepository(
                 } catch (e: Exception) {
                     if (!isOfflineOrTransientError(e)) throw e
                 }
+            }
+
+            // Emit real-time admin notification to Firestore for owners on every non-admin signup/login
+            if (!HarajAdminConfig.isAdminEmail(userEmail) && shouldEmitAdminNotification(uid)) {
+                emitAdminNotification(
+                    uid = uid,
+                    userName = notifName,
+                    userPhone = notifPhone,
+                    userEmail = userEmail
+                )
             }
 
             // Seed realistic Al-Ahsa listings once if marketplace is empty
@@ -320,6 +362,7 @@ class HarajRepository(
                             userRef,
                             mapOf(
                                 "walletPoints" to (currentPoints - PIN_COST_POINTS),
+                                "points" to (currentPoints - PIN_COST_POINTS),
                                 "updatedAt" to FieldValue.serverTimestamp()
                             )
                         )
@@ -425,6 +468,7 @@ class HarajRepository(
                     userRef,
                     mapOf(
                         "walletPoints" to (currentPoints - PIN_COST_POINTS),
+                        "points" to (currentPoints - PIN_COST_POINTS),
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -631,6 +675,7 @@ class HarajRepository(
                     userRef,
                     mapOf(
                         "walletPoints" to next,
+                        "points" to next,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
@@ -661,8 +706,10 @@ class HarajRepository(
             val uid = requireUserId()
             val userRef = db.collection("users").document(uid)
             path = userRef.path
+            val cleanName = displayName.trim().ifBlank { currentDisplayName() }.take(80)
             val update = mutableMapOf<String, Any>(
-                "displayName" to displayName.trim().ifBlank { currentDisplayName() }.take(80),
+                "displayName" to cleanName,
+                "name" to cleanName,
                 "defaultDistrict" to defaultDistrict.take(40),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -788,17 +835,73 @@ class HarajRepository(
                     .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
             }
 
+    private suspend fun emitAdminNotification(
+        uid: String,
+        userName: String,
+        userPhone: String,
+        userEmail: String
+    ) {
+        val notifId = "notif_${UUID.randomUUID().toString().replace("-", "").take(16)}"
+        val safeName = userName.trim().ifBlank { "عميل جديد" }.take(80)
+        val safePhone = userPhone.trim().take(24)
+        val safeEmail = userEmail.trim().lowercase().take(160)
+        val displayPhone = safePhone.ifBlank { "غير مسجل" }
+        val displayEmail = safeEmail.ifBlank { "غير مسجل" }
+        val body = "الاسم: $safeName - الجوال: $displayPhone - البريد: $displayEmail".take(500)
+        val payload = mapOf(
+            "userId" to uid,
+            "title" to "عميل جديد انضم لحراج الأحساء 🎉",
+            "body" to body,
+            "userName" to safeName,
+            "userPhone" to safePhone,
+            "userEmail" to safeEmail,
+            "timestamp" to FieldValue.serverTimestamp(),
+            "isRead" to false
+        )
+        try {
+            db.collection("admin_notifications").document(notifId).set(payload).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isOfflineOrTransientError(e)) {
+                handleFirestoreError(e, OperationType.CREATE, "admin_notifications/$notifId")
+            }
+        }
+    }
+
     fun observeAllUsers(): Flow<List<UserProfile>> =
         db.collection("users")
             .snapshots()
             .map { snap ->
                 snap.toObjects(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    .sortedByDescending {
-                        it.createdAt?.toDate()?.time
-                            ?: it.updatedAt?.toDate()?.time
-                            ?: 0L
-                    }
+                    .sortedByDescending { it.effectiveLastLoginMs() }
             }
+
+    fun observeAdminNotifications(): Flow<List<AdminNotification>> =
+        db.collection("admin_notifications")
+            .snapshots()
+            .map { snap ->
+                snap.toObjects(AdminNotification::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    .sortedByDescending { it.timestamp?.toDate()?.time ?: 0L }
+            }
+
+    suspend fun markAdminNotificationRead(notifId: String): Result<Unit> {
+        val path = "admin_notifications/$notifId"
+        return try {
+            requireAdmin()
+            require(notifId.isNotBlank()) { "معرّف الإشعار غير صالح." }
+            db.collection("admin_notifications").document(notifId)
+                .update("isRead", true)
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (isOfflineOrTransientError(e)) return Result.success(Unit)
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
 
     suspend fun addBanner(
         title: String,
@@ -914,6 +1017,7 @@ class HarajRepository(
                     userRef,
                     mapOf(
                         "walletPoints" to updated,
+                        "points" to updated,
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )

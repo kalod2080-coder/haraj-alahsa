@@ -595,7 +595,7 @@ fun ProfileWalletScreen(
                                 }
                                 val dateFmt = remember { SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.US) }
                                 val createdText = profile?.createdAt?.toDate()?.let { dateFmt.format(it) }
-                                val updatedText = profile?.updatedAt?.toDate()?.let { dateFmt.format(it) }
+                                val updatedText = (profile?.lastLoginAt ?: profile?.updatedAt)?.toDate()?.let { dateFmt.format(it) }
                                 if (createdText != null || updatedText != null) {
                                     Spacer(Modifier.height(4.dp))
                                     Row(

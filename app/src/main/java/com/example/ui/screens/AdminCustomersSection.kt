@@ -85,18 +85,14 @@ fun AdminCustomersSection(
     var searchQuery by remember { mutableStateOf("") }
 
     val sortedCustomers = remember(customers) {
-        customers.sortedByDescending {
-            it.createdAt?.toDate()?.time
-                ?: it.updatedAt?.toDate()?.time
-                ?: 0L
-        }
+        customers.sortedByDescending { it.effectiveLastLoginMs() }
     }
 
     val totalCustomers = sortedCustomers.size
     val newTodayCount = remember(sortedCustomers) {
         val now = System.currentTimeMillis()
         sortedCustomers.count { u ->
-            val createdMs = u.createdAt?.toDate()?.time ?: 0L
+            val createdMs = u.createdAt?.toDate()?.time ?: u.effectiveLastLoginMs()
             AdminNotificationHelper.isSameLocalDay(createdMs, now)
         }
     }
@@ -105,7 +101,7 @@ fun AdminCustomersSection(
         val q = searchQuery.trim().lowercase()
         if (q.isEmpty()) sortedCustomers
         else sortedCustomers.filter { u ->
-            u.displayName.lowercase().contains(q) ||
+            u.effectiveName().lowercase().contains(q) ||
                 u.phone.lowercase().contains(q) ||
                 u.email.lowercase().contains(q) ||
                 u.defaultDistrict.lowercase().contains(q)
@@ -318,7 +314,7 @@ fun AdminCustomersSection(
 
         item {
             Text(
-                text = "قائمة العملاء (${filteredCustomers.size}) — من الأحدث للأقدم",
+                text = "قائمة العملاء (${filteredCustomers.size}) — حسب آخر دخول",
                 style = MaterialTheme.typography.titleSmall,
                 color = HarajTextPrimary,
                 fontWeight = FontWeight.Bold
@@ -367,7 +363,7 @@ fun AdminCustomersSection(
                 }
             }
         } else {
-            items(filteredCustomers, key = { it.id.ifBlank { it.userId } }) { customer ->
+            items(filteredCustomers, key = { it.effectiveUid() }) { customer ->
                 CustomerAdminCard(
                     customer = customer,
                     onCall = { phone ->
@@ -398,10 +394,11 @@ private fun CustomerAdminCard(
     onWhatsApp: (String, String) -> Unit,
     onTopUpClick: () -> Unit
 ) {
-    val cleanName = customer.displayName.ifBlank { "عضو حراج الأحساء" }
+    val cleanName = customer.effectiveName()
     val cleanPhone = customer.phone.trim()
+    val customerUid = customer.effectiveUid()
     val createdMs = customer.createdAt?.toDate()?.time ?: 0L
-    val lastLoginMs = customer.updatedAt?.toDate()?.time ?: createdMs
+    val lastLoginMs = customer.effectiveLastLoginMs()
     val isNewToday = AdminNotificationHelper.isSameLocalDay(createdMs)
     val lastLoginText = if (lastLoginMs > 0L) {
         AdminNotificationHelper.formatDateTime(lastLoginMs)
@@ -418,7 +415,7 @@ private fun CustomerAdminCard(
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("admin_customer_card_${customer.id.ifBlank { customer.userId }}")
+            .testTag("admin_customer_card_$customerUid")
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -497,7 +494,7 @@ private fun CustomerAdminCard(
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = "${customer.walletPoints} ن",
+                            text = "${customer.effectivePoints()} ن",
                             style = MaterialTheme.typography.labelMedium,
                             color = HarajPriceGreen,
                             fontWeight = FontWeight.Bold
@@ -570,7 +567,7 @@ private fun CustomerAdminCard(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
-                        .testTag("admin_call_customer_${customer.id.ifBlank { customer.userId }}")
+                        .testTag("admin_call_customer_$customerUid")
                 ) {
                     Icon(Icons.Filled.Call, contentDescription = "اتصال", modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -591,7 +588,7 @@ private fun CustomerAdminCard(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
-                        .testTag("admin_wa_customer_${customer.id.ifBlank { customer.userId }}")
+                        .testTag("admin_wa_customer_$customerUid")
                 ) {
                     Icon(Icons.Filled.Chat, contentDescription = "واتساب", modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
@@ -607,7 +604,7 @@ private fun CustomerAdminCard(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
-                        .testTag("admin_topup_customer_${customer.id.ifBlank { customer.userId }}")
+                        .testTag("admin_topup_customer_$customerUid")
                 ) {
                     Icon(Icons.Filled.AccountBalanceWallet, contentDescription = "شحن", modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))

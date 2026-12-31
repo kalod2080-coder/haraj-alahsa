@@ -5,6 +5,7 @@ import com.example.R
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.IgnoreExtraProperties
+import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.ServerTimestamp
 import java.text.NumberFormat
 import java.util.Locale
@@ -309,19 +310,35 @@ object HarajConstants {
 data class UserProfile(
     @DocumentId val id: String = "",
     val userId: String = "",
+    val uid: String = "",
     val displayName: String = "",
+    val name: String = "",
     val email: String = "",
     val walletPoints: Long = 50L,
+    val points: Long? = null,
     val phone: String = "",
     val defaultDistrict: String = "الهفوف",
     val bio: String = "",
     val verified: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
-    @ServerTimestamp val updatedAt: Timestamp? = null
+    @ServerTimestamp val updatedAt: Timestamp? = null,
+    @ServerTimestamp val lastLoginAt: Timestamp? = null
 ) {
+    fun effectiveUid(): String = id.ifBlank { uid.ifBlank { userId } }
+
+    fun effectiveName(): String = displayName.ifBlank { name }.ifBlank { "عضو حراج الأحساء" }
+
+    fun effectivePoints(): Long = points ?: walletPoints
+
+    fun effectiveLastLoginMs(): Long =
+        lastLoginAt?.toDate()?.time
+            ?: updatedAt?.toDate()?.time
+            ?: createdAt?.toDate()?.time
+            ?: 0L
+
     fun completionPercent(): Int {
         var score = 20 // basic account created
-        if (displayName.trim().length >= 3) score += 20
+        if (effectiveName().trim().length >= 3) score += 20
         if (email.contains("@")) score += 20
         if (phone.trim().length >= 9) score += 20
         if (defaultDistrict.isNotBlank()) score += 10
@@ -329,6 +346,20 @@ data class UserProfile(
         return score.coerceIn(0, 100)
     }
 }
+
+@Keep
+@IgnoreExtraProperties
+data class AdminNotification(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val title: String = "",
+    val body: String = "",
+    val userName: String = "",
+    val userPhone: String = "",
+    val userEmail: String = "",
+    @ServerTimestamp val timestamp: Timestamp? = null,
+    @get:PropertyName("isRead") @PropertyName("isRead") val isRead: Boolean = false
+)
 
 @Keep
 @IgnoreExtraProperties

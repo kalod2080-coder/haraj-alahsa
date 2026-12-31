@@ -637,6 +637,7 @@ private fun HarajMainShell(
     val adminReports by viewModel.adminReports.collectAsStateWithLifecycle()
     val adminUsers by viewModel.adminUsers.collectAsStateWithLifecycle()
     val adminUsersLoaded by viewModel.adminUsersLoaded.collectAsStateWithLifecycle()
+    val adminNotifications by viewModel.adminNotifications.collectAsStateWithLifecycle()
     val searchedUser by viewModel.searchedUser.collectAsStateWithLifecycle()
     val searchUserMessage by viewModel.searchUserMessage.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
@@ -653,11 +654,25 @@ private fun HarajMainShell(
     var hasNotificationPermission by remember {
         mutableStateOf(AdminNotificationHelper.hasNotificationPermission(context))
     }
-    var adminAlerts by remember(currentUserId, isAdmin) {
-        mutableStateOf(
-            if (isAdmin) AdminNotificationHelper.loadStoredAlerts(context, currentUserId)
-            else emptyList()
-        )
+    val handledNotifIds = remember(currentUserId) { mutableSetOf<String>() }
+    val adminAlerts = remember(adminNotifications, isAdmin) {
+        if (!isAdmin) {
+            emptyList()
+        } else {
+            adminNotifications.map { notif ->
+                val tsMs = notif.timestamp?.toDate()?.time ?: System.currentTimeMillis()
+                AdminCustomerAlert(
+                    id = notif.id.ifBlank { "${notif.userId}_$tsMs" },
+                    userId = notif.userId,
+                    customerName = notif.userName.ifBlank { "عميل جديد" },
+                    phone = notif.userPhone,
+                    email = notif.userEmail,
+                    registeredAtText = AdminNotificationHelper.formatDateTime(tsMs),
+                    timestampMs = tsMs,
+                    isUnread = !notif.isRead
+                )
+            }
+        }
     }
     val unreadAdminAlertsCount = remember(adminAlerts, isAdmin) {
         if (isAdmin) adminAlerts.count { it.isUnread } else 0
@@ -677,26 +692,30 @@ private fun HarajMainShell(
         }
     }
 
-    LaunchedEffect(isAdmin, adminUsersLoaded, adminUsers) {
-        if (isAdmin && adminUsersLoaded) {
-            val (updatedAlerts, newlyDetected) = AdminNotificationHelper.processUsersSnapshot(
-                context = context,
-                adminUid = currentUserId,
-                users = adminUsers
-            )
-            adminAlerts = updatedAlerts
-            newlyDetected.forEach { alert ->
-                val phoneInfo = alert.phone.ifBlank { "بدون جوال" }
-                snackbarHostState.showSnackbar(
-                    "${AdminNotificationHelper.NEW_CUSTOMER_TITLE}\n${alert.customerName} ($phoneInfo) • ${alert.registeredAtText}"
+    // Live cross-device listener: any unread admin_notifications doc triggers sound/vibration Android alert,
+    // shows in-app Snackbar with full details, and marks isRead = true in Firestore
+    LaunchedEffect(isAdmin, adminNotifications) {
+        if (isAdmin) {
+            val unread = adminNotifications
+                .filter { !it.isRead && it.id.isNotBlank() && handledNotifIds.add(it.id) }
+                .sortedBy { it.timestamp?.toDate()?.time ?: 0L }
+            unread.forEach { notif ->
+                val tsMs = notif.timestamp?.toDate()?.time ?: System.currentTimeMillis()
+                val timeText = AdminNotificationHelper.formatDateTime(tsMs)
+                val titleText = notif.title.ifBlank { AdminNotificationHelper.NEW_CUSTOMER_TITLE }
+                val bodyText = notif.body.ifBlank {
+                    "الاسم: ${notif.userName.ifBlank { "عميل جديد" }} - الجوال: ${notif.userPhone.ifBlank { "غير مسجل" }} - البريد: ${notif.userEmail.ifBlank { "غير مسجل" }}"
+                }
+                AdminNotificationHelper.showFirestoreAdminNotification(
+                    context = context,
+                    notifId = notif.id,
+                    title = titleText,
+                    body = bodyText,
+                    timeFormatted = timeText
                 )
+                viewModel.markAdminNotificationRead(notif.id)
+                snackbarHostState.showSnackbar("$titleText\n$bodyText\nالوقت: $timeText")
             }
-        }
-    }
-
-    LaunchedEffect(activeTab, isAdmin) {
-        if (isAdmin && activeTab == MainTab.NOTIFICATIONS && adminAlerts.any { it.isUnread }) {
-            adminAlerts = AdminNotificationHelper.markAllAlertsRead(context, currentUserId)
         }
     }
 

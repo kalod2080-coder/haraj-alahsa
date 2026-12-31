@@ -60,10 +60,11 @@ function validListingPayload(uid, overrides = {}) {
   };
 }
 
-test("Unauthenticated users cannot read or write listings or profiles", async () => {
+test("Unauthenticated users can browse public listings but cannot read profiles or write", async () => {
   const db = testEnv.unauthenticatedContext().firestore();
-  await assertFails(db.collection("listings").where("status", "in", ["active", "sold"]).get());
+  await assertSucceeds(db.collection("listings").where("status", "in", ["active", "sold"]).get());
   await assertFails(db.collection("users").doc(ALICE_UID).get());
+  await assertFails(db.collection("admin_notifications").get());
   await assertFails(db.collection("listings").doc("ad_1").set(validListingPayload(ALICE_UID)));
 });
 
@@ -191,3 +192,89 @@ test("Direct conversations restrict access to participants only", async () => {
   );
   await assertFails(eveDb.collection("conversations").doc("conv_1").get());
 });
+
+test("Unified users profile fields and admin_notifications real-time rules", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com" }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@example.com" }).firestore();
+  const adminDb = testEnv.authenticatedContext("admin_1", { email: "kalod2080@gmail.com" }).firestore();
+  const ts = new Date(Date.now() - 2000);
+
+  // Unified user create payload with uid, name, points, lastLoginAt
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      userId: ALICE_UID,
+      uid: ALICE_UID,
+      displayName: "أحمد الأحسائي",
+      name: "أحمد الأحسائي",
+      email: "alice@example.com",
+      phone: "0551234567",
+      walletPoints: 50,
+      points: 50,
+      defaultDistrict: "الهفوف",
+      createdAt: ts,
+      updatedAt: ts,
+      lastLoginAt: ts,
+    })
+  );
+
+  // Owner updates lastLoginAt on login
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).update({
+      updatedAt: new Date(Date.now() - 1000),
+      lastLoginAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Only admin can list all users
+  await assertSucceeds(adminDb.collection("users").get());
+  await assertFails(bobDb.collection("users").get());
+
+  // Customer creates unread admin notification on signup/login
+  await assertSucceeds(
+    aliceDb.collection("admin_notifications").doc("notif_alice_1").set({
+      userId: ALICE_UID,
+      title: "عميل جديد انضم لحراج الأحساء 🎉",
+      body: "الاسم: أحمد الأحسائي - الجوال: 0551234567 - البريد: alice@example.com",
+      userName: "أحمد الأحسائي",
+      userPhone: "0551234567",
+      userEmail: "alice@example.com",
+      timestamp: new Date(Date.now() - 1000),
+      isRead: false,
+    })
+  );
+
+  // Customer cannot spoof another userId or create pre-read notification
+  await assertFails(
+    bobDb.collection("admin_notifications").doc("notif_spoof").set({
+      userId: ALICE_UID,
+      title: "spoof",
+      body: "spoof",
+      userName: "Bob",
+      userPhone: "",
+      userEmail: "bob@example.com",
+      timestamp: new Date(Date.now() - 1000),
+      isRead: false,
+    })
+  );
+  await assertFails(
+    bobDb.collection("admin_notifications").doc("notif_read").set({
+      userId: BOB_UID,
+      title: "عميل جديد انضم لحراج الأحساء 🎉",
+      body: "الاسم: سالم",
+      userName: "سالم",
+      userPhone: "",
+      userEmail: "bob@example.com",
+      timestamp: new Date(Date.now() - 1000),
+      isRead: true,
+    })
+  );
+
+  // Non-admin cannot read or update admin_notifications
+  await assertFails(aliceDb.collection("admin_notifications").get());
+  await assertFails(bobDb.collection("admin_notifications").doc("notif_alice_1").update({ isRead: true }));
+
+  // Admin can list and mark notifications as read
+  await assertSucceeds(adminDb.collection("admin_notifications").get());
+  await assertSucceeds(adminDb.collection("admin_notifications").doc("notif_alice_1").update({ isRead: true }));
+});
+

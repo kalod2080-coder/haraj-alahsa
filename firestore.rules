@@ -30,6 +30,7 @@ service cloud.firestore {
 
     function isAdmin() {
       return isSignedIn() &&
+             ('email' in request.auth.token) &&
              request.auth.token.email != null &&
              request.auth.token.email.lower() in [
                'kalod2080@gmail.com',
@@ -57,13 +58,28 @@ service cloud.firestore {
     // --- Validation Blueprints ---
     function isValidUserProfile(data, ownerUid) {
       return data.userId is string && data.userId == ownerUid &&
+             (!('uid' in data) || (data.uid is string && data.uid == ownerUid)) &&
              data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+             (!('name' in data) || (data.name is string && data.name.size() >= 1 && data.name.size() <= 80)) &&
              data.walletPoints is int && data.walletPoints >= 0 && data.walletPoints <= 1000000 &&
+             (!('points' in data) || (data.points is int && data.points >= 0 && data.points <= 1000000)) &&
              (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
              (!('phone' in data) || (data.phone is string && data.phone.size() <= 20)) &&
              (!('defaultDistrict' in data) || (data.defaultDistrict is string && data.defaultDistrict.size() <= 40)) &&
              isValidTimestamp(data.createdAt) &&
-             isValidTimestamp(data.updatedAt);
+             isValidTimestamp(data.updatedAt) &&
+             (!('lastLoginAt' in data) || isValidTimestamp(data.lastLoginAt));
+    }
+
+    function isValidAdminNotification(data) {
+      return data.userId is string && data.userId == request.auth.uid &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             data.body is string && data.body.size() >= 1 && data.body.size() <= 500 &&
+             data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 80 &&
+             data.userPhone is string && data.userPhone.size() <= 24 &&
+             data.userEmail is string && data.userEmail.size() <= 160 &&
+             isValidTimestamp(data.timestamp) &&
+             data.isRead is bool;
     }
 
     function isValidWalletLog(data, ownerUid) {
@@ -176,21 +192,23 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isValidId(userId) && isOwner(userId) &&
                        incoming().keys().hasAll(['userId', 'displayName', 'walletPoints', 'createdAt', 'updatedAt']) &&
-                       incoming().keys().hasOnly(['userId', 'displayName', 'email', 'walletPoints', 'phone', 'defaultDistrict', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'uid', 'displayName', 'name', 'email', 'walletPoints', 'points', 'phone', 'defaultDistrict', 'createdAt', 'updatedAt', 'lastLoginAt']) &&
                        isValidUserProfile(incoming(), userId) &&
-                       incoming().walletPoints == 50;
+                       incoming().walletPoints == 50 &&
+                       (!('points' in incoming()) || incoming().points == 50);
       allow update: if isValidId(userId) && (
                        (isOwner(userId) &&
                         isValidUserProfile(incoming(), userId) &&
                         incoming().userId == existing().userId &&
                         incoming().createdAt == existing().createdAt &&
-                        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'email', 'phone', 'defaultDistrict', 'walletPoints', 'updatedAt']) &&
-                        incoming().walletPoints <= existing().walletPoints + 500) ||
+                        incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'displayName', 'name', 'email', 'phone', 'defaultDistrict', 'walletPoints', 'points', 'updatedAt', 'lastLoginAt']) &&
+                        incoming().walletPoints <= existing().walletPoints + 500 &&
+                        (!('points' in incoming()) || incoming().points <= existing().walletPoints + 500)) ||
                        (isAdmin() &&
                         isValidUserProfile(incoming(), userId) &&
                         incoming().userId == existing().userId &&
                         incoming().createdAt == existing().createdAt &&
-                        incoming().diff(existing()).affectedKeys().hasOnly(['walletPoints', 'updatedAt']))
+                        incoming().diff(existing()).affectedKeys().hasOnly(['walletPoints', 'points', 'updatedAt', 'lastLoginAt']))
                      );
       allow delete: if false;
 
@@ -358,6 +376,20 @@ service cloud.firestore {
                          request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids;
         allow update, delete: if false;
       }
+    }
+
+    // --- /admin_notifications/{notifId} (Owner real-time alerts for customer signups/logins) ---
+    match /admin_notifications/{notifId} {
+      allow get, list: if isAdmin();
+      allow create: if isValidId(notifId) && isSignedIn() &&
+                       incoming().keys().hasAll(['userId', 'title', 'body', 'userName', 'userPhone', 'userEmail', 'timestamp', 'isRead']) &&
+                       incoming().keys().hasOnly(['userId', 'title', 'body', 'userName', 'userPhone', 'userEmail', 'timestamp', 'isRead']) &&
+                       isValidAdminNotification(incoming()) &&
+                       incoming().isRead == false;
+      allow update: if isValidId(notifId) && isAdmin() &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['isRead']) &&
+                       incoming().isRead is bool;
+      allow delete: if isValidId(notifId) && isAdmin();
     }
   }
 }
