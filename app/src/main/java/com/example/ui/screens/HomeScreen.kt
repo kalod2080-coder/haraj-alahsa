@@ -73,6 +73,7 @@ fun HomeScreen(
     selectedDistrict: String,
     listingsState: UiState<List<Listing>>,
     walletPoints: Long,
+    isGuest: Boolean = false,
     onSearchQueryChanged: (String) -> Unit,
     onCategorySelected: (String) -> Unit,
     onDistrictSelected: (String) -> Unit,
@@ -115,7 +116,7 @@ fun HomeScreen(
                             .testTag("header_wallet_chip")
                     ) {
                         Text(
-                            text = "$walletPoints نقطة",
+                            text = if (isGuest) "دخول / تسجيل" else "$walletPoints نقطة",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White,
                             fontWeight = FontWeight.Bold,

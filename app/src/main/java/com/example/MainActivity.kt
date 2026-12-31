@@ -44,6 +44,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -70,8 +71,11 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.core.configureAppCheck
 import com.example.core.performSignOut
+import com.example.data.AiChatMessage
 import com.example.data.HarajAiRepository
+import com.example.data.HarajConstants
 import com.example.data.HarajRepository
+import com.example.data.PendingProfileDraft
 import com.example.ui.HarajViewModel
 import com.example.ui.MainTab
 import com.example.ui.UiState
@@ -92,6 +96,8 @@ import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.launch
+import java.util.UUID
 
 sealed interface AppOverlay {
     data object None : AppOverlay
@@ -124,10 +130,17 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun HarajAppRoot() {
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    var pendingDraft by remember { mutableStateOf(PendingProfileDraft()) }
+    var showAuthOverlay by remember { mutableStateOf(false) }
+    var authPromptMessage by remember { mutableStateOf<String?>(null) }
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
             currentUser = auth.currentUser
+            if (auth.currentUser != null) {
+                showAuthOverlay = false
+                authPromptMessage = null
+            }
         }
         Firebase.auth.addAuthStateListener(listener)
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
@@ -135,10 +148,216 @@ private fun HarajAppRoot() {
 
     val user = currentUser
     if (user == null) {
-        AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+        if (showAuthOverlay) {
+            AuthScreen(
+                promptMessage = authPromptMessage,
+                onPendingDraftChanged = { pendingDraft = it },
+                onAuthSuccess = {
+                    currentUser = Firebase.auth.currentUser
+                    showAuthOverlay = false
+                    authPromptMessage = null
+                },
+                onContinueAsGuest = {
+                    showAuthOverlay = false
+                    authPromptMessage = null
+                }
+            )
+        } else {
+            HarajGuestShell(
+                onRequireAuth = { reason ->
+                    authPromptMessage = reason
+                    showAuthOverlay = true
+                }
+            )
+        }
     } else {
         key(user.uid) {
-            HarajMainShell(currentUserId = user.uid, userEmail = user.email)
+            HarajMainShell(
+                currentUserId = user.uid,
+                userEmail = user.email,
+                initialDraft = pendingDraft,
+                onDraftConsumed = { pendingDraft = PendingProfileDraft() }
+            )
+        }
+    }
+}
+
+/**
+ * Guest-first browsing shell matching official Haraj:
+ * Opens immediately on HomeScreen without forcing sign-in and performs zero Firestore calls.
+ */
+@Composable
+private fun HarajGuestShell(
+    onRequireAuth: (String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val aiRepository = remember { HarajAiRepository() }
+
+    var searchQuery by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf("الكل") }
+    var selectedDistrict by remember { mutableStateOf("كل الأحياء") }
+    var overlay by remember { mutableStateOf<AppOverlay>(AppOverlay.None) }
+
+    // Guest AI Assistant state (Firebase AI Logic requires no sign-in)
+    var aiMessages by remember {
+        mutableStateOf(
+            listOf(
+                AiChatMessage(
+                    id = "guest_welcome",
+                    isUser = false,
+                    text = "حياك الله في حراج الأحساء! أقدر أساعدك في تسعير سيارتك أو عقارك في الهفوف والمبرز والعيون، أو حساب عمولة 5%."
+                )
+            )
+        )
+    }
+    var aiStreamingText by remember { mutableStateOf("") }
+    var aiBusy by remember { mutableStateOf(false) }
+    var aiError by remember { mutableStateOf<String?>(null) }
+
+    var bidAdviceText by remember { mutableStateOf("") }
+    var bidAdviceBusy by remember { mutableStateOf(false) }
+    var bidAdviceError by remember { mutableStateOf<String?>(null) }
+
+    val filteredGuestListings by remember {
+        derivedStateOf {
+            val q = searchQuery.trim().lowercase()
+            HarajConstants.GUEST_CATALOG_LISTINGS.filter { item ->
+                val matchesCat = selectedCategory == "الكل" || item.category == selectedCategory
+                val matchesDist = selectedDistrict == "كل الأحياء" || item.district == selectedDistrict
+                val matchesQuery = q.isEmpty() ||
+                    item.title.lowercase().contains(q) ||
+                    item.description.lowercase().contains(q) ||
+                    item.district.lowercase().contains(q) ||
+                    item.category.lowercase().contains(q)
+                matchesCat && matchesDist && matchesQuery
+            }
+        }
+    }
+
+    Scaffold(
+        contentWindowInsets = WindowInsets(0, 0, 0, 0)
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            when (val current = overlay) {
+                is AppOverlay.ListingDetail -> {
+                    val listing = HarajConstants.GUEST_CATALOG_LISTINGS.firstOrNull { it.id == current.listingId }
+                    if (listing != null) {
+                        ListingDetailScreen(
+                            listing = listing,
+                            currentUserId = "",
+                            isGuest = true,
+                            isFavorite = false,
+                            replies = emptyList(),
+                            isBusy = false,
+                            bidAdviceText = bidAdviceText,
+                            bidAdviceBusy = bidAdviceBusy,
+                            bidAdviceError = bidAdviceError,
+                            onBack = {
+                                bidAdviceText = ""
+                                bidAdviceError = null
+                                overlay = AppOverlay.None
+                            },
+                            onRequireAuth = onRequireAuth,
+                            onToggleFavorite = { onRequireAuth("سجّل دخولك لحفظ الإعلان في المفضلة.") },
+                            onStartChat = { onRequireAuth("سجّل دخولك لبدء محادثة مباشرة مع البائع.") },
+                            onPostReply = { _, _, _ -> onRequireAuth("سجّل دخولك لإضافة رد أو سوم على الإعلان.") },
+                            onReportListing = { _, _, _ -> onRequireAuth("سجّل دخولك للإبلاغ عن الإعلان المخالف.") },
+                            onRequestBidAdvice = {
+                                scope.launch {
+                                    bidAdviceBusy = true
+                                    bidAdviceError = null
+                                    bidAdviceText = ""
+                                    aiRepository.streamBidAdvice(listing) { partial ->
+                                        bidAdviceText = partial
+                                    }.onFailure { e ->
+                                        bidAdviceError = e.localizedMessage ?: "تعذر تحليل السعر حالياً."
+                                    }
+                                    bidAdviceBusy = false
+                                }
+                            },
+                            onToggleSold = {},
+                            onDeleteListing = {}
+                        )
+                    } else {
+                        overlay = AppOverlay.None
+                    }
+                }
+
+                is AppOverlay.AiAssistant -> {
+                    AiAssistantScreen(
+                        messages = aiMessages,
+                        streamingText = aiStreamingText,
+                        isBusy = aiBusy,
+                        errorMessage = aiError,
+                        onBack = { overlay = AppOverlay.None },
+                        onSendMessage = { raw ->
+                            val clean = raw.trim()
+                            if (clean.isNotEmpty() && !aiBusy) {
+                                val snapshot = aiMessages
+                                aiMessages = snapshot + AiChatMessage(UUID.randomUUID().toString(), true, clean)
+                                aiError = null
+                                aiStreamingText = ""
+                                aiBusy = true
+                                scope.launch {
+                                    aiRepository.sendAssistantMessage(snapshot, clean) { partial ->
+                                        aiStreamingText = partial
+                                    }.onSuccess { fullReply ->
+                                        aiMessages = aiMessages + AiChatMessage(UUID.randomUUID().toString(), false, fullReply)
+                                        aiStreamingText = ""
+                                    }.onFailure { e ->
+                                        aiStreamingText = ""
+                                        aiError = e.localizedMessage ?: "تعذر الحصول على رد من المساعد الذكي."
+                                    }
+                                    aiBusy = false
+                                }
+                            }
+                        }
+                    )
+                }
+
+                else -> {
+                    HomeScreen(
+                        searchQuery = searchQuery,
+                        selectedCategory = selectedCategory,
+                        selectedDistrict = selectedDistrict,
+                        listingsState = UiState.Success(filteredGuestListings),
+                        walletPoints = 0L,
+                        isGuest = true,
+                        onSearchQueryChanged = { searchQuery = it },
+                        onCategorySelected = { selectedCategory = it },
+                        onDistrictSelected = { selectedDistrict = it },
+                        onListingClick = { item ->
+                            bidAdviceText = ""
+                            bidAdviceError = null
+                            overlay = AppOverlay.ListingDetail(item.id)
+                        },
+                        onOpenAiAssistant = { overlay = AppOverlay.AiAssistant },
+                        onOpenWallet = {
+                            onRequireAuth("سجّل دخولك للوصول إلى حسابك ومحفظتك والحصول على 50 نقطة ترحيبية.")
+                        }
+                    )
+
+                    HarajBottomBar(
+                        activeTab = MainTab.HOME,
+                        onSelectTab = { tab ->
+                            when (tab) {
+                                MainTab.HOME -> Unit
+                                MainTab.FAVORITES -> onRequireAuth("سجّل دخولك لعرض وحفظ إعلاناتك المفضلة.")
+                                MainTab.CHATS -> onRequireAuth("سجّل دخولك للوصول إلى محادثاتك مع البائعين والمشترين.")
+                                MainTab.PROFILE -> onRequireAuth("سجّل دخولك لإدارة حسابك وإعلاناتك ومحفظتك (50 نقطة ترحيبية).")
+                            }
+                        },
+                        onAddClick = {
+                            onRequireAuth("سجّل دخولك لنشر إعلانك في حراج الأحساء وتثبيته في المقدمة.")
+                        },
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
+                }
+            }
         }
     }
 }
@@ -146,7 +365,9 @@ private fun HarajAppRoot() {
 @Composable
 private fun HarajMainShell(
     currentUserId: String,
-    userEmail: String?
+    userEmail: String?,
+    initialDraft: PendingProfileDraft,
+    onDraftConsumed: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -165,7 +386,9 @@ private fun HarajMainShell(
                 HarajViewModel(
                     repository = HarajRepository(db),
                     aiRepository = HarajAiRepository(),
-                    currentUserId = currentUserId
+                    currentUserId = currentUserId,
+                    initialDraft = initialDraft,
+                    onDraftConsumed = onDraftConsumed
                 )
             }
         }
@@ -242,6 +465,7 @@ private fun HarajMainShell(
                         ListingDetailScreen(
                             listing = listing,
                             currentUserId = currentUserId,
+                            isGuest = false,
                             isFavorite = favoriteIds.contains(listing.id),
                             replies = replies,
                             isBusy = isBusy,
@@ -252,6 +476,7 @@ private fun HarajMainShell(
                                 viewModel.selectListing(null)
                                 overlay = AppOverlay.None
                             },
+                            onViewed = { viewModel.recordListingView(listing.id) },
                             onToggleFavorite = { viewModel.toggleFavorite(listing) },
                             onStartChat = {
                                 viewModel.startChatWithSeller(listing) { convId ->
@@ -260,6 +485,9 @@ private fun HarajMainShell(
                             },
                             onPostReply = { text, bid, onDone ->
                                 viewModel.postReply(listing, text, bid, onDone)
+                            },
+                            onReportListing = { reason, details, onDone ->
+                                viewModel.reportListing(listing, reason, details, onDone)
                             },
                             onRequestBidAdvice = { viewModel.requestBidAdvice(listing) },
                             onToggleSold = { viewModel.toggleListingSold(listing) },
@@ -315,6 +543,7 @@ private fun HarajMainShell(
                             selectedDistrict = selectedDistrict,
                             listingsState = filteredListingsState,
                             walletPoints = walletPoints,
+                            isGuest = false,
                             onSearchQueryChanged = viewModel::onSearchQueryChanged,
                             onCategorySelected = viewModel::onCategorySelected,
                             onDistrictSelected = viewModel::onDistrictSelected,
@@ -351,10 +580,17 @@ private fun HarajMainShell(
                             myListings = allListings.filter { it.userId == currentUserId },
                             isBusy = isBusy,
                             onTopUpPoints = viewModel::topUpWallet,
+                            onUpdateProfile = viewModel::updateProfile,
                             onListingClick = { item ->
                                 viewModel.selectListing(item.id)
                                 overlay = AppOverlay.ListingDetail(item.id)
                             },
+                            onEditListing = { item, title, desc, price, dist, onDone ->
+                                viewModel.updateListingDetails(item, title, desc, price, dist, onDone)
+                            },
+                            onPinListing = { item -> viewModel.pinExistingListing(item) },
+                            onToggleListingSold = { item -> viewModel.toggleListingSold(item) },
+                            onDeleteListing = { item -> viewModel.deleteListing(item) {} },
                             onOpenAiAssistant = { overlay = AppOverlay.AiAssistant },
                             onSignOut = {
                                 performSignOut(credentialManager, scope)
@@ -362,7 +598,6 @@ private fun HarajMainShell(
                         )
                     }
 
-                    // Bottom Navigation Bar with prominent central "+ أضف إعلانك" button
                     HarajBottomBar(
                         activeTab = activeTab,
                         onSelectTab = { activeTab = it },

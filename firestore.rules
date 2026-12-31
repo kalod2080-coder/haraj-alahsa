@@ -67,6 +67,8 @@ service cloud.firestore {
              data.district is string && isValidDistrict(data.district) &&
              data.imageKey is string && data.imageKey.size() <= 80 &&
              (!('contactPhone' in data) || (data.contactPhone is string && data.contactPhone.size() <= 24)) &&
+             (!('serialNumber' in data) || (data.serialNumber is int && data.serialNumber >= 0 && data.serialNumber <= 999999999)) &&
+             (!('viewsCount' in data) || (data.viewsCount is int && data.viewsCount >= 0 && data.viewsCount <= 100000000)) &&
              data.latitude is number && data.latitude >= -90 && data.latitude <= 90 &&
              data.longitude is number && data.longitude >= -180 && data.longitude <= 180 &&
              data.pinned is bool &&
@@ -76,6 +78,15 @@ service cloud.firestore {
              data.repliesCount is int && data.repliesCount >= 0 && data.repliesCount <= 100000 &&
              isValidTimestamp(data.createdAt) &&
              isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidReport(data) {
+      return data.listingId is string && data.listingId.size() >= 1 && data.listingId.size() <= 128 &&
+             data.listingTitle is string && data.listingTitle.size() >= 1 && data.listingTitle.size() <= 120 &&
+             data.reporterId is string && data.reporterId == request.auth.uid &&
+             data.reason is string && data.reason.size() >= 2 && data.reason.size() <= 100 &&
+             (!('details' in data) || (data.details is string && data.details.size() <= 500)) &&
+             isValidTimestamp(data.createdAt);
     }
 
     function isValidReply(data, listingId) {
@@ -185,9 +196,9 @@ service cloud.firestore {
                        ]) &&
                        incoming().keys().hasOnly([
                          'userId', 'sellerName', 'title', 'description', 'price',
-                         'category', 'district', 'imageKey', 'contactPhone', 'latitude', 'longitude',
-                         'pinned', 'commissionPledged', 'status', 'highestBid', 'repliesCount',
-                         'createdAt', 'updatedAt'
+                         'category', 'district', 'imageKey', 'contactPhone', 'serialNumber', 'viewsCount',
+                         'latitude', 'longitude', 'pinned', 'commissionPledged', 'status',
+                         'highestBid', 'repliesCount', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidListing(incoming());
 
@@ -200,14 +211,19 @@ service cloud.firestore {
                           incoming().diff(existing()).affectedKeys().hasOnly([
                             'title', 'description', 'price', 'category', 'district',
                             'contactPhone', 'latitude', 'longitude', 'pinned', 'status',
-                            'highestBid', 'repliesCount', 'updatedAt'
+                            'highestBid', 'repliesCount', 'viewsCount', 'updatedAt'
                           ])) ||
                          // Buyer posts a reply/bid updating aggregate stats only
                          (incoming().diff(existing()).affectedKeys().hasOnly([
                             'highestBid', 'repliesCount', 'updatedAt'
                           ]) &&
                           incoming().highestBid >= existing().highestBid &&
-                          incoming().repliesCount == existing().repliesCount + 1)
+                          incoming().repliesCount == existing().repliesCount + 1) ||
+                         // Any signed-in viewer increments view counter
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['viewsCount']) &&
+                          incoming().viewsCount is int &&
+                          ((!('viewsCount' in existing()) && incoming().viewsCount == 1) ||
+                           ('viewsCount' in existing() && incoming().viewsCount == existing().viewsCount + 1)))
                        );
 
       allow delete: if isValidId(listingId) && isSignedIn() && existing().userId == request.auth.uid;
@@ -227,6 +243,19 @@ service cloud.firestore {
         allow delete: if isValidId(replyId) && isSignedIn() &&
                          (existing().userId == request.auth.uid || existing().listingOwnerId == request.auth.uid);
       }
+    }
+
+    // --- /reports/{reportId} (Violation reports submitted by users) ---
+    match /reports/{reportId} {
+      allow get: if isValidId(reportId) && isSignedIn() && existing().reporterId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.reporterId == request.auth.uid;
+
+      allow create: if isValidId(reportId) && isSignedIn() &&
+                       incoming().keys().hasAll(['listingId', 'listingTitle', 'reporterId', 'reason', 'createdAt']) &&
+                       incoming().keys().hasOnly(['listingId', 'listingTitle', 'reporterId', 'reason', 'details', 'createdAt']) &&
+                       isValidReport(incoming());
+
+      allow update, delete: if false;
     }
 
     // --- /conversations/{conversationId} (Direct messaging) ---

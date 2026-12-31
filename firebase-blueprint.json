@@ -47,6 +47,8 @@
         },
         "imageKey": { "type": "string", "description": "Bundled drawable key or preset placeholder identifier." },
         "contactPhone": { "type": "string", "description": "Optional seller contact phone for call/WhatsApp." },
+        "serialNumber": { "type": "integer", "description": "Display serial number of the listing." },
+        "viewsCount": { "type": "integer", "description": "Total view counter for the listing." },
         "latitude": { "type": "number", "description": "Listing location latitude in Al-Ahsa." },
         "longitude": { "type": "number", "description": "Listing location longitude in Al-Ahsa." },
         "pinned": { "type": "boolean", "description": "True if pinned to top of feed using 15 wallet points." },
@@ -63,6 +65,20 @@
         "pinned", "commissionPledged", "status", "highestBid", "repliesCount",
         "createdAt", "updatedAt"
       ]
+    },
+    "Report": {
+      "title": "Report",
+      "description": "User-submitted report for a violating advertisement.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string" },
+        "listingTitle": { "type": "string" },
+        "reporterId": { "type": "string" },
+        "reason": { "type": "string" },
+        "details": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["listingId", "listingTitle", "reporterId", "reason", "createdAt"]
     },
     "Reply": {
       "title": "Reply",
@@ -133,6 +149,7 @@
     "/users/{userId}/wallet_logs/{logId}": { "schema": "WalletLog", "description": "User's wallet points history." },
     "/listings/{listingId}": { "schema": "Listing", "description": "Active and sold Haraj Al-Ahsa classified listings." },
     "/listings/{listingId}/replies/{replyId}": { "schema": "Reply", "description": "Replies and bids on a listing." },
+    "/reports/{reportId}": { "schema": "Report", "description": "Violation reports submitted by users." },
     "/conversations/{conversationId}": { "schema": "Conversation", "description": "Direct buyer-seller conversations." },
     "/conversations/{conversationId}/messages/{messageId}": { "schema": "ChatMessage", "description": "Messages in a conversation." }
   }

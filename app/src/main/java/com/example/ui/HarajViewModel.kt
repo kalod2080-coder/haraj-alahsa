@@ -11,6 +11,7 @@ import com.example.data.FavoriteItem
 import com.example.data.HarajAiRepository
 import com.example.data.HarajRepository
 import com.example.data.Listing
+import com.example.data.PendingProfileDraft
 import com.example.data.Reply
 import com.example.data.UserProfile
 import com.example.data.WalletLog
@@ -48,7 +49,9 @@ enum class MainTab {
 class HarajViewModel(
     private val repository: HarajRepository,
     private val aiRepository: HarajAiRepository,
-    val currentUserId: String
+    val currentUserId: String,
+    initialDraft: PendingProfileDraft = PendingProfileDraft(),
+    onDraftConsumed: () -> Unit = {}
 ) : ViewModel() {
 
     private val _searchQuery = MutableStateFlow("")
@@ -71,6 +74,8 @@ class HarajViewModel(
 
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val events = _events.asSharedFlow()
+
+    private val viewedListingIds = mutableSetOf<String>()
 
     // AI Assistant state
     private val _aiMessages = MutableStateFlow(
@@ -109,7 +114,8 @@ class HarajViewModel(
 
     init {
         viewModelScope.launch {
-            repository.ensureProfileAndSeedMarketplace()
+            repository.ensureProfileAndSeedMarketplace(initialDraft)
+                .onSuccess { onDraftConsumed() }
                 .onFailure { e ->
                     Log.w(TAG, "Profile seed warning: ${e.message}")
                     _events.tryEmit("تعذر تهيئة البيانات الأولية: ${e.localizedMessage ?: "خطأ في الاتصال"}")
@@ -255,6 +261,19 @@ class HarajViewModel(
         _selectedListingId.value = listingId
         _bidAdviceText.value = ""
         _bidAdviceError.value = null
+        if (!listingId.isNullOrBlank()) {
+            recordListingView(listingId)
+        }
+    }
+
+    fun recordListingView(listingId: String) {
+        if (listingId.isBlank() || !viewedListingIds.add(listingId)) return
+        viewModelScope.launch {
+            repository.incrementListingViews(listingId)
+                .onFailure { e ->
+                    Log.w(TAG, "View count increment ignored: ${e.message}")
+                }
+        }
     }
 
     fun selectConversation(convId: String?) {
@@ -356,6 +375,62 @@ class HarajViewModel(
                 }
                 .onFailure { e ->
                     _events.tryEmit(e.localizedMessage ?: "تعذر حذف الإعلان.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun updateListingDetails(
+        listing: Listing,
+        title: String,
+        description: String,
+        price: Long,
+        district: String,
+        onDone: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.updateListingDetails(listing, title, description, price, district)
+                .onSuccess {
+                    _events.tryEmit("تم تحديث الإعلان بنجاح.")
+                    onDone()
+                }
+                .onFailure { e ->
+                    _events.tryEmit(e.localizedMessage ?: "تعذر تحديث الإعلان.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun pinExistingListing(listing: Listing) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.pinExistingListing(listing)
+                .onSuccess {
+                    _events.tryEmit("تم تثبيت إعلانك في المقدمة (خُصم 15 نقطة).")
+                }
+                .onFailure { e ->
+                    _events.tryEmit(e.localizedMessage ?: "تعذر تثبيت الإعلان.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun reportListing(
+        listing: Listing,
+        reason: String,
+        details: String,
+        onDone: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.reportListing(listing, reason, details)
+                .onSuccess {
+                    _events.tryEmit("تم استلام بلاغك بنجاح وسيُراجع من قِبل الإدارة.")
+                    onDone()
+                }
+                .onFailure { e ->
+                    _events.tryEmit(e.localizedMessage ?: "تعذر إرسال البلاغ.")
                 }
             _isBusy.value = false
         }

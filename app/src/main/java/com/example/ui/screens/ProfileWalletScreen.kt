@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,35 +18,58 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.HarajConstants
 import com.example.data.Listing
+import com.example.data.PIN_COST_POINTS
 import com.example.data.UserProfile
 import com.example.data.WalletLog
 import com.example.ui.components.HarajListingCard
@@ -55,10 +79,14 @@ import com.example.ui.theme.HarajBlueDark
 import com.example.ui.theme.HarajBlueSoft
 import com.example.ui.theme.HarajDivider
 import com.example.ui.theme.HarajPinnedAmber
+import com.example.ui.theme.HarajPinnedSoft
 import com.example.ui.theme.HarajPriceGreen
 import com.example.ui.theme.HarajPriceGreenSoft
 import com.example.ui.theme.HarajTextPrimary
 import com.example.ui.theme.HarajTextSecondary
+import java.text.NumberFormat
+import java.util.Locale
+import kotlin.math.roundToLong
 
 @Composable
 fun ProfileWalletScreen(
@@ -68,13 +96,211 @@ fun ProfileWalletScreen(
     myListings: List<Listing>,
     isBusy: Boolean,
     onTopUpPoints: (Long) -> Unit,
+    onUpdateProfile: (displayName: String, phone: String, defaultDistrict: String) -> Unit = { _, _, _ -> },
     onListingClick: (Listing) -> Unit,
+    onEditListing: (listing: Listing, title: String, description: String, price: Long, district: String, onDone: () -> Unit) -> Unit = { _, _, _, _, _, _ -> },
+    onPinListing: (Listing) -> Unit = {},
+    onToggleListingSold: (Listing) -> Unit = {},
+    onDeleteListing: (Listing) -> Unit = {},
     onOpenAiAssistant: () -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     val points = profile?.walletPoints ?: 50L
     val displayName = profile?.displayName?.ifBlank { "عضو حراج الأحساء" } ?: "عضو حراج الأحساء"
+
+    // Edit profile dialog state
+    var showEditProfileDialog by remember { mutableStateOf(false) }
+    var editName by remember { mutableStateOf("") }
+    var editPhone by remember { mutableStateOf("") }
+    var editDistrict by remember { mutableStateOf("الهفوف") }
+
+    // Edit listing dialog state
+    var listingToEdit by remember { mutableStateOf<Listing?>(null) }
+    var editAdTitle by remember { mutableStateOf("") }
+    var editAdPrice by remember { mutableStateOf("") }
+    var editAdDesc by remember { mutableStateOf("") }
+    var editAdDistrict by remember { mutableStateOf("الهفوف") }
+
+    // Delete confirmation state
+    var listingToDelete by remember { mutableStateOf<Listing?>(null) }
+
+    // Interactive 5% commission calculator state
+    var saleAmountInput by remember { mutableStateOf("") }
+    val saleAmount = saleAmountInput.toLongOrNull() ?: 0L
+    val commissionAmount = (saleAmount * 0.05).roundToLong()
+    val sellerNetAmount = (saleAmount - commissionAmount).coerceAtLeast(0L)
+    val numFormat = remember { NumberFormat.getNumberInstance(Locale.US) }
+
+    if (showEditProfileDialog) {
+        AlertDialog(
+            onDismissRequest = { showEditProfileDialog = false },
+            containerColor = Color.White,
+            title = {
+                Text("تعديل الملف الشخصي", style = MaterialTheme.typography.titleLarge, color = HarajTextPrimary)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = editName,
+                        onValueChange = { editName = it.take(80) },
+                        label = { Text("الاسم الكامل / اسم المعلن") },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = HarajBlue, unfocusedBorderColor = HarajDivider),
+                        modifier = Modifier.fillMaxWidth().testTag("edit_profile_name_input")
+                    )
+                    OutlinedTextField(
+                        value = editPhone,
+                        onValueChange = { editPhone = it.filter { ch -> ch.isDigit() }.take(10) },
+                        label = { Text("رقم الجوال (05xxxxxxxx)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = HarajBlue, unfocusedBorderColor = HarajDivider),
+                        modifier = Modifier.fillMaxWidth().testTag("edit_profile_phone_input")
+                    )
+                    Text("الحي الافتراضي في الأحساء", style = MaterialTheme.typography.labelLarge, color = HarajTextSecondary)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(HarajConstants.DISTRICTS) { dist ->
+                            FilterChip(
+                                selected = editDistrict == dist.name,
+                                onClick = { editDistrict = dist.name },
+                                label = { Text(dist.name) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = HarajBlueSoft,
+                                    selectedLabelColor = HarajBlue
+                                )
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onUpdateProfile(editName.trim(), editPhone.trim(), editDistrict)
+                        showEditProfileDialog = false
+                    },
+                    enabled = !isBusy && editName.trim().isNotEmpty(),
+                    colors = ButtonDefaults.buttonColors(containerColor = HarajBlue),
+                    modifier = Modifier.testTag("save_profile_button")
+                ) {
+                    Text("حفظ", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditProfileDialog = false }) {
+                    Text("إلغاء", color = HarajTextSecondary)
+                }
+            }
+        )
+    }
+
+    val editingListing = listingToEdit
+    if (editingListing != null) {
+        AlertDialog(
+            onDismissRequest = { listingToEdit = null },
+            containerColor = Color.White,
+            title = {
+                Text("تعديل الإعلان", style = MaterialTheme.typography.titleLarge, color = HarajTextPrimary)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = editAdTitle,
+                        onValueChange = { editAdTitle = it.take(120) },
+                        label = { Text("عنوان الإعلان") },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = HarajBlue, unfocusedBorderColor = HarajDivider),
+                        modifier = Modifier.fillMaxWidth().testTag("edit_ad_title_input")
+                    )
+                    OutlinedTextField(
+                        value = editAdPrice,
+                        onValueChange = { editAdPrice = it.filter { ch -> ch.isDigit() }.take(9) },
+                        label = { Text("السعر (ر.س) - اتركه 0 للسوم") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = HarajPriceGreen, unfocusedBorderColor = HarajDivider),
+                        modifier = Modifier.fillMaxWidth().testTag("edit_ad_price_input")
+                    )
+                    OutlinedTextField(
+                        value = editAdDesc,
+                        onValueChange = { editAdDesc = it.take(2500) },
+                        label = { Text("وصف السلعة") },
+                        minLines = 3,
+                        colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = HarajBlue, unfocusedBorderColor = HarajDivider),
+                        modifier = Modifier.fillMaxWidth().testTag("edit_ad_desc_input")
+                    )
+                    Text("الحي", style = MaterialTheme.typography.labelLarge, color = HarajTextSecondary)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        items(HarajConstants.DISTRICTS) { dist ->
+                            FilterChip(
+                                selected = editAdDistrict == dist.name,
+                                onClick = { editAdDistrict = dist.name },
+                                label = { Text(dist.name) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = HarajBlueSoft,
+                                    selectedLabelColor = HarajBlue
+                                )
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onEditListing(
+                            editingListing,
+                            editAdTitle.trim(),
+                            editAdDesc.trim(),
+                            editAdPrice.toLongOrNull() ?: 0L,
+                            editAdDistrict
+                        ) {
+                            listingToEdit = null
+                        }
+                    },
+                    enabled = !isBusy && editAdTitle.trim().length >= 3 && editAdDesc.trim().length >= 5,
+                    colors = ButtonDefaults.buttonColors(containerColor = HarajBlue),
+                    modifier = Modifier.testTag("save_ad_edit_button")
+                ) {
+                    Text("تحديث الإعلان", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { listingToEdit = null }) {
+                    Text("إلغاء", color = HarajTextSecondary)
+                }
+            }
+        )
+    }
+
+    val deletingListing = listingToDelete
+    if (deletingListing != null) {
+        AlertDialog(
+            onDismissRequest = { listingToDelete = null },
+            containerColor = Color.White,
+            title = { Text("تأكيد حذف الإعلان", style = MaterialTheme.typography.titleLarge) },
+            text = { Text("هل أنت متأكد من حذف إعلان «${deletingListing.title}» نهائياً؟", style = MaterialTheme.typography.bodyMedium) },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteListing(deletingListing)
+                        listingToDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("confirm_delete_my_ad_button")
+                ) {
+                    Text("حذف", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { listingToDelete = null }) {
+                    Text("إلغاء", color = HarajTextSecondary)
+                }
+            }
+        )
+    }
 
     Column(
         modifier = modifier
@@ -101,7 +327,7 @@ fun ProfileWalletScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            // Account Card
+            // Account Card with Edit Profile button
             item {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -109,35 +335,62 @@ fun ProfileWalletScreen(
                     border = BorderStroke(0.8.dp, HarajDivider),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(56.dp)
-                                .clip(CircleShape)
-                                .background(HarajBlueSoft),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(Icons.Filled.Person, null, tint = HarajBlue, modifier = Modifier.size(32.dp))
+                    Column(modifier = Modifier.padding(16.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .clip(CircleShape)
+                                    .background(HarajBlueSoft),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Filled.Person, null, tint = HarajBlue, modifier = Modifier.size(32.dp))
+                            }
+                            Spacer(Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(displayName, style = MaterialTheme.typography.titleMedium, color = HarajTextPrimary)
+                                if (!userEmail.isNullOrBlank()) {
+                                    Text(userEmail, style = MaterialTheme.typography.bodySmall, color = HarajTextSecondary)
+                                }
+                                if (!profile?.phone.isNullOrBlank()) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
+                                        Icon(Icons.Filled.Phone, null, tint = HarajBlue, modifier = Modifier.size(13.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(profile?.phone ?: "", style = MaterialTheme.typography.labelSmall, color = HarajTextSecondary)
+                                    }
+                                }
+                                Spacer(Modifier.height(3.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Filled.LocationOn, null, tint = HarajPriceGreen, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(3.dp))
+                                    Text(
+                                        text = "الأحساء - ${profile?.defaultDistrict ?: "الهفوف"}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = HarajTextSecondary
+                                    )
+                                }
+                            }
                         }
-                        Spacer(Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(displayName, style = MaterialTheme.typography.titleMedium, color = HarajTextPrimary)
-                            if (!userEmail.isNullOrBlank()) {
-                                Text(userEmail, style = MaterialTheme.typography.bodySmall, color = HarajTextSecondary)
-                            }
-                            Spacer(Modifier.height(4.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Filled.LocationOn, null, tint = HarajPriceGreen, modifier = Modifier.size(14.dp))
-                                Spacer(Modifier.width(3.dp))
-                                Text(
-                                    text = "الأحساء - ${profile?.defaultDistrict ?: "الهفوف"}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = HarajTextSecondary
-                                )
-                            }
+
+                        Spacer(Modifier.height(12.dp))
+                        OutlinedButton(
+                            onClick = {
+                                editName = profile?.displayName?.ifBlank { displayName } ?: displayName
+                                editPhone = profile?.phone ?: ""
+                                editDistrict = profile?.defaultDistrict?.ifBlank { "الهفوف" } ?: "الهفوف"
+                                showEditProfileDialog = true
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, HarajBlue),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = HarajBlue),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("edit_profile_button")
+                        ) {
+                            Icon(Icons.Filled.Edit, null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("تعديل الملف الشخصي", style = MaterialTheme.typography.titleSmall)
                         }
                     }
                 }
@@ -168,7 +421,7 @@ fun ProfileWalletScreen(
                                 color = Color.White.copy(alpha = 0.2f)
                             ) {
                                 Text(
-                                    text = "التثبيت = 15 ن",
+                                    text = "التثبيت = $PIN_COST_POINTS ن",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = Color.White,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -217,7 +470,124 @@ fun ProfileWalletScreen(
                 }
             }
 
-            // AI Assistant & Commission Info Row
+            // Interactive 5% Commission Calculator Card
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color.White,
+                    border = BorderStroke(1.dp, HarajPriceGreen.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Calculate, null, tint = HarajPriceGreen, modifier = Modifier.size(22.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "حاسبة عمولة التطبيق (5%)",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = HarajTextPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(
+                            text = "نسبة عمولة حراج الأحساء 5% من قيمة البيع أمانة في ذمة البائع.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = HarajTextSecondary
+                        )
+
+                        OutlinedTextField(
+                            value = saleAmountInput,
+                            onValueChange = { saleAmountInput = it.filter { ch -> ch.isDigit() }.take(9) },
+                            label = { Text("أدخل سعر البيع بالريال السعودي") },
+                            placeholder = { Text("مثال: 50000") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = HarajPriceGreen,
+                                unfocusedBorderColor = HarajDivider
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("commission_calculator_input")
+                        )
+
+                        if (saleAmount > 0L) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = HarajPriceGreenSoft,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text("العمولة المستحقة (5%):", style = MaterialTheme.typography.bodyMedium, color = HarajTextPrimary)
+                                        Text(
+                                            text = "${numFormat.format(commissionAmount)} ر.س",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            color = HarajPriceGreen,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.testTag("commission_result_value")
+                                        )
+                                    }
+                                    HorizontalDivider(color = HarajPriceGreen.copy(alpha = 0.25f))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text("صافي مبلغ البائع:", style = MaterialTheme.typography.bodyMedium, color = HarajTextSecondary)
+                                        Text(
+                                            text = "${numFormat.format(sellerNetAmount)} ر.س",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = HarajTextPrimary,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val summary = "حساب عمولة حراج الأحساء (5%)\nسعر البيع: ${numFormat.format(saleAmount)} ر.س\nالعمولة (5%): ${numFormat.format(commissionAmount)} ر.س\nصافي البائع: ${numFormat.format(sellerNetAmount)} ر.س"
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, summary)
+                                    }
+                                    runCatching { context.startActivity(Intent.createChooser(shareIntent, "مشاركة حساب العمولة")) }
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, HarajBlue),
+                                modifier = Modifier.fillMaxWidth().height(48.dp).testTag("share_commission_button")
+                            ) {
+                                Icon(Icons.Filled.Share, null, tint = HarajBlue, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("مشاركة ملخص العمولة", color = HarajBlue)
+                            }
+                        } else {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(top = 2.dp)
+                            ) {
+                                Icon(Icons.Filled.VerifiedUser, null, tint = HarajPriceGreen, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "مثال: على بيع بقيمة 10,000 ر.س تكون العمولة 500 ر.س.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = HarajTextSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // AI Assistant Card
             item {
                 Surface(
                     shape = RoundedCornerShape(14.dp),
@@ -241,39 +611,112 @@ fun ProfileWalletScreen(
                 }
             }
 
+            // My Published Listings Management
             item {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = HarajPriceGreenSoft,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        modifier = Modifier.padding(14.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                Text(
+                    text = "إعلاناتي المنشورة (${myListings.size})",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = HarajTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(top = 4.dp)
+                )
+            }
+            if (myListings.isEmpty()) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = Color.White,
+                        border = BorderStroke(0.6.dp, HarajDivider),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Icon(Icons.Filled.VerifiedUser, null, tint = HarajPriceGreen, modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(10.dp))
                         Text(
-                            text = "نسبة عمولة التطبيق 5% من قيمة البيع أمانة في ذمة البائع وتُصرف لتطوير حراج الأحساء.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = HarajTextPrimary
+                            text = "لم تنشر أي إعلان بعد. اضغط زر «+ أضف إعلانك» بالأسفل للبدء!",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = HarajTextSecondary,
+                            modifier = Modifier.padding(16.dp)
                         )
                     }
                 }
-            }
+            } else {
+                items(myListings, key = { "my_${it.id}" }) { item ->
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        HarajListingCard(listing = item, onClick = { onListingClick(item) })
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = Color.White,
+                            border = BorderStroke(0.6.dp, HarajDivider),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TextButton(
+                                    onClick = {
+                                        editAdTitle = item.title
+                                        editAdPrice = if (item.price > 0L) item.price.toString() else "0"
+                                        editAdDesc = item.description
+                                        editAdDistrict = item.district
+                                        listingToEdit = item
+                                    },
+                                    enabled = !isBusy,
+                                    modifier = Modifier.weight(1f).testTag("edit_my_ad_${item.id}")
+                                ) {
+                                    Icon(Icons.Filled.Edit, null, tint = HarajBlue, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(3.dp))
+                                    Text("تعديل", style = MaterialTheme.typography.labelSmall, color = HarajBlue)
+                                }
 
-            // My Listings
-            if (myListings.isNotEmpty()) {
-                item {
-                    Text(
-                        text = "إعلاناتي (${myListings.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = HarajTextPrimary,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-                }
-                items(myListings.take(4), key = { "my_${it.id}" }) { item ->
-                    HarajListingCard(listing = item, onClick = { onListingClick(item) })
+                                TextButton(
+                                    onClick = { onPinListing(item) },
+                                    enabled = !isBusy && !item.pinned,
+                                    modifier = Modifier.weight(1.3f).testTag("pin_my_ad_${item.id}")
+                                ) {
+                                    Icon(
+                                        Icons.Filled.PushPin,
+                                        null,
+                                        tint = if (item.pinned) HarajTextSecondary else HarajPinnedAmber,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(3.dp))
+                                    Text(
+                                        text = if (item.pinned) "مثبّت" else "تثبيت 15 ن",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (item.pinned) HarajTextSecondary else HarajPinnedAmber
+                                    )
+                                }
+
+                                TextButton(
+                                    onClick = { onToggleListingSold(item) },
+                                    enabled = !isBusy,
+                                    modifier = Modifier.weight(1f).testTag("sold_my_ad_${item.id}")
+                                ) {
+                                    Icon(Icons.Filled.CheckCircle, null, tint = HarajPriceGreen, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(3.dp))
+                                    Text(
+                                        text = if (item.status == "active") "مباع" else "تفعيل",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = HarajPriceGreen
+                                    )
+                                }
+
+                                TextButton(
+                                    onClick = { listingToDelete = item },
+                                    enabled = !isBusy,
+                                    modifier = Modifier.weight(0.9f).testTag("delete_my_ad_${item.id}")
+                                ) {
+                                    Icon(Icons.Filled.Delete, null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(2.dp))
+                                    Text("حذف", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
@@ -287,7 +730,7 @@ fun ProfileWalletScreen(
                         modifier = Modifier.padding(top = 4.dp)
                     )
                 }
-                items(walletLogs.take(6), key = { it.id }) { log ->
+                items(walletLogs.take(8), key = { it.id }) { log ->
                     Surface(
                         shape = RoundedCornerShape(10.dp),
                         color = Color.White,

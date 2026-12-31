@@ -99,7 +99,7 @@ class HarajRepository(
 
     // --- Initial Profile & Marketplace Seed ---
 
-    suspend fun ensureProfileAndSeedMarketplace(): Result<Unit> {
+    suspend fun ensureProfileAndSeedMarketplace(pendingDraft: PendingProfileDraft = PendingProfileDraft()): Result<Unit> {
         var path = "users"
         return try {
             val uid = requireUserId()
@@ -107,14 +107,18 @@ class HarajRepository(
             path = userRef.path
             val userSnap = userRef.get().await()
             if (!userSnap.exists()) {
-                val profilePayload = mapOf(
+                val chosenName = pendingDraft.displayName.trim().ifBlank { currentDisplayName() }.take(80)
+                val profilePayload = mutableMapOf<String, Any>(
                     "userId" to uid,
-                    "displayName" to currentDisplayName(),
+                    "displayName" to chosenName,
                     "walletPoints" to 50L,
                     "defaultDistrict" to "الهفوف",
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
+                if (pendingDraft.phone.isNotBlank()) {
+                    profilePayload["phone"] = pendingDraft.phone.trim().take(20)
+                }
                 val logRef = userRef.collection("wallet_logs").document("welcome_${uid.take(12)}")
                 val batch = db.batch()
                 batch.set(userRef, profilePayload)
@@ -128,6 +132,17 @@ class HarajRepository(
                     )
                 )
                 batch.commit().await()
+            } else if (pendingDraft.displayName.isNotBlank() || pendingDraft.phone.isNotBlank()) {
+                val updates = mutableMapOf<String, Any>(
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                if (pendingDraft.displayName.isNotBlank()) {
+                    updates["displayName"] = pendingDraft.displayName.trim().take(80)
+                }
+                if (pendingDraft.phone.isNotBlank()) {
+                    updates["phone"] = pendingDraft.phone.trim().take(20)
+                }
+                userRef.update(updates).await()
             }
 
             // Seed realistic Al-Ahsa listings once if marketplace is empty
@@ -149,132 +164,31 @@ class HarajRepository(
     }
 
     private suspend fun seedInitialAhsaListings(ownerUid: String, sellerName: String) {
-        val seeds = listOf(
-            "seed_ahsa_landcruiser" to mapOf(
+        val batch = db.batch()
+        HarajConstants.GUEST_CATALOG_LISTINGS.forEach { sample ->
+            val payload = mutableMapOf<String, Any>(
                 "userId" to ownerUid,
                 "sellerName" to sellerName,
-                "title" to "تويوتا شاص لاندكروزر نظيف جداً - وكالة",
-                "description" to "سيارة بحالة ممتازة وممشى خفيف جداً، استخدام شخصي في الأحساء. بودي وكالة بدون رش، كفرات جديدة، ومكيف ثلاجة. الفحص والاستمارة سارية.",
-                "price" to 138000L,
-                "category" to "سيارات",
-                "district" to "الهفوف",
-                "imageKey" to "img_ahsa_car",
-                "contactPhone" to "0501234567",
-                "latitude" to 25.3800,
-                "longitude" to 49.5888,
-                "pinned" to true,
+                "title" to sample.title,
+                "description" to sample.description,
+                "price" to sample.price,
+                "category" to sample.category,
+                "district" to sample.district,
+                "imageKey" to sample.imageKey,
+                "contactPhone" to sample.contactPhone,
+                "serialNumber" to sample.serialNumber,
+                "viewsCount" to sample.viewsCount,
+                "latitude" to sample.latitude,
+                "longitude" to sample.longitude,
+                "pinned" to sample.pinned,
                 "commissionPledged" to true,
                 "status" to "active",
-                "highestBid" to 132000L,
-                "repliesCount" to 1L,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            ),
-            "seed_ahsa_villa" to mapOf(
-                "userId" to ownerUid,
-                "sellerName" to sellerName,
-                "title" to "فيلا مودرن فاخرة حي المحاسن بالمبرز",
-                "description" to "فيلا دورين وملحق بمساحة 450 متر مربع على شارع 20، تشطيب راقي بحجر الرياض ونوافذ مشربية عصرية، حديقة أمامية ونخيل، قريبة من الخدمات والمدارس.",
-                "price" to 1450000L,
-                "category" to "عقارات الأحساء",
-                "district" to "المبرز",
-                "imageKey" to "img_ahsa_villa",
-                "contactPhone" to "0552345678",
-                "latitude" to 25.4211,
-                "longitude" to 49.5819,
-                "pinned" to true,
-                "commissionPledged" to true,
-                "status" to "active",
-                "highestBid" to 0L,
-                "repliesCount" to 0L,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            ),
-            "seed_ahsa_dates" to mapOf(
-                "userId" to ownerUid,
-                "sellerName" to sellerName,
-                "title" to "تمر خلاص الأحساء فاخر حبة كبيرة - إنتاج المزرعة",
-                "description" to "خلاص أحسائي صافي ومفرز يدوياً من مزارع العيون، مضغوط طبيعي بدون أي إضافات. متوفر بالكرتون والسلة التراثية مع توصيل داخل الأحساء.",
-                "price" to 180L,
-                "category" to "نوادر الأحساء",
-                "district" to "العيون",
-                "imageKey" to "img_ahsa_dates",
-                "contactPhone" to "0543456789",
-                "latitude" to 25.6050,
-                "longitude" to 49.5750,
-                "pinned" to false,
-                "commissionPledged" to true,
-                "status" to "active",
-                "highestBid" to 160L,
-                "repliesCount" to 0L,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            ),
-            "seed_ahsa_tech" to mapOf(
-                "userId" to ownerUid,
-                "sellerName" to sellerName,
-                "title" to "جوال تيتانيوم ولابتوب ألمنيوم أخو الجديد",
-                "description" to "طقم عمل متكامل استخدام خفيف مع كامل الكراتين والشواحن الأصلية والضمان الساري. التسليم يد بيد في العمران أو الهفوف بعد المعاينة.",
-                "price" to 6400L,
-                "category" to "أجهزة",
-                "district" to "العمران",
-                "imageKey" to "img_ahsa_electronics",
-                "contactPhone" to "0564567890",
-                "latitude" to 25.4150,
-                "longitude" to 49.7180,
-                "pinned" to false,
-                "commissionPledged" to true,
-                "status" to "active",
-                "highestBid" to 5900L,
-                "repliesCount" to 0L,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            ),
-            "seed_ahsa_majlis" to mapOf(
-                "userId" to ownerUid,
-                "sellerName" to sellerName,
-                "title" to "خدمة تنسيق وتأثيث مجالس أحسائية تراثية",
-                "description" to "تفصيل وتنجيد مجالس شعبية ومودرن بلمسات أحسائية أصيلة، خشب ممتاز وإسفنج ضغط عالي مع سرعة في الإنجاز والتوصيل للجفر والقرى الشرقية.",
-                "price" to 0L,
-                "category" to "خدمات",
-                "district" to "الجفر",
-                "imageKey" to "img_ahsa_villa",
-                "contactPhone" to "0535678901",
-                "latitude" to 25.3770,
-                "longitude" to 49.7210,
-                "pinned" to false,
-                "commissionPledged" to true,
-                "status" to "active",
-                "highestBid" to 0L,
-                "repliesCount" to 0L,
-                "createdAt" to FieldValue.serverTimestamp(),
-                "updatedAt" to FieldValue.serverTimestamp()
-            ),
-            "seed_ahsa_farm_dates" to mapOf(
-                "userId" to ownerUid,
-                "sellerName" to sellerName,
-                "title" to "سلال خوص أحسائي تراثية مع تمر خلاص وشيشي",
-                "description" to "صناعة يدوية متقنة من خوص نخيل القرى الشرقية، هدية فاخرة للمناسبات والضيافة مع تعبئة طازجة من خلاص وشيشي الأحساء الفاخر.",
-                "price" to 260L,
-                "category" to "نوادر الأحساء",
-                "district" to "القرى",
-                "imageKey" to "img_ahsa_dates",
-                "contactPhone" to "0596789012",
-                "latitude" to 25.3400,
-                "longitude" to 49.6550,
-                "pinned" to false,
-                "commissionPledged" to true,
-                "status" to "active",
-                "highestBid" to 0L,
-                "repliesCount" to 0L,
+                "highestBid" to sample.highestBid,
+                "repliesCount" to sample.repliesCount,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-        )
-
-        val batch = db.batch()
-        seeds.forEach { (id, payload) ->
-            batch.set(db.collection("listings").document(id), payload)
+            batch.set(db.collection("listings").document(sample.id), payload)
         }
         batch.set(
             db.collection("listings").document("seed_ahsa_landcruiser")
@@ -318,6 +232,7 @@ class HarajRepository(
             require(district in HarajConstants.DISTRICTS.map { it.name }) { "الحي غير صالح." }
 
             val listingId = "ad_${UUID.randomUUID().toString().replace("-", "").take(16)}"
+            val serialNum = 1050000L + (kotlin.math.abs(listingId.hashCode().toLong()) % 899999L)
             val listingRef = db.collection("listings").document(listingId)
             val userRef = db.collection("users").document(uid)
             path = listingRef.path
@@ -331,6 +246,8 @@ class HarajRepository(
                 "category" to category,
                 "district" to district,
                 "imageKey" to imageKey.ifBlank { defaultImageForCategory(category) },
+                "serialNumber" to serialNum,
+                "viewsCount" to 1L,
                 "latitude" to latitude,
                 "longitude" to longitude,
                 "pinned" to pinListing,
@@ -388,6 +305,134 @@ class HarajRepository(
         "عقارات الأحساء" -> "img_ahsa_villa"
         "أجهزة" -> "img_ahsa_electronics"
         else -> "img_ahsa_dates"
+    }
+
+    suspend fun updateListingDetails(
+        listing: Listing,
+        title: String,
+        description: String,
+        price: Long,
+        district: String
+    ): Result<Unit> {
+        val path = "listings/${listing.id}"
+        return try {
+            val uid = requireUserId()
+            check(listing.userId == uid) { "يمكن للمعلن فقط تعديل الإعلان." }
+            require(title.trim().length in 3..120) { "عنوان الإعلان يجب أن يكون بين 3 و120 حرفاً." }
+            require(description.trim().length in 5..2500) { "وصف الإعلان يجب أن يكون بين 5 و2500 حرف." }
+            require(price in 0..100000000) { "السعر غير صالح." }
+            require(district in HarajConstants.DISTRICTS.map { it.name }) { "الحي غير صالح." }
+            val dist = HarajConstants.districtByName(district)
+            db.collection("listings").document(listing.id)
+                .update(
+                    mapOf(
+                        "title" to title.trim(),
+                        "description" to description.trim(),
+                        "price" to price,
+                        "district" to district,
+                        "latitude" to dist.latitude,
+                        "longitude" to dist.longitude,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun pinExistingListing(listing: Listing): Result<Unit> {
+        val path = "listings/${listing.id}"
+        return try {
+            val uid = requireUserId()
+            check(listing.userId == uid) { "يمكن للمعلن فقط تثبيت إعلانه." }
+            check(!listing.pinned) { "هذا الإعلان مثبّت بالفعل." }
+            val userRef = db.collection("users").document(uid)
+            val listingRef = db.collection("listings").document(listing.id)
+            db.runTransaction { tx ->
+                val userSnap = tx.get(userRef)
+                val currentPoints = userSnap.getLong("walletPoints") ?: 0L
+                if (currentPoints < PIN_COST_POINTS) {
+                    throw IllegalStateException("رصيدك غير كافٍ لتثبيت الإعلان (المطلوب 15 نقطة).")
+                }
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "walletPoints" to (currentPoints - PIN_COST_POINTS),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.update(
+                    listingRef,
+                    mapOf(
+                        "pinned" to true,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                val logRef = userRef.collection("wallet_logs")
+                    .document("pin_${listing.id}_${System.currentTimeMillis().toString().takeLast(5)}")
+                tx.set(
+                    logRef,
+                    mapOf(
+                        "userId" to uid,
+                        "title" to "تثبيت إعلان: ${listing.title.take(40)}",
+                        "delta" to -PIN_COST_POINTS,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun incrementListingViews(listingId: String): Result<Unit> {
+        val path = "listings/$listingId"
+        return try {
+            requireUserId()
+            db.collection("listings").document(listingId)
+                .update("viewsCount", FieldValue.increment(1L))
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun reportListing(listing: Listing, reason: String, details: String): Result<Unit> {
+        val reportId = "rpt_${UUID.randomUUID().toString().replace("-", "").take(14)}"
+        val path = "reports/$reportId"
+        return try {
+            val uid = requireUserId()
+            require(reason.trim().length in 2..100) { "اختر سبب البلاغ." }
+            val payload = mutableMapOf<String, Any>(
+                "listingId" to listing.id,
+                "listingTitle" to listing.title.take(120),
+                "reporterId" to uid,
+                "reason" to reason.trim().take(100),
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            if (details.isNotBlank()) {
+                payload["details"] = details.trim().take(500)
+            }
+            db.collection("reports").document(reportId).set(payload).await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
     }
 
     suspend fun toggleListingSold(listing: Listing): Result<Unit> {

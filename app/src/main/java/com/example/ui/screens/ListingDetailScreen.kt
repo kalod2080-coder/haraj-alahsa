@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,11 +38,16 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Message
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Tag
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,9 +58,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -92,6 +102,7 @@ import com.example.ui.theme.HarajWhatsApp
 fun ListingDetailScreen(
     listing: Listing,
     currentUserId: String,
+    isGuest: Boolean = false,
     isFavorite: Boolean,
     replies: List<Reply>,
     isBusy: Boolean,
@@ -99,21 +110,32 @@ fun ListingDetailScreen(
     bidAdviceBusy: Boolean,
     bidAdviceError: String?,
     onBack: () -> Unit,
+    onRequireAuth: (String) -> Unit = {},
+    onViewed: () -> Unit = {},
     onToggleFavorite: () -> Unit,
     onStartChat: () -> Unit,
     onPostReply: (text: String, bidAmount: Long, onDone: () -> Unit) -> Unit,
+    onReportListing: (reason: String, details: String, onDone: () -> Unit) -> Unit = { _, _, _ -> },
     onRequestBidAdvice: () -> Unit,
     onToggleSold: () -> Unit,
     onDeleteListing: () -> Unit
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
-    val isOwner = listing.userId == currentUserId
+    val isOwner = !isGuest && listing.userId == currentUserId
 
     var replyText by remember { mutableStateOf("") }
     var bidText by remember { mutableStateOf("") }
+    var showReportDialog by remember { mutableStateOf(false) }
+    var selectedReason by remember { mutableStateOf(HarajConstants.REPORT_REASONS.first()) }
+    var reportDetails by remember { mutableStateOf("") }
 
-    // Multi-photo gallery for pager swipe feel
+    LaunchedEffect(listing.id, isGuest) {
+        if (!isGuest) {
+            onViewed()
+        }
+    }
+
     val galleryRes = remember(listing.imageKey) {
         val main = HarajConstants.drawableForKey(listing.imageKey)
         listOf(main, HarajConstants.drawableForKey("img_ahsa_dates"))
@@ -122,6 +144,98 @@ fun ListingDetailScreen(
 
     val cleanPhone = listing.contactPhone.ifBlank { "0500000000" }
     val waPhone = cleanPhone.replaceFirst(Regex("^0"), "966").replace("+", "")
+    val shareFormattedText = remember(listing) { HarajConstants.formatShareText(listing) }
+
+    val shareViaWhatsApp: () -> Unit = {
+        val encoded = Uri.encode(shareFormattedText)
+        val waIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/?text=$encoded"))
+        val fallback = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, shareFormattedText)
+        }
+        runCatching { context.startActivity(waIntent) }
+            .onFailure {
+                runCatching { context.startActivity(Intent.createChooser(fallback, "مشاركة الإعلان")) }
+            }
+    }
+
+    if (showReportDialog) {
+        AlertDialog(
+            onDismissRequest = { showReportDialog = false },
+            containerColor = Color.White,
+            title = {
+                Text(
+                    text = "الإبلاغ عن إعلان مخالف",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = HarajTextPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "إعلان #${listing.effectiveSerialNumber()}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = HarajTextSecondary
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    HarajConstants.REPORT_REASONS.forEach { reason ->
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedReason = reason }
+                                .padding(vertical = 2.dp)
+                        ) {
+                            RadioButton(
+                                selected = selectedReason == reason,
+                                onClick = { selectedReason = reason },
+                                colors = RadioButtonDefaults.colors(selectedColor = MaterialTheme.colorScheme.error)
+                            )
+                            Text(
+                                text = reason,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = HarajTextPrimary
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    OutlinedTextField(
+                        value = reportDetails,
+                        onValueChange = { reportDetails = it.take(500) },
+                        label = { Text("تفاصيل إضافية (اختياري)") },
+                        minLines = 2,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = HarajBlue,
+                            unfocusedBorderColor = HarajDivider
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("report_details_input")
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onReportListing(selectedReason, reportDetails.trim()) {
+                            reportDetails = ""
+                            showReportDialog = false
+                        }
+                    },
+                    enabled = !isBusy,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("confirm_report_button")
+                ) {
+                    Text("إرسال البلاغ", color = Color.White)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showReportDialog = false }) {
+                    Text("إلغاء", color = HarajTextSecondary)
+                }
+            }
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -146,7 +260,20 @@ fun ListingDetailScreen(
                 color = Color.White,
                 modifier = Modifier.weight(1f)
             )
-            IconButton(onClick = onToggleFavorite, modifier = Modifier.testTag("detail_favorite_button")) {
+            IconButton(onClick = shareViaWhatsApp, modifier = Modifier.testTag("detail_share_button")) {
+                Icon(
+                    imageVector = Icons.Filled.Share,
+                    contentDescription = "مشاركة الإعلان عبر واتساب",
+                    tint = Color.White
+                )
+            }
+            IconButton(
+                onClick = {
+                    if (isGuest) onRequireAuth("سجّل دخولك لحفظ الإعلان في المفضلة.")
+                    else onToggleFavorite()
+                },
+                modifier = Modifier.testTag("detail_favorite_button")
+            ) {
                 Icon(
                     imageVector = if (isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                     contentDescription = if (isFavorite) "إزالة من المفضلة" else "إضافة للمفضلة",
@@ -231,6 +358,55 @@ fun ListingDetailScreen(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
+                        // Official Haraj meta strip: Serial Number & Views Counter
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = HarajBackground
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(Icons.Filled.Tag, null, tint = HarajBlue, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(3.dp))
+                                    Text(
+                                        text = "رقم الإعلان: ${listing.effectiveSerialNumber()}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = HarajTextPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.testTag("listing_serial_number")
+                                    )
+                                }
+                            }
+
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = HarajBlueSoft.copy(alpha = 0.7f)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Icon(Icons.Filled.Visibility, null, tint = HarajBlue, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = "${listing.viewsCount} مشاهدة",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = HarajBlue,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.testTag("listing_views_count")
+                                    )
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+
                         Text(
                             text = listing.title,
                             style = MaterialTheme.typography.headlineSmall,
@@ -302,13 +478,54 @@ fun ListingDetailScreen(
                             }
                         }
 
+                        // WhatsApp Share & Report Action Row
+                        Spacer(Modifier.height(12.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = shareViaWhatsApp,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, HarajWhatsApp),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = HarajWhatsApp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("share_whatsapp_button")
+                            ) {
+                                Icon(Icons.Filled.Share, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("مشاركة واتساب", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    if (isGuest) onRequireAuth("سجّل دخولك للإبلاغ عن الإعلان المخالف.")
+                                    else showReportDialog = true
+                                },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.6f)),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .testTag("report_listing_button")
+                            ) {
+                                Icon(Icons.Filled.Flag, null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(5.dp))
+                                Text("إبلاغ عن مخالفة", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                            }
+                        }
+
                         if (isOwner) {
                             Spacer(Modifier.height(12.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 OutlinedButton(
                                     onClick = onToggleSold,
                                     enabled = !isBusy,
-                                    modifier = Modifier.weight(1f).testTag("toggle_sold_button")
+                                    modifier = Modifier.weight(1f).height(48.dp).testTag("toggle_sold_button")
                                 ) {
                                     Icon(Icons.Filled.CheckCircle, null, tint = HarajPriceGreen, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
@@ -319,7 +536,7 @@ fun ListingDetailScreen(
                                     enabled = !isBusy,
                                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
-                                    modifier = Modifier.testTag("delete_listing_button")
+                                    modifier = Modifier.height(48.dp).testTag("delete_listing_button")
                                 ) {
                                     Icon(Icons.Filled.Delete, null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(4.dp))
@@ -366,7 +583,7 @@ fun ListingDetailScreen(
                                 onClick = onRequestBidAdvice,
                                 enabled = !bidAdviceBusy,
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
-                                modifier = Modifier.testTag("ai_bid_advice_button")
+                                modifier = Modifier.height(48.dp).testTag("ai_bid_advice_button")
                             ) {
                                 if (bidAdviceBusy) {
                                     CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
@@ -440,7 +657,7 @@ fun ListingDetailScreen(
                             OutlinedTextField(
                                 value = replyText,
                                 onValueChange = { replyText = it },
-                                placeholder = { Text("اكتب ردك أو سومتك هنا...") },
+                                placeholder = { Text(if (isGuest) "سجّل دخولك لإضافة رد أو سوم..." else "اكتب ردك أو سومتك هنا...") },
                                 minLines = 2,
                                 colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = HarajBlue, unfocusedBorderColor = HarajDivider),
                                 modifier = Modifier.fillMaxWidth().testTag("reply_text_input")
@@ -460,25 +677,29 @@ fun ListingDetailScreen(
                                 )
                                 Button(
                                     onClick = {
-                                        val amount = bidText.toLongOrNull() ?: 0L
-                                        val text = replyText.trim().ifBlank {
-                                            if (amount > 0) "أسوم بـ ${HarajConstants.formatPriceSar(amount)}" else ""
-                                        }
-                                        if (text.isNotBlank()) {
-                                            onPostReply(text, amount) {
-                                                replyText = ""
-                                                bidText = ""
+                                        if (isGuest) {
+                                            onRequireAuth("سجّل دخولك لإرسال ردك أو سومتك على الإعلان.")
+                                        } else {
+                                            val amount = bidText.toLongOrNull() ?: 0L
+                                            val text = replyText.trim().ifBlank {
+                                                if (amount > 0) "أسوم بـ ${HarajConstants.formatPriceSar(amount)}" else ""
+                                            }
+                                            if (text.isNotBlank()) {
+                                                onPostReply(text, amount) {
+                                                    replyText = ""
+                                                    bidText = ""
+                                                }
                                             }
                                         }
                                     },
-                                    enabled = !isBusy && (replyText.isNotBlank() || bidText.isNotBlank()),
+                                    enabled = !isBusy && (isGuest || replyText.isNotBlank() || bidText.isNotBlank()),
                                     colors = ButtonDefaults.buttonColors(containerColor = HarajBlue),
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.height(52.dp).testTag("submit_reply_button")
                                 ) {
                                     Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "إرسال الرد", modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(4.dp))
-                                    Text("إرسال")
+                                    Text(if (isGuest) "دخول" else "إرسال")
                                 }
                             }
                         }
@@ -490,7 +711,7 @@ fun ListingDetailScreen(
             if (replies.isEmpty()) {
                 item {
                     Text(
-                        text = "لا توجد ردود أو سومات بعد، كن أول من يبادر!",
+                        text = if (isGuest) "سجّل دخولك لعرض والمشاركة في الردود والسومات المباشرة." else "لا توجد ردود أو سومات بعد، كن أول من يبادر!",
                         style = MaterialTheme.typography.bodyMedium,
                         color = HarajTextSecondary,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
@@ -569,7 +790,7 @@ fun ListingDetailScreen(
 
                 Button(
                     onClick = {
-                        val msg = Uri.encode("السلام عليكم، بخصوص إعلانك في حراج الأحساء: ${listing.title}")
+                        val msg = Uri.encode("السلام عليكم، بخصوص إعلانك رقم #${listing.effectiveSerialNumber()} في حراج الأحساء: ${listing.title}")
                         val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$waPhone?text=$msg"))
                         runCatching { context.startActivity(intent) }
                     },
@@ -583,7 +804,10 @@ fun ListingDetailScreen(
                 }
 
                 Button(
-                    onClick = onStartChat,
+                    onClick = {
+                        if (isGuest) onRequireAuth("سجّل دخولك لبدء محادثة مباشرة مع البائع.")
+                        else onStartChat()
+                    },
                     colors = ButtonDefaults.buttonColors(containerColor = HarajPriceGreen),
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.weight(1f).height(48.dp).testTag("chat_seller_button")
