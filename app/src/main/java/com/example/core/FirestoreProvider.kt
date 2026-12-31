@@ -2,7 +2,6 @@ package com.example.core
 
 import android.content.Context
 import android.util.Log
-import com.example.R
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.FirebaseFirestoreSettings
@@ -11,19 +10,20 @@ import java.util.Locale
 
 private const val TAG = "FirestoreProvider"
 
+private val firestoreLock = Any()
+
 @Volatile
-private var configuredDbIds: MutableSet<String> = mutableSetOf()
+private var configuredDefaultDb = false
 
 /**
- * Provides the named AI Studio Firestore instance with offline disk persistence enabled.
- * Always passes R.string.firestore_database_id (never parameterless default).
+ * Provides the default FirebaseFirestore instance directly with offline disk persistence enabled.
  */
+@Suppress("UNUSED_PARAMETER")
 fun getConfiguredFirestore(context: Context): FirebaseFirestore {
-    val dbId = context.getString(R.string.firestore_database_id)
-    val db = FirebaseFirestore.getInstance(dbId)
-    if (!configuredDbIds.contains(dbId)) {
-        synchronized(configuredDbIds) {
-            if (!configuredDbIds.contains(dbId)) {
+    val db = FirebaseFirestore.getInstance()
+    if (!configuredDefaultDb) {
+        synchronized(firestoreLock) {
+            if (!configuredDefaultDb) {
                 try {
                     val settings = FirebaseFirestoreSettings.Builder()
                         .setLocalCacheSettings(
@@ -33,14 +33,14 @@ fun getConfiguredFirestore(context: Context): FirebaseFirestore {
                         )
                         .build()
                     db.firestoreSettings = settings
-                    Log.d(TAG, "Firestore offline persistence enabled for DB: $dbId")
+                    Log.d(TAG, "Firestore offline persistence enabled for default DB")
                 } catch (e: IllegalStateException) {
                     // Firestore instance already started with settings; ignore safely.
-                    Log.w(TAG, "Firestore settings already locked for DB: $dbId", e)
+                    Log.w(TAG, "Firestore settings already locked for default DB", e)
                 } catch (e: Exception) {
                     Log.w(TAG, "Could not apply offline persistence settings", e)
                 }
-                configuredDbIds.add(dbId)
+                configuredDefaultDb = true
             }
         }
     }

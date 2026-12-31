@@ -119,7 +119,6 @@ fun AuthScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember { CredentialManager.create(context) }
-    val dbId = remember { context.getString(R.string.firestore_database_id) }
 
     // 0 = تسجيل الدخول, 1 = إنشاء حساب جديد
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -200,7 +199,7 @@ fun AuthScreen(
                 scope.launch {
                     try {
                         Firebase.auth.signInWithEmailAndPassword(email, loginPassword).await()
-                        val db = FirebaseFirestore.getInstance(dbId)
+                        val db = FirebaseFirestore.getInstance()
                         withTimeoutOrNull(8000L) {
                             HarajRepository(db).ensureProfileAndSeedMarketplace(
                                 PendingProfileDraft(
@@ -264,7 +263,7 @@ fun AuthScreen(
                                 ).await()
                             }
                         }
-                        val db = FirebaseFirestore.getInstance(dbId)
+                        val db = FirebaseFirestore.getInstance()
                         withTimeoutOrNull(8000L) {
                             HarajRepository(db).ensureProfileAndSeedMarketplace(draft)
                         }
@@ -320,7 +319,7 @@ fun AuthScreen(
                 scope.launch {
                     withTimeoutOrNull(8000L) {
                         runCatching {
-                            val db = FirebaseFirestore.getInstance(dbId)
+                            val db = FirebaseFirestore.getInstance()
                             HarajRepository(db).ensureProfileAndSeedMarketplace(draft)
                         }
                     }

@@ -59,6 +59,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -547,7 +548,8 @@ private fun HarajGuestShell(
                                 onOpenAiAssistant = { overlay = AppOverlay.AiAssistant },
                                 onOpenWallet = {
                                     onRequireAuth("سجّل دخولك للوصول إلى حسابك ومحفظتك والحصول على 50 نقطة ترحيبية.")
-                                }
+                                },
+                                onOpenNotifications = { activeGuestTab = MainTab.NOTIFICATIONS }
                             )
                         }
 
@@ -763,29 +765,32 @@ private fun HarajMainShell(
         }
     }
 
-    // Live cross-device listener: any unread admin_notifications doc triggers sound/vibration Android alert,
-    // shows in-app Snackbar with full details, and marks isRead = true in Firestore
+    // Live cross-device listener: any unread admin_notifications doc triggers a Heads-up
+    // Android notification with sound & vibration once, shows an in-app Snackbar,
+    // and keeps isRead = false so the red Bell badge remains visible until the owner views/reads them.
     LaunchedEffect(isAdmin, adminNotifications) {
         if (isAdmin) {
             val unread = adminNotifications
                 .filter { !it.isRead && it.id.isNotBlank() && handledNotifIds.add(it.id) }
                 .sortedBy { it.effectiveTimestampMs() }
             unread.forEach { notif ->
-                val tsMs = notif.effectiveTimestampMs().takeIf { it > 0L } ?: System.currentTimeMillis()
-                val timeText = AdminNotificationHelper.formatDateTime(tsMs)
-                val titleText = notif.title.ifBlank { AdminNotificationHelper.NEW_CUSTOMER_TITLE }
-                val bodyText = notif.body.ifBlank {
-                    "العميل: ${notif.userName.ifBlank { notif.userEmail.ifBlank { "عميل جديد" } }} - الجوال: ${notif.userPhone.ifBlank { "غير مسجل" }}"
+                if (AdminNotificationHelper.shouldTriggerHeadsUp(context, currentUserId, notif.id)) {
+                    val tsMs = notif.effectiveTimestampMs().takeIf { it > 0L } ?: System.currentTimeMillis()
+                    val timeText = AdminNotificationHelper.formatDateTime(tsMs)
+                    val titleText = notif.title.ifBlank { AdminNotificationHelper.NEW_CUSTOMER_TITLE }
+                    val bodyText = notif.body.ifBlank {
+                        "العميل: ${notif.userName.ifBlank { notif.userEmail.ifBlank { "عميل جديد" } }} - الجوال: ${notif.userPhone.ifBlank { "غير مسجل" }}"
+                    }
+                    AdminNotificationHelper.showFirestoreAdminNotification(
+                        context = context,
+                        notifId = notif.id,
+                        title = titleText,
+                        body = bodyText,
+                        timeFormatted = timeText
+                    )
+                    AdminNotificationHelper.markHeadsUpTriggered(context, currentUserId, notif.id)
+                    snackbarHostState.showSnackbar("$titleText\n$bodyText\nالوقت: $timeText")
                 }
-                AdminNotificationHelper.showFirestoreAdminNotification(
-                    context = context,
-                    notifId = notif.id,
-                    title = titleText,
-                    body = bodyText,
-                    timeFormatted = timeText
-                )
-                viewModel.markAdminNotificationRead(notif.id)
-                snackbarHostState.showSnackbar("$titleText\n$bodyText\nالوقت: $timeText")
             }
         }
     }
@@ -929,7 +934,13 @@ private fun HarajMainShell(
                                         hasNotificationPermission = true
                                     }
                                 },
-                                onSelectUserForTopUp = viewModel::selectUserForTopUp
+                                onSelectUserForTopUp = viewModel::selectUserForTopUp,
+                                adminAlerts = adminAlerts,
+                                onMarkAllAlertsRead = {
+                                    viewModel.markAllAdminNotificationsRead(
+                                        adminAlerts.filter { it.isUnread }.map { it.id }
+                                    )
+                                }
                             )
                         } else {
                             overlay = AppOverlay.None
@@ -1101,7 +1112,9 @@ private fun HarajMainShell(
                                     overlay = AppOverlay.ListingDetail(item.id)
                                 },
                                 onOpenAiAssistant = { overlay = AppOverlay.AiAssistant },
-                                onOpenWallet = { activeTab = MainTab.PROFILE }
+                                onOpenWallet = { activeTab = MainTab.PROFILE },
+                                unreadNotificationsCount = unreadAdminAlertsCount,
+                                onOpenNotifications = { activeTab = MainTab.NOTIFICATIONS }
                             )
 
                             MainTab.FAVORITES -> FavoritesScreen(
@@ -1114,13 +1127,31 @@ private fun HarajMainShell(
                                 onOpenDrawer = { scope.launch { drawerState.open() } }
                             )
 
-                            MainTab.NOTIFICATIONS -> NotificationsScreen(
-                                walletLogs = walletLogs,
-                                isGuest = false,
-                                isAdmin = isAdmin,
-                                adminAlerts = adminAlerts,
-                                onOpenDrawer = { scope.launch { drawerState.open() } }
-                            )
+                            MainTab.NOTIFICATIONS -> {
+                                val latestUnreadIds by rememberUpdatedState(
+                                    adminAlerts.filter { it.isUnread }.map { it.id }
+                                )
+                                DisposableEffect(isAdmin) {
+                                    onDispose {
+                                        if (isAdmin && latestUnreadIds.isNotEmpty()) {
+                                            viewModel.markAllAdminNotificationsRead(latestUnreadIds)
+                                        }
+                                    }
+                                }
+                                NotificationsScreen(
+                                    walletLogs = walletLogs,
+                                    isGuest = false,
+                                    isAdmin = isAdmin,
+                                    adminAlerts = adminAlerts,
+                                    onMarkAlertRead = { id -> viewModel.markAdminNotificationRead(id) },
+                                    onMarkAllAlertsRead = {
+                                        viewModel.markAllAdminNotificationsRead(
+                                            adminAlerts.filter { it.isUnread }.map { it.id }
+                                        )
+                                    },
+                                    onOpenDrawer = { scope.launch { drawerState.open() } }
+                                )
+                            }
 
                             MainTab.CHATS -> ChatsScreen(
                                 conversations = conversations,

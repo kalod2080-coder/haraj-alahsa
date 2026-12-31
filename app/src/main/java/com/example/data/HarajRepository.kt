@@ -28,13 +28,17 @@ class HarajRepository(
         private const val ADMIN_NOTIF_DEDUPE_MS = 5_000L
         private val lastNotifiedByUid = mutableMapOf<String, Long>()
 
-        private fun shouldEmitAdminNotification(uid: String): Boolean {
+        private fun canEmitAdminNotification(uid: String): Boolean {
             synchronized(lastNotifiedByUid) {
                 val now = System.currentTimeMillis()
                 val prev = lastNotifiedByUid[uid] ?: 0L
-                if (now - prev < ADMIN_NOTIF_DEDUPE_MS) return false
-                lastNotifiedByUid[uid] = now
-                return true
+                return (now - prev >= ADMIN_NOTIF_DEDUPE_MS)
+            }
+        }
+
+        private fun markAdminNotificationEmitted(uid: String) {
+            synchronized(lastNotifiedByUid) {
+                lastNotifiedByUid[uid] = System.currentTimeMillis()
             }
         }
     }
@@ -205,7 +209,7 @@ class HarajRepository(
             }
 
             // Always record a live admin notification document on every signup/login (no exclusions)
-            if (emitNotification && shouldEmitAdminNotification(uid)) {
+            if (emitNotification && canEmitAdminNotification(uid)) {
                 emitAdminNotification(
                     uid = uid,
                     userName = chosenName,
@@ -878,6 +882,7 @@ class HarajRepository(
         )
         try {
             db.collection("admin_notifications").document(notifId).set(payload).await()
+            markAdminNotificationEmitted(uid)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

@@ -286,6 +286,42 @@ class HarajAiRepository {
         Result.failure(e)
     }
 
+    private fun stripPercentageFive(text: String): String =
+        text.replace(Regex("""5\s*[%٪]"""), " ")
+
+    private fun buildMarketPricesReply(normalized: String): String = when {
+        listOf("سيار", "كامري", "هايلكس", "شاص", "لاند", "موتر").any { it in normalized } -> buildString {
+            appendLine("متوسط أسعار السيارات في سوق حراج الأحساء:")
+            appendLine("• سيارات السيدان الاقتصادية (كامري / إلنترا / أكسنت 2020–2023): غالباً بين 45,000 و 88,000 ر.س حسب الممشى والبدي.")
+            appendLine("• سيارات البر والدفع الرباعي (هايلكس / شاص / لاندكروزر): تحظى بطلب عالٍ في الأحساء وتتراوح بين 75,000 و 195,000 ر.س حسب الموديل والنظافة.")
+            appendLine("• نصيحة التسعير: اذكر الممشى، حالة البدي والمحركات، وسريان الفحص والاستمارة لتجذب المشتري الصامل.")
+            append("أرسل لي مبلغ البيع لأحسب لك العمولة (5%) فوراً!")
+        }.trim()
+
+        listOf("عقار", "فيلا", "أرض", "ارض", "شقة", "شقه", "مزرع", "دور", "سكن", "أحياء", "احياء").any { it in normalized } -> buildString {
+            appendLine("مؤشر أسعار العقار في أبرز أحياء الأحساء:")
+            appendLine("• الهفوف (السلمانية، الخالدية، المزروعية، جنوب الهفوف): تتراوح الفلل والدوبلكسات غالباً بين 850,000 و 1,450,000 ر.س، والأراضي السكنية حسب المخطط وعرض الشارع.")
+            appendLine("• المبرز (المحاسن، محاسن أرامكو، الراشدية، اليمامة): طلب نشط على الشقق التمليك (350,000 – 550,000 ر.س) والدبلكسات الحديثة.")
+            appendLine("• القرى الشرقية والعيون والعمران والجفر: خيارات ممتازة للمزارع والاستراحات والأراضي الواسعة بأسعار منافسة.")
+            append("تستطيع تحديد الحي على الخريطة عند إضافة عرضك لرفع وصول المشترين القريبين!")
+        }.trim()
+
+        listOf("تمر", "خلاص", "شيشي", "رطب", "دبس").any { it in normalized } -> buildString {
+            appendLine("أسعار التمور ومنتجات النخيل في الأحساء:")
+            appendLine("• تمر خلاص الأحساء الفاخر (المكنوز/المبرد): يبدأ الكرتون الفاخر غالباً من 90 إلى 220 ر.س حسب الفرز والوزن والمزرعة.")
+            appendLine("• الرطب والدبس الأحسائي الطبيعي: يختلف السعر بحسب الموسم والكمية ونوع التعبئة.")
+            append("اكتب «صياغة إعلان تمر خلاص الأحساء» وسأجهز لك إعلاناً جذاباً للنشر!")
+        }.trim()
+
+        else -> buildString {
+            appendLine("دليل الأسعار وسوق حراج الأحساء:")
+            appendLine("• السيارات المستعملة النظيفة في الهفوف والمبرز تلقى سرعة في البيع عند تسعيرها بقيمة السوق الواقعية.")
+            appendLine("• العقارات: السلمانية والمحاسن والخالدية من أكثر الأحياء طلباً للسكن، والقرى الشرقية للمزارع والاستراحات.")
+            appendLine("• الأجهزة والإلكترونيات: السوم العادل مع ذكر نسبة البطارية والضمان يختصر وقت التفاوض.")
+            append("اسألني عن أي قسم (سيارات، عقار، تمور، أجهزة) أو أرسل مبلغاً لحساب عمولة 5% فوراً!")
+        }.trim()
+    }
+
     suspend fun sendAssistantMessage(
         history: List<AiChatMessage>,
         userMessage: String,
@@ -293,35 +329,61 @@ class HarajAiRepository {
     ): Result<String> = try {
         val trimmed = userMessage.trim()
         val normalized = normalizeDigits(trimmed).lowercase(Locale.ROOT)
-        val amount = extractAmountSar(trimmed)
+        val amount = extractAmountSar(stripPercentageFive(trimmed))
 
-        val asksCommission = listOf("عمولة", "عموله", "نسبة", "نسبه", "حساب", "احسب", "أحسب", "بعت", "كم عمول", "5%").any { it in normalized }
-        val asksDraft = listOf("صياغة", "صياغه", "اكتب", "أكتب", "اعلان", "إعلان", "وصف", "صيغ", "نسق", "تسويق").any { it in normalized }
-        val asksPin = listOf("تثبيت", "مثبت", "مثبّت", "نقاط", "محفظة", "محفظه", "شحن").any { it in normalized }
-        val asksSafety = listOf("نصب", "احتيال", "آمن", "امن", "أمان", "معاينة", "تحويل", "ضمان").any { it in normalized }
-        val asksGreeting = listOf("سلام", "هلا", "مرحبا", "اهلا", "أهلا", "مساء", "صباح").any { it in normalized }
+        val isIslamicSalam = listOf("السلام عليكم", "سلام عليكم", "سلام").any { it in normalized }
+        val asksWelcomeOnly = isIslamicSalam || listOf("هلا", "مرحبا", "اهلا", "أهلا", "مساء الخير", "صباح الخير", "حياك").any { it in normalized }
+        val asksHowAreYou = listOf("كيف حالك", "شلونك", "شخبارك", "أخبارك", "اخبارك", "علومك", "عساك بخير", "كيفك", "وش اخبارك").any { it in normalized }
+        val asksThanks = listOf("شكرا", "شكراً", "مشكور", "يعطيك العافية", "يعطيك العافيه", "الله يعافيك", "جزاك الله خير", "تسلم", "ما قصرت").any { it in normalized }
+        val asksCommission = listOf("عمولة", "عموله", "نسبة", "نسبه", "حساب", "احسب", "أحسب", "بعت", "كم عمول", "5%", "5٪").any { it in normalized }
+        val asksDraft = listOf("صياغة", "صياغه", "اكتب", "أكتب", "صيغ", "نسق", "تسويق", "اعلان جذاب", "إعلان جذاب", "اكتب لي اعلان", "اكتب لي إعلان").any { it in normalized }
+        val asksPin = listOf("تثبيت", "مثبت", "مثبّت", "نقاط", "محفظة", "محفظه", "شحن", "اشتراك", "باقة", "باقه").any { it in normalized }
+        val asksSafety = listOf("نصب", "احتيال", "آمن", "امن", "أمان", "نصائح البيع", "نصائح الشراء", "معاينة", "معاينه", "تحويل", "ضمان", "عربون", "أمان الصفقة").any { it in normalized }
+        val asksMarketPrices = listOf("اسعار", "أسعار", "سعر", "كم يسوى", "كم تسوى", "متوسط", "السوق", "أحياء", "احياء", "الهفوف", "المبرز", "العيون", "العمران", "الجفر").any { it in normalized }
+
+        val hasSubstantiveTopic = amount != null || asksCommission || asksDraft || asksPin || asksSafety || asksMarketPrices || asksHowAreYou
 
         val response = when {
+            isIslamicSalam && !hasSubstantiveTopic -> {
+                "وعليكم السلام ورحمة الله وبركاته، يا هلا ومسهلا بك في حراج الأحساء! أبشر بسعدك، كيف أقدر أخدمك اليوم؟"
+            }
+            asksHowAreYou && !asksDraft && !asksCommission && amount == null -> {
+                val salamPrefix = if (isIslamicSalam) {
+                    "وعليكم السلام ورحمة الله وبركاته، يا هلا ومسهلا!\n"
+                } else ""
+                buildString {
+                    append(salamPrefix)
+                    appendLine("بخير ونعمة الله يسعدك ويبارك فيك! حياك الله في حراج الأحساء.")
+                    appendLine("أبشر بالمساعدة في أي وقت — سواءً في:")
+                    appendLine("• معرفة أسعار سوق الأحساء (سيارات، عقار، تمور، أجهزة).")
+                    appendLine("• حساب عمولة التطبيق (5%) لأي مبلغ بيع.")
+                    appendLine("• صياغة إعلان جذاب يزيد مبيعاتك، أو نصائح البيع الآمن.")
+                    append("سمّ وآمر، وش حاب نبدأ فيه؟")
+                }.trim()
+            }
             amount != null && (asksCommission || normalized.length <= 24 || "ريال" in normalized || "ر.س" in normalized || "سعر" in normalized) -> {
-                buildCommissionReply(amount)
+                val prefix = if (isIslamicSalam) "وعليكم السلام ورحمة الله وبركاته، يا هلا ومسهلا بك!\n\n" else ""
+                prefix + buildCommissionReply(amount)
             }
             asksDraft -> {
                 val category = detectCategoryFromText(trimmed)
                 val district = detectDistrictFromText(trimmed)
                 val cleanSubject = trimmed
-                    .replace(Regex("صياغة|صياغه|اكتب|أكتب|اعلان|إعلان|وصف|صيغ|لي|عن|في"), " ")
+                    .replace(Regex("صياغة|صياغه|اكتب|أكتب|اعلان|إعلان|جذاب|مميز|وصف|صيغ|لي|عن|في|لبيع|بيع"), " ")
                     .replace(Regex("\\s+"), " ")
                     .trim()
                     .ifBlank { if (category == "عام") "سلعة للبيع" else category }
                 val (desc, tip) = buildStructuredDescription(cleanSubject, category, district)
+                val prefix = if (isIslamicSalam) "وعليكم السلام ورحمة الله وبركاته، أبشر بسعدك!\n\n" else ""
                 buildString {
-                    appendLine("صياغة جاهزة لإعلانك في حراج الأحساء:")
+                    append(prefix)
+                    appendLine("صياغة جذابة وجاهزة لإعلانك في حراج الأحساء:")
                     appendLine("━━━━━━━━━━━━")
                     appendLine("العنوان المقترح: $cleanSubject - $district")
                     appendLine()
                     appendLine(desc)
                     appendLine("━━━━━━━━━━━━")
-                    append("نصيحة: $tip")
+                    append("نصيحة لبيع أسرع: $tip")
                 }.trim()
             }
             asksCommission -> {
@@ -331,6 +393,20 @@ class HarajAiRepository {
                     appendLine()
                     append("قال تعالى: ﴿وَأَوْفُوا بِالْعَهْدِ ۖ إِنَّ الْعَهْدَ كَانَ مَسْئُولًا﴾ [سورة الإسراء: 34]")
                 }.trim()
+            }
+            asksSafety -> {
+                buildString {
+                    appendLine("نصائح البيع والشراء الآمن في الأحساء:")
+                    appendLine("• لا تحوّل أي عربون أو مبلغ مالي قبل المعاينة الفعلية والتحقق من السلعة وهوية البائع.")
+                    appendLine("• فضّل اللقاء في مكان عام ومزدحم داخل الهفوف أو المبرز أو حيك.")
+                    appendLine("• للسيارات: افحص السيارة في مركز معتمد ونقل الملكية عبر أبشر / تم فقط.")
+                    appendLine("• تأكد من توافق الصور والمواصفات وتواصل عبر محادثات التطبيق الموثقة.")
+                    append("• في حال الاشتباه بأي إعلان، استخدم زر «الإبلاغ» في صفحة تفاصيل الإعلان.")
+                }.trim()
+            }
+            asksMarketPrices -> {
+                val prefix = if (isIslamicSalam) "وعليكم السلام ورحمة الله وبركاته، يا هلا بك!\n\n" else ""
+                prefix + buildMarketPricesReply(normalized)
             }
             asksPin -> {
                 buildString {
@@ -343,31 +419,20 @@ class HarajAiRepository {
                     append("يمكنك التواصل مباشرة عبر واتساب الإدارة لشحن رصيدك فوراً.")
                 }.trim()
             }
-            asksSafety -> {
-                buildString {
-                    appendLine("نصائح البيع والشراء الآمن في الأحساء:")
-                    appendLine("• لا تحوّل أي عربون قبل المعاينة الفعلية والتحقق من السلعة وهوية البائع.")
-                    appendLine("• فضّل اللقاء في مكان عام ومزدحم داخل الهفوف أو المبرز أو حيك.")
-                    appendLine("• للسيارات: افحص السيارة في مركز معتمد ونقل الملكية عبر أبشر/تم فقط.")
-                    append("• في حال الاشتباه بأي إعلان، استخدم زر «الإبلاغ» في صفحة تفاصيل الإعلان.")
-                }.trim()
+            asksThanks && !hasSubstantiveTopic -> {
+                "العفو يا غالي، الله يعافيك ويبارك لك في بيعك وشرائك! إذا احتجت أي استشارة ثانية أنا بالخدمة دائماً."
             }
-            asksGreeting && trimmed.length <= 28 -> {
-                buildString {
-                    appendLine("يا هلا وسهلا بك في مساعد حراج الأحساء الذكي!")
-                    appendLine("أقدر أساعدك فوراً وبدون انتظار في:")
-                    appendLine("• حساب عمولة 5% وصافي البائع لأي مبلغ (اكتب مثلاً: 65000).")
-                    appendLine("• صياغة إعلان احترافي وجاهز للنشر (اكتب مثلاً: صياغة إعلان كامري 2022 الهفوف).")
-                    append("• نصائح السوم والتثبيت والبيع الآمن في أحياء الأحساء.")
-                }.trim()
+            asksWelcomeOnly && trimmed.length <= 36 -> {
+                "يا هلا ومسهلا بك في حراج الأحساء! أبشر بسعدك، كيف أقدر أخدمك اليوم؟"
             }
             amount != null -> buildCommissionReply(amount)
             else -> {
                 buildString {
-                    appendLine("جاهز لخدمتك في حراج الأحساء!")
-                    appendLine("• لحساب العمولة (5%): أرسل المبلغ مباشرة مثل «35000» أو «120 ألف».")
-                    appendLine("• لصياغة إعلان احترافي: اكتب «صياغة إعلان» مع اسم السلعة والحي.")
-                    append("• لمعرفة باقات التثبيت أو أمان البيع: اسألني عنها مباشرة وسأفيدك فوراً.")
+                    appendLine("أبشر بسعدك في حراج الأحساء! أقدر أساعدك فوراً في:")
+                    appendLine("• معرفة أسعار سوق الأحساء وأبرز الأحياء في الهفوف والمبرز والقرى.")
+                    appendLine("• حساب عمولة 5% وصافي البائع لأي مبلغ (أرسل الرقم مثل «65000»).")
+                    appendLine("• صياغة إعلان جذاب واحترافي (اكتب مثلاً: صياغة إعلان كامري 2022 الهفوف).")
+                    append("• نصائح البيع والشراء الآمن أو تثبيت إعلاناتك بالنقاط.")
                 }.trim()
             }
         }

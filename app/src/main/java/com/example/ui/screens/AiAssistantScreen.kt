@@ -55,9 +55,10 @@ import com.example.ui.theme.HarajDivider
 import com.example.ui.theme.HarajTextPrimary
 
 private val QUICK_PROMPTS = listOf(
+    "السلام عليكم",
     "كم عمولة بيع سيارة بـ 80,000 ريال؟",
+    "ما أسعار السيارات والعقار في الأحساء؟",
     "اكتب لي إعلان جذاب لبيع تمر خلاص الأحساء",
-    "ما أفضل أحياء الهفوف والمبرز للسكن؟",
     "كيف أتأكد من أمان الصفقة عند الشراء؟"
 )
 

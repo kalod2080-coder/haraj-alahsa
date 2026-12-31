@@ -34,13 +34,14 @@ data class AdminCustomerAlert(
 )
 
 object AdminNotificationHelper {
-    private const val CHANNEL_ID = "haraj_admin_new_customers"
+    private const val CHANNEL_ID = "haraj_admin_new_customers_v2"
     private const val CHANNEL_NAME = "تنبيهات العملاء الجدد"
-    private const val CHANNEL_DESC = "إشعارات فورية للمالك عند تسجيل عميل جديد في حراج الأحساء"
+    private const val CHANNEL_DESC = "إشعارات فورية للمالك عند دخول أو تسجيل عميل في حراج الأحساء"
     private const val PREFS_NAME = "haraj_admin_alerts_prefs"
     private const val KEY_INITIALIZED_PREFIX = "initialized_"
     private const val KEY_KNOWN_IDS_PREFIX = "known_ids_"
     private const val KEY_ALERTS_PREFIX = "alerts_"
+    private const val KEY_SHOWN_HEADSUP_PREFIX = "shown_headsup_"
     private const val MAX_STORED_ALERTS = 50
 
     const val NEW_CUSTOMER_TITLE = "دخول عميل في حراج الأحساء 🔔"
@@ -70,7 +71,8 @@ object AdminNotificationHelper {
                 ).apply {
                     description = CHANNEL_DESC
                     enableVibration(true)
-                    vibrationPattern = longArrayOf(0, 250, 150, 250)
+                    vibrationPattern = longArrayOf(0, 300, 150, 300)
+                    lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
                     setSound(
                         android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_NOTIFICATION),
                         android.media.AudioAttributes.Builder()
@@ -82,6 +84,23 @@ object AdminNotificationHelper {
                 manager.createNotificationChannel(channel)
             }
         }
+    }
+
+    fun shouldTriggerHeadsUp(context: Context, adminUid: String, notifId: String): Boolean {
+        if (notifId.isBlank()) return false
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val shown = prefs.getStringSet("$KEY_SHOWN_HEADSUP_PREFIX$adminUid", emptySet()) ?: emptySet()
+        return !shown.contains(notifId)
+    }
+
+    fun markHeadsUpTriggered(context: Context, adminUid: String, notifId: String) {
+        if (notifId.isBlank()) return
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val updated = (prefs.getStringSet("$KEY_SHOWN_HEADSUP_PREFIX$adminUid", emptySet()) ?: emptySet())
+            .toMutableSet()
+        updated.add(notifId)
+        val trimmed = if (updated.size > 120) updated.toList().takeLast(80).toSet() else updated
+        prefs.edit().putStringSet("$KEY_SHOWN_HEADSUP_PREFIX$adminUid", trimmed).apply()
     }
 
     fun hasNotificationPermission(context: Context): Boolean {
@@ -159,9 +178,11 @@ object AdminNotificationHelper {
             .setContentTitle(title.ifBlank { NEW_CUSTOMER_TITLE })
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(fullBody))
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setDefaults(NotificationCompat.DEFAULT_ALL)
-            .setVibrate(longArrayOf(0, 250, 150, 250))
+            .setVibrate(longArrayOf(0, 300, 150, 300))
             .setAutoCancel(true)
             .setContentIntent(pendingIntent)
             .build()

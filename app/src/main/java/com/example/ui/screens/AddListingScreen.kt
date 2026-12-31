@@ -112,6 +112,9 @@ import com.example.ui.theme.HarajPriceGreen
 import com.example.ui.theme.HarajPriceGreenSoft
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.text.NumberFormat
+import java.util.Locale
+import kotlin.math.roundToLong
 
 private val IMAGE_PRESETS = listOf(
     "img_ahsa_car" to "سيارة",
@@ -404,9 +407,13 @@ fun AddListingScreen(
                         color = Color.White,
                         fontWeight = FontWeight.Bold
                     )
+                    val stepSubtitle = when (currentStep) {
+                        1 -> "الخطوة 1 من 3: الصور والفيديو والعنوان والموقع"
+                        2 -> "الخطوة 2 من 3: السعر والوصف وخيار التثبيت"
+                        else -> "الخطوة 3 من 3: معاهدة وميثاق العمولة (5%)"
+                    }
                     Text(
-                        text = if (currentStep == 1) "الخطوة 1 من 2: الصور والفيديو والعنوان والموقع"
-                        else "الخطوة 2 من 2: السعر والوصف وميثاق العمولة",
+                        text = stepSubtitle,
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White.copy(alpha = 0.88f)
                     )
@@ -426,7 +433,13 @@ fun AddListingScreen(
                 }
             }
             LinearProgressIndicator(
-                progress = { if (currentStep == 1) 0.5f else 1f },
+                progress = {
+                    when (currentStep) {
+                        1 -> 0.33f
+                        2 -> 0.67f
+                        else -> 1f
+                    }
+                },
                 color = Color(0xFF4ADE80),
                 trackColor = Color.White.copy(alpha = 0.25f),
                 strokeCap = StrokeCap.Butt,
@@ -436,13 +449,14 @@ fun AddListingScreen(
             )
         }
 
-        // Two-Step Animated Content
+        // Three-Step Animated Content
         AnimatedContent(
             targetState = currentStep,
             label = "add_listing_step",
             modifier = Modifier.weight(1f)
         ) { step ->
-            if (step == 1) {
+            when (step) {
+                1 -> {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -836,7 +850,8 @@ fun AddListingScreen(
 
                     Spacer(Modifier.height(28.dp))
                 }
-            } else {
+                }
+                2 -> {
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1016,130 +1031,225 @@ fun AddListingScreen(
                         }
                     }
 
-                    // Elegant Light Green Card: معاهدة وميثاق العمولة (5%)
-                    Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = HarajPriceGreenSoft,
-                        border = BorderStroke(
-                            width = if (commissionPledged) 2.dp else 1.2.dp,
-                            color = HarajPriceGreen.copy(alpha = if (commissionPledged) 1f else 0.65f)
-                        ),
+                    Spacer(Modifier.height(28.dp))
+                }
+                }
+                else -> {
+                    // Step 3: Independent Official Haraj Commission Pledge Screen
+                    val numFormat = remember { NumberFormat.getNumberInstance(Locale.US) }
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                commissionPledged = !commissionPledged
-                                if (commissionPledged) stepValidationError = null
-                            }
-                            .testTag("commission_pledge_card")
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        // Ready Summary Card
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = MaterialTheme.colorScheme.primaryContainer,
+                            modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                modifier = Modifier.padding(14.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.CheckCircle,
+                                    contentDescription = null,
+                                    tint = HarajBlue,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                val priceSummary = if (parsedPrice > 0L) "${numFormat.format(parsedPrice)} ر.س" else "على السوم"
+                                val pinSummary = if (pinListing) " • مثبّت (-15 ن)" else ""
+                                Text(
+                                    text = "$title • $selectedDistrict • $priceSummary$pinSummary",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 2
+                                )
+                            }
+                        }
+
+                        // Official Haraj Commission Pledge Card
+                        Surface(
+                            shape = RoundedCornerShape(18.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(
+                                width = if (commissionPledged) 2.dp else 1.2.dp,
+                                color = if (commissionPledged) HarajPriceGreen else HarajPriceGreen.copy(alpha = 0.55f)
+                            ),
+                            shadowElevation = 2.dp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("commission_pledge_card")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(18.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
                                 Surface(
                                     shape = CircleShape,
-                                    color = HarajPriceGreen.copy(alpha = 0.16f),
-                                    modifier = Modifier.size(38.dp)
+                                    color = HarajPriceGreenSoft,
+                                    modifier = Modifier.size(54.dp)
                                 ) {
                                     Box(contentAlignment = Alignment.Center) {
                                         Icon(
                                             imageVector = Icons.Filled.Handshake,
-                                            contentDescription = null,
+                                            contentDescription = "معاهدة العمولة",
                                             tint = HarajPriceGreen,
-                                            modifier = Modifier.size(20.dp)
+                                            modifier = Modifier.size(28.dp)
                                         )
                                     }
                                 }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "معاهدة وميثاق العمولة (5%)",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = HarajPriceGreen
-                                    )
-                                    Text(
-                                        text = "﴿ وَأَوْفُوا بِالْعَهْدِ إِنَّ الْعَهْدَ كَانَ مَسْئُولًا ﴾",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = HarajPriceGreen.copy(alpha = 0.9f)
-                                    )
+
+                                // Top Bismillah Heading in distinctive Arabic typography
+                                Text(
+                                    text = "بسم الله الرحمن الرحيم",
+                                    fontSize = 22.sp,
+                                    lineHeight = 30.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = HarajPriceGreen,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                // Quranic Verses Box
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = HarajPriceGreenSoft,
+                                    border = BorderStroke(0.8.dp, HarajPriceGreen.copy(alpha = 0.3f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Text(
+                                            text = "﴿ وَأَوْفُوا بِعَهْدِ اللَّهِ إِذَا عَاهَدتُّمْ وَلَا تَنقُضُوا الْأَيْمَانَ بَعْدَ تَوْكِيدِهَا وَقَدْ جَعَلْتُمُ اللَّهَ عَلَيْكُمْ كَفِيلًا ﴾",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF064E3B),
+                                            textAlign = TextAlign.Center,
+                                            lineHeight = 26.sp
+                                        )
+                                        HorizontalDivider(color = HarajPriceGreen.copy(alpha = 0.2f))
+                                        Text(
+                                            text = "﴿ يَا أَيُّهَا الَّذِينَ آمَنُوا أَوْفُوا بِالْعُقُودِ ﴾",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = Color(0xFF065F46),
+                                            textAlign = TextAlign.Center,
+                                            lineHeight = 24.sp
+                                        )
+                                    }
                                 }
-                            }
 
-                            HorizontalDivider(color = HarajPriceGreen.copy(alpha = 0.25f))
+                                // Official Haraj Pledge Body Text
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = HarajBlueSoft.copy(alpha = 0.45f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(14.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = "معاهدة العمولة (5%)",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = HarajBlue
+                                        )
+                                        Text(
+                                            text = "أتعهد وأقسم بالله أنا المعلن أن أدفع عمولة التطبيق وقدرها 5% من قيمة البيع سواءً تم البيع عبر التطبيق أو بسببه.",
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            lineHeight = 26.sp
+                                        )
+                                        if (parsedPrice > 0L) {
+                                            val estCommission = (parsedPrice * 0.05).roundToLong()
+                                            Text(
+                                                text = "العمولة المقدّرة (5%) لهذا العرض: ${numFormat.format(estCommission)} ر.س",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = HarajPriceGreen
+                                            )
+                                        }
+                                    }
+                                }
 
-                            Text(
-                                text = "أتعهد وأقسم بالله العظيم أنا المعلن أن أدفع عمولة تطبيق حراج الأحساء البالغة 5% من قيمة البيع خلال 7 أيام من إتمام الصفقة، وأن أبرئ ذمتي أمام الله، والله على ما أقول شهيد.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                                color = Color(0xFF064E3B),
-                                lineHeight = 22.sp
-                            )
-
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = Color.White.copy(alpha = 0.78f),
-                                border = BorderStroke(
-                                    width = 1.dp,
-                                    color = if (commissionPledged) HarajPriceGreen else HarajPriceGreen.copy(alpha = 0.35f)
-                                ),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Row(
+                                // Mandatory Pledge Checkbox
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = if (commissionPledged) HarajPriceGreenSoft else MaterialTheme.colorScheme.surfaceVariant,
+                                    border = BorderStroke(
+                                        width = if (commissionPledged) 1.6.dp else 1.dp,
+                                        color = if (commissionPledged) HarajPriceGreen else MaterialTheme.colorScheme.outline
+                                    ),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 6.dp, vertical = 4.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                        .clickable {
+                                            commissionPledged = !commissionPledged
+                                            if (commissionPledged) stepValidationError = null
+                                        }
                                 ) {
-                                    Checkbox(
-                                        checked = commissionPledged,
-                                        onCheckedChange = {
-                                            commissionPledged = it
-                                            if (it) stepValidationError = null
-                                        },
-                                        colors = CheckboxDefaults.colors(
-                                            checkedColor = HarajPriceGreen,
-                                            uncheckedColor = HarajPriceGreen
-                                        ),
-                                        modifier = Modifier.testTag("commission_pledge_checkbox")
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = "أوافق وألتزم بمعاهدة وميثاق عمولة 5% (إلزامي لتفعيل النشر)",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF064E3B)
-                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Checkbox(
+                                            checked = commissionPledged,
+                                            onCheckedChange = {
+                                                commissionPledged = it
+                                                if (it) stepValidationError = null
+                                            },
+                                            colors = CheckboxDefaults.colors(
+                                                checkedColor = HarajPriceGreen,
+                                                uncheckedColor = HarajPriceGreen
+                                            ),
+                                            modifier = Modifier.testTag("commission_pledge_checkbox")
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = "أتعهد وأقسم بالله بذلك",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = if (commissionPledged) Color(0xFF064E3B) else MaterialTheme.colorScheme.onSurface
+                                        )
+                                    }
                                 }
-                            }
 
-                            if (!commissionPledged) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.VerifiedUser,
-                                        contentDescription = null,
-                                        tint = HarajPriceGreen,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = "يرجى تحديد مربع الموافقة لتفعيل زر نشر العرض.",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF065F46)
-                                    )
+                                if (!commissionPledged) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.VerifiedUser,
+                                            contentDescription = null,
+                                            tint = HarajPriceGreen,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "يرجى تحديد مربع التعهد لتفعيل زر «نشر الإعلان الآن».",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = HarajPriceGreen
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    Spacer(Modifier.height(28.dp))
+                        Spacer(Modifier.height(28.dp))
+                    }
                 }
             }
         }
@@ -1163,23 +1273,38 @@ fun AddListingScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val footerStepLabel = when (currentStep) {
+                        1 -> "الخطوة 1 من 3: الصور والموقع والعنوان"
+                        2 -> "الخطوة 2 من 3: السعر والوصف والتثبيت"
+                        else -> "الخطوة 3 من 3: معاهدة وميثاق العمولة"
+                    }
+                    val footerPercent = when (currentStep) {
+                        1 -> "33%"
+                        2 -> "67%"
+                        else -> "100%"
+                    }
                     Text(
-                        text = if (currentStep == 1) "الخطوة 1 من 2: الصور والموقع والعنوان"
-                        else "الخطوة 2 من 2: السعر والوصف والميثاق",
+                        text = footerStepLabel,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = if (currentStep == 1) "50%" else "100%",
+                        text = footerPercent,
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = HarajPriceGreen
                     )
                 }
                 LinearProgressIndicator(
-                    progress = { if (currentStep == 1) 0.5f else 1f },
-                    color = if (currentStep == 2 && commissionPledged) HarajPriceGreen else HarajBlue,
+                    progress = {
+                        when (currentStep) {
+                            1 -> 0.33f
+                            2 -> 0.67f
+                            else -> 1f
+                        }
+                    },
+                    color = if (currentStep == 3 && commissionPledged) HarajPriceGreen else HarajBlue,
                     trackColor = MaterialTheme.colorScheme.primaryContainer,
                     strokeCap = StrokeCap.Round,
                     modifier = Modifier
@@ -1199,117 +1324,183 @@ fun AddListingScreen(
                     )
                 }
 
-                if (currentStep == 1) {
-                    Button(
-                        onClick = {
-                            if (isStep1Valid) {
-                                stepValidationError = null
-                                currentStep = 2
-                            } else {
-                                stepValidationError = "يرجى إدخال عنوان العرض (3 أحرف على الأقل) للمتابعة."
-                            }
-                        },
-                        shape = RoundedCornerShape(14.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = HarajBlue,
-                            contentColor = Color.White
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .testTag("add_step_next_button")
-                    ) {
-                        Text(
-                            text = "التالي ←",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                stepValidationError = null
-                                currentStep = 1
-                            },
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.2.dp, HarajBlue),
-                            modifier = Modifier
-                                .height(52.dp)
-                                .weight(0.35f)
-                                .testTag("add_step_prev_button")
-                        ) {
-                            Text("السابق", color = HarajBlue, fontWeight = FontWeight.Bold, maxLines = 1)
-                        }
-
+                when (currentStep) {
+                    1 -> {
                         Button(
                             onClick = {
-                                when {
-                                    !isStep1Valid -> {
-                                        stepValidationError = "يرجى إدخال عنوان العرض (3 أحرف على الأقل)."
-                                        currentStep = 1
-                                    }
-                                    description.trim().length < 5 -> {
-                                        stepValidationError = "يرجى كتابة وصف للعرض (5 أحرف على الأقل)."
-                                    }
-                                    pinListing && !canAffordPin -> {
-                                        stepValidationError = "رصيدك غير كافٍ لتثبيت الإعلان (المطلوب 15 نقطة)."
-                                    }
-                                    else -> {
-                                        stepValidationError = null
-                                        onPublish(
-                                            title,
-                                            description,
-                                            parsedPrice,
-                                            selectedCategory,
-                                            selectedDistrict,
-                                            selectedImageKey,
-                                            phone,
-                                            latitude,
-                                            longitude,
-                                            pinListing,
-                                            commissionPledged,
-                                            pickedPhotoUris.toList(),
-                                            pickedVideoUri
-                                        )
-                                    }
+                                if (isStep1Valid) {
+                                    stepValidationError = null
+                                    currentStep = 2
+                                } else {
+                                    stepValidationError = "يرجى إدخال عنوان العرض (3 أحرف على الأقل) للمتابعة."
                                 }
                             },
-                            enabled = !isBusy && commissionPledged,
                             shape = RoundedCornerShape(14.dp),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = HarajPriceGreen,
-                                contentColor = Color.White,
-                                disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                containerColor = HarajBlue,
+                                contentColor = Color.White
                             ),
                             modifier = Modifier
-                                .weight(0.65f)
-                                .height(52.dp)
-                                .testTag("publish_listing_button")
+                                .fillMaxWidth()
+                                .height(54.dp)
+                                .testTag("add_step_next_button")
                         ) {
-                            if (isBusy) {
-                                CircularProgressIndicator(modifier = Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
-                            } else {
+                            Text(
+                                text = "التالي ←",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                    2 -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    stepValidationError = null
+                                    currentStep = 1
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.2.dp, HarajBlue),
+                                modifier = Modifier
+                                    .height(54.dp)
+                                    .weight(0.32f)
+                                    .testTag("add_step_prev_button")
+                            ) {
+                                Text("السابق", color = HarajBlue, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+
+                            Button(
+                                onClick = {
+                                    when {
+                                        !isStep1Valid -> {
+                                            stepValidationError = "يرجى إدخال عنوان العرض (3 أحرف على الأقل)."
+                                            currentStep = 1
+                                        }
+                                        description.trim().length < 5 -> {
+                                            stepValidationError = "يرجى كتابة وصف للعرض (5 أحرف على الأقل) قبل الانتقال للمعاهدة."
+                                        }
+                                        pinListing && !canAffordPin -> {
+                                            stepValidationError = "رصيدك غير كافٍ لتثبيت الإعلان (المطلوب 15 نقطة)."
+                                        }
+                                        else -> {
+                                            stepValidationError = null
+                                            currentStep = 3
+                                        }
+                                    }
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = HarajBlue,
+                                    contentColor = Color.White
+                                ),
+                                modifier = Modifier
+                                    .weight(0.68f)
+                                    .height(54.dp)
+                                    .testTag("add_step2_next_button")
+                            ) {
                                 Text(
-                                    text = when {
-                                        !commissionPledged -> "وافق على الميثاق للنشر"
-                                        pinListing -> "نشر وتثبيت (-15 ن)"
-                                        else -> "نشر العرض الآن"
-                                    },
-                                    style = MaterialTheme.typography.titleSmall,
+                                    text = "التالي للمعاهدة ←",
+                                    style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
+                                    color = Color.White,
                                     maxLines = 1,
                                     softWrap = false
                                 )
+                            }
+                        }
+                    }
+                    else -> {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            OutlinedButton(
+                                onClick = {
+                                    stepValidationError = null
+                                    currentStep = 2
+                                },
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.2.dp, HarajBlue),
+                                modifier = Modifier
+                                    .height(54.dp)
+                                    .weight(0.32f)
+                                    .testTag("add_step3_prev_button")
+                            ) {
+                                Text("السابق", color = HarajBlue, fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+
+                            Button(
+                                onClick = {
+                                    when {
+                                        !isStep1Valid -> {
+                                            stepValidationError = "يرجى إدخال عنوان العرض (3 أحرف على الأقل)."
+                                            currentStep = 1
+                                        }
+                                        description.trim().length < 5 -> {
+                                            stepValidationError = "يرجى كتابة وصف للعرض (5 أحرف على الأقل)."
+                                            currentStep = 2
+                                        }
+                                        pinListing && !canAffordPin -> {
+                                            stepValidationError = "رصيدك غير كافٍ لتثبيت الإعلان (المطلوب 15 نقطة)."
+                                            currentStep = 2
+                                        }
+                                        else -> {
+                                            stepValidationError = null
+                                            onPublish(
+                                                title,
+                                                description,
+                                                parsedPrice,
+                                                selectedCategory,
+                                                selectedDistrict,
+                                                selectedImageKey,
+                                                phone,
+                                                latitude,
+                                                longitude,
+                                                pinListing,
+                                                commissionPledged,
+                                                pickedPhotoUris.toList(),
+                                                pickedVideoUri
+                                            )
+                                        }
+                                    }
+                                },
+                                enabled = !isBusy && commissionPledged,
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = HarajPriceGreen,
+                                    contentColor = Color.White,
+                                    disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                                ),
+                                modifier = Modifier
+                                    .weight(0.68f)
+                                    .height(54.dp)
+                                    .testTag("publish_listing_button")
+                            ) {
+                                if (isBusy) {
+                                    CircularProgressIndicator(modifier = Modifier.size(22.dp), color = Color.White, strokeWidth = 2.dp)
+                                } else {
+                                    Text(
+                                        text = when {
+                                            !commissionPledged -> "تعهّد بالعمولة للنشر"
+                                            pinListing -> "نشر وتثبيت (-15 ن)"
+                                            else -> "نشر الإعلان الآن"
+                                        },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
                         }
                     }

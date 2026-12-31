@@ -88,6 +88,7 @@ import coil.compose.AsyncImage
 import com.example.BuildConfig
 import com.example.core.AdMobConfig
 import com.example.core.AdMobDefaults
+import com.example.core.AdminCustomerAlert
 import com.example.core.CommissionTransfer
 import com.example.core.ManualOwnerEarnings
 import com.example.core.MerchantSubscription
@@ -148,7 +149,9 @@ fun AdminPanelScreen(
     onRefreshCustomers: () -> Unit = {},
     hasNotificationPermission: Boolean = true,
     onRequestNotificationPermission: () -> Unit = {},
-    onSelectUserForTopUp: (UserProfile) -> Unit = {}
+    onSelectUserForTopUp: (UserProfile) -> Unit = {},
+    adminAlerts: List<AdminCustomerAlert> = emptyList(),
+    onMarkAllAlertsRead: () -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
 
@@ -257,7 +260,9 @@ fun AdminPanelScreen(
                 onTopUpCustomerClick = { customer ->
                     onSelectUserForTopUp(customer)
                     selectedTab = 2
-                }
+                },
+                adminAlerts = adminAlerts,
+                onMarkAllAlertsRead = onMarkAllAlertsRead
             )
             1 -> AdminBannersSection(
                 banners = banners,

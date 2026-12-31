@@ -2,6 +2,7 @@ package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +32,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.core.AdminCustomerAlert
 import com.example.core.AdminNotificationHelper
 import com.example.data.HarajConstants
@@ -53,6 +56,8 @@ fun NotificationsScreen(
     onOpenDrawer: () -> Unit,
     isAdmin: Boolean = false,
     adminAlerts: List<AdminCustomerAlert> = emptyList(),
+    onMarkAlertRead: (String) -> Unit = {},
+    onMarkAllAlertsRead: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -85,14 +90,35 @@ fun NotificationsScreen(
             modifier = Modifier.fillMaxSize()
         ) {
             if (isAdmin && adminAlerts.isNotEmpty()) {
+                val unreadCount = adminAlerts.count { it.isUnread }
                 item {
-                    Text(
-                        text = "تنبيهات انضمام العملاء الجدد (المالك)",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = HarajPriceGreen,
-                        modifier = Modifier.padding(top = 2.dp, start = 4.dp)
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp, start = 4.dp, end = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "تنبيهات دخول العملاء (${adminAlerts.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = HarajPriceGreen
+                        )
+                        if (unreadCount > 0) {
+                            TextButton(
+                                onClick = onMarkAllAlertsRead,
+                                modifier = Modifier.testTag("mark_all_admin_alerts_read_button")
+                            ) {
+                                Text(
+                                    text = "تحديد الكل كمقروء ($unreadCount)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = HarajBlue
+                                )
+                            }
+                        }
+                    }
                 }
                 items(adminAlerts, key = { it.id }) { alert ->
                     val phoneLabel = alert.phone.ifBlank { "غير مسجل" }
@@ -104,7 +130,11 @@ fun NotificationsScreen(
                             append("العميل: ${alert.customerName} - الجوال: $phoneLabel")
                             if (alert.email.isNotBlank()) append("\nالبريد: ${alert.email}")
                         },
-                        time = alert.registeredAtText
+                        time = alert.registeredAtText,
+                        isUnread = alert.isUnread,
+                        onClick = if (alert.isUnread) {
+                            { onMarkAlertRead(alert.id) }
+                        } else null
                     )
                 }
             }
@@ -184,13 +214,20 @@ private fun NotificationItemCard(
     iconTint: Color,
     title: String,
     body: String,
-    time: String
+    time: String,
+    isUnread: Boolean = false,
+    onClick: (() -> Unit)? = null
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(0.7.dp, MaterialTheme.colorScheme.outline),
-        modifier = Modifier.fillMaxWidth()
+        color = if (isUnread) HarajPriceGreen.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(
+            width = if (isUnread) 1.2.dp else 0.7.dp,
+            color = if (isUnread) HarajPriceGreen else MaterialTheme.colorScheme.outline
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
@@ -212,13 +249,33 @@ private fun NotificationItemCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f)
-                    )
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (isUnread) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color(0xFFDC2626)
+                            ) {
+                                Text(
+                                    text = "جديد",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        }
+                    }
                     Spacer(Modifier.width(6.dp))
                     Text(
                         text = time,

@@ -826,6 +826,17 @@ class HarajViewModel(
         }
     }
 
+    fun markAllAdminNotificationsRead(notifIds: List<String>) {
+        if (!isAdmin || notifIds.isEmpty()) return
+        viewModelScope.launch {
+            notifIds.distinct().forEach { id ->
+                if (id.isNotBlank()) {
+                    repository.markAdminNotificationRead(id)
+                }
+            }
+        }
+    }
+
     fun refreshAdminCustomers() {
         if (!isAdmin || _isRefreshingUsers.value) return
         viewModelScope.launch {

@@ -44,6 +44,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +61,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.AdminCustomerAlert
 import com.example.core.AdminNotificationHelper
 import com.example.data.UserProfile
 import com.example.ui.theme.HarajBlue
@@ -82,7 +84,9 @@ fun AdminCustomersSection(
     onRefresh: () -> Unit = {},
     hasNotificationPermission: Boolean,
     onRequestNotificationPermission: () -> Unit,
-    onTopUpCustomerClick: (UserProfile) -> Unit
+    onTopUpCustomerClick: (UserProfile) -> Unit,
+    adminAlerts: List<AdminCustomerAlert> = emptyList(),
+    onMarkAllAlertsRead: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
@@ -323,6 +327,123 @@ fun AdminCustomersSection(
                     Icon(Icons.Filled.Refresh, contentDescription = "تحديث يدوي", modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
                     Text("تحديث يدوي 🔄", fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+        }
+
+        // Live Entry Alerts Feed inside Customers Tab
+        if (adminAlerts.isNotEmpty()) {
+            val unreadCount = adminAlerts.count { it.isUnread }
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color.White,
+                    border = BorderStroke(
+                        width = if (unreadCount > 0) 1.2.dp else 0.8.dp,
+                        color = if (unreadCount > 0) HarajPriceGreen else HarajDivider
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("admin_customers_alerts_feed")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.NotificationsActive,
+                                    contentDescription = null,
+                                    tint = HarajPriceGreen,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = "تنبيهات الدخول المباشرة (${adminAlerts.size})",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = HarajTextPrimary
+                                )
+                            }
+                            if (unreadCount > 0) {
+                                TextButton(onClick = onMarkAllAlertsRead) {
+                                    Text(
+                                        text = "تحديد كمقروء ($unreadCount)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = HarajBlue,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
+
+                        adminAlerts.take(5).forEach { alert ->
+                            val phoneLabel = alert.phone.ifBlank { "غير مسجل" }
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (alert.isUnread) HarajPriceGreenSoft.copy(alpha = 0.7f) else HarajBlueSoft.copy(alpha = 0.45f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = alert.customerName,
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.Bold,
+                                                color = HarajTextPrimary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f, fill = false)
+                                            )
+                                            if (alert.isUnread) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(5.dp),
+                                                    color = Color(0xFFDC2626)
+                                                ) {
+                                                    Text(
+                                                        text = "جديد",
+                                                        fontSize = 9.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = Color.White,
+                                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            text = "الجوال: $phoneLabel${if (alert.email.isNotBlank()) " • ${alert.email}" else ""}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = HarajTextSecondary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = alert.registeredAtText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = HarajBlue,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
