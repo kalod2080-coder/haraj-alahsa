@@ -293,6 +293,18 @@ fun HomeScreen(
             }
         }
 
+        // Promotional Banners Carousel directly below district filters
+        val activeBanners = banners.filter { it.active }
+        if (activeBanners.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp)
+            ) {
+                PromoBannerCarousel(banners = activeBanners)
+            }
+        }
+
         // Main Listings Feed
         when (listingsState) {
             is UiState.Loading -> {
@@ -361,16 +373,10 @@ fun HomeScreen(
                     }
                 } else {
                     LazyColumn(
-                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 100.dp),
+                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 100.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        val activeBanners = banners.filter { it.active }
-                        if (activeBanners.isNotEmpty()) {
-                            item(key = "home_banners") {
-                                PromoBannerCarousel(banners = activeBanners)
-                            }
-                        }
                         items(listings, key = { it.id }) { listing ->
                             HarajListingCard(
                                 listing = listing,

@@ -1,6 +1,8 @@
 package com.example.ui.screens
 
 import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -29,6 +31,7 @@ import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Calculate
+import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -68,6 +71,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.data.HarajAdminConfig
 import com.example.data.HarajConstants
 import com.example.data.Listing
 import com.example.data.PIN_COST_POINTS
@@ -85,6 +89,7 @@ import com.example.ui.theme.HarajPriceGreen
 import com.example.ui.theme.HarajPriceGreenSoft
 import com.example.ui.theme.HarajTextPrimary
 import com.example.ui.theme.HarajTextSecondary
+import com.example.ui.theme.HarajWhatsApp
 import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.roundToLong
@@ -129,12 +134,190 @@ fun ProfileWalletScreen(
     // Delete confirmation state
     var listingToDelete by remember { mutableStateOf<Listing?>(null) }
 
+    // Wallet recharge packages dialog state
+    var showWalletPackagesDialog by remember { mutableStateOf(false) }
+    var selectedPackageIndex by remember { mutableStateOf(1) }
+
     // Interactive 5% commission calculator state
     var saleAmountInput by remember { mutableStateOf("") }
     val saleAmount = saleAmountInput.toLongOrNull() ?: 0L
     val commissionAmount = (saleAmount * 0.05).roundToLong()
     val sellerNetAmount = (saleAmount - commissionAmount).coerceAtLeast(0L)
     val numFormat = remember { NumberFormat.getNumberInstance(Locale.US) }
+
+    if (showWalletPackagesDialog) {
+        val packages = HarajAdminConfig.WALLET_PACKAGES
+        val chosenPackage = packages.getOrElse(selectedPackageIndex) { packages.first() }
+        AlertDialog(
+            onDismissRequest = { showWalletPackagesDialog = false },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(HarajBlueSoft),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.AccountBalanceWallet,
+                            contentDescription = null,
+                            tint = HarajBlue,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = "باقات شحن نقاط التثبيت",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = HarajTextPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "اختر الباقة المناسبة وتواصل للشحن الفوري",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = HarajTextSecondary
+                        )
+                    }
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    packages.forEachIndexed { index, pack ->
+                        val isSelected = index == selectedPackageIndex
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isSelected) HarajBlueSoft else Color.White,
+                            border = BorderStroke(
+                                width = if (isSelected) 2.dp else 1.dp,
+                                color = if (isSelected) HarajBlue else HarajDivider
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { selectedPackageIndex = index }
+                                .testTag("wallet_package_${pack.points}")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = "${pack.points} نقطة",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isSelected) HarajBlueDark else HarajTextPrimary
+                                        )
+                                        if (pack.badge != null) {
+                                            Surface(
+                                                shape = RoundedCornerShape(6.dp),
+                                                color = HarajPriceGreenSoft
+                                            ) {
+                                                Text(
+                                                    text = pack.badge,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = HarajPriceGreen,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Text(
+                                        text = pack.label,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = HarajTextSecondary
+                                    )
+                                }
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isSelected) HarajBlue else HarajBackground
+                                ) {
+                                    Text(
+                                        text = "${pack.priceSar} ريال",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (isSelected) Color.White else HarajBlue,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(4.dp))
+
+                    Button(
+                        onClick = {
+                            val accountInfo = userEmail?.takeIf { it.isNotBlank() } ?: displayName
+                            val message = buildString {
+                                append("السلام عليكم إدارة حراج الأحساء،\n")
+                                append("أرغب في شحن باقة: ${chosenPackage.points} نقطة بسعر ${chosenPackage.priceSar} ريال.\n")
+                                append("حسابي: $accountInfo")
+                            }
+                            val encoded = Uri.encode(message)
+                            val waUri = Uri.parse("https://wa.me/${HarajAdminConfig.ADMIN_WHATSAPP_NUMBER}?text=$encoded")
+                            val intent = Intent(Intent.ACTION_VIEW, waUri)
+                            runCatching {
+                                context.startActivity(intent)
+                            }.onFailure {
+                                Toast.makeText(
+                                    context,
+                                    "تعذر فتح واتساب. تأكد من تثبيت التطبيق على جهازك.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = HarajWhatsApp,
+                            contentColor = Color.White
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .testTag("wallet_whatsapp_topup_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Chat,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "تواصل عبر واتساب لشحن النقاط فوراً",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(
+                    onClick = { showWalletPackagesDialog = false },
+                    modifier = Modifier.testTag("close_wallet_packages_button")
+                ) {
+                    Text("إغلاق", color = HarajTextSecondary)
+                }
+            }
+        )
+    }
 
     if (showEditProfileDialog) {
         AlertDialog(
@@ -468,14 +651,24 @@ fun ProfileWalletScreen(
 
                         Spacer(Modifier.height(14.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            listOf(15L, 50L, 100L).forEach { pack ->
+                            listOf(
+                                15L to 0,
+                                50L to 1,
+                                100L to 2
+                            ).forEach { (pack, dialogIndex) ->
                                 Button(
-                                    onClick = { onTopUpPoints(pack) },
-                                    enabled = !isBusy,
+                                    onClick = {
+                                        selectedPackageIndex = dialogIndex
+                                        showWalletPackagesDialog = true
+                                    },
+                                    enabled = true,
                                     colors = ButtonDefaults.buttonColors(
                                         containerColor = Color.White,
-                                        contentColor = HarajBlue
+                                        contentColor = HarajBlue,
+                                        disabledContainerColor = Color.White.copy(alpha = 0.85f),
+                                        disabledContentColor = HarajBlue
                                     ),
+                                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 2.dp),
                                     shape = RoundedCornerShape(10.dp),
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                                     modifier = Modifier
@@ -483,9 +676,20 @@ fun ProfileWalletScreen(
                                         .height(48.dp)
                                         .testTag("topup_${pack}_button")
                                 ) {
-                                    Icon(Icons.Filled.AddCircle, null, modifier = Modifier.size(16.dp))
+                                    Icon(
+                                        imageVector = Icons.Filled.AddCircle,
+                                        contentDescription = null,
+                                        tint = HarajBlue,
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                     Spacer(Modifier.width(4.dp))
-                                    Text("+$pack", fontWeight = FontWeight.Bold)
+                                    Text(
+                                        text = "+$pack",
+                                        color = HarajBlue,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
                                 }
                             }
                         }

@@ -580,7 +580,7 @@ fun AddListingScreen(
                         }
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "أتعهد بدفع عمولة تطبيق حراج الأحساء البالغة 5% من قيمة البيع خلال 7 أيام من إتمام الصفقة، وأبرئ ذمتي أمام الله.",
+                            text = "أتعهد وأقسم بالله أنا المعلن أن أدفع عمولة تطبيق حراج الأحساء البالغة 5% من قيمة البيع خلال 7 أيام من إتمام الصفقة، وأبرئ ذمتي أمام الله.",
                             style = MaterialTheme.typography.bodySmall,
                             color = HarajTextSecondary
                         )
@@ -606,7 +606,13 @@ fun AddListingScreen(
                 },
                 enabled = isFormValid && !isBusy,
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = HarajBlue),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = HarajBlue,
+                    contentColor = Color.White,
+                    disabledContainerColor = HarajBlue.copy(alpha = 0.45f),
+                    disabledContentColor = Color.White
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(54.dp)
@@ -618,7 +624,10 @@ fun AddListingScreen(
                     Text(
                         text = if (pinListing) "نشر وتثبيت الإعلان (-15 نقطة)" else "نشر الإعلان الآن",
                         style = MaterialTheme.typography.titleMedium,
-                        color = Color.White
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }

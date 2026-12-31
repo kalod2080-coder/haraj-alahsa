@@ -14,7 +14,7 @@
     <string name="currency_sar">ر.س</string>
     <string name="negotiable_price">على السوم</string>
     <string name="commission_pledge_title">تعهد دفع عمولة 5%</string>
-    <string name="commission_pledge_body">أتعهد بدفع عمولة تطبيق حراج الأحساء البالغة 5% من قيمة البيع خلال 7 أيام من إتمام الصفقة عبر التطبيق، وأبرئ ذمتي أمام الله.</string>
+    <string name="commission_pledge_body">أتعهد وأقسم بالله أنا المعلن أن أدفع عمولة تطبيق حراج الأحساء البالغة 5% من قيمة البيع خلال 7 أيام من إتمام الصفقة، وأبرئ ذمتي أمام الله.</string>
     <string name="pin_listing_title">تثبيت الإعلان في المقدمة</string>
     <string name="pin_listing_subtitle">خصم 15 نقطة من المحفظة لظهور إعلانك أول القائمة</string>
     <string name="publish_listing">نشر الإعلان الآن</string>

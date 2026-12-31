@@ -13,7 +13,22 @@ import kotlin.math.abs
 const val PIN_COST_POINTS = 15L
 const val COMMISSION_PERCENT = 5
 
+data class WalletPackage(
+    val points: Long,
+    val priceSar: Int,
+    val label: String,
+    val badge: String? = null
+)
+
 object HarajAdminConfig {
+    const val ADMIN_WHATSAPP_NUMBER = "966509384303"
+
+    val WALLET_PACKAGES = listOf(
+        WalletPackage(points = 50L, priceSar = 15, label = "باقة البداية"),
+        WalletPackage(points = 150L, priceSar = 39, label = "الأكثر طلباً", badge = "توفير 26%"),
+        WalletPackage(points = 500L, priceSar = 99, label = "باقة المعارض والوسطاء", badge = "أفضل قيمة")
+    )
+
     val ADMIN_EMAILS = setOf(
         "kalod2080@gmail.com",
         "a05093843030509@gmail.com"

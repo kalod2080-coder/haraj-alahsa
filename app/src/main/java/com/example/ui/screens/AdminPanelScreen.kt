@@ -47,9 +47,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.ScrollableTabRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
 import androidx.compose.material3.TabRowDefaults
 import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
@@ -70,8 +70,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.BuildConfig
 import com.example.data.AppSettings
@@ -156,12 +158,11 @@ fun AdminPanelScreen(
             }
         }
 
-        // Scrollable 4 Admin Tabs
-        ScrollableTabRow(
+        // Balanced 4 Admin Tabs with stacked icon + full Arabic label (no clipping on compact screens)
+        TabRow(
             selectedTabIndex = selectedTab,
             containerColor = Color.White,
             contentColor = HarajBlueDark,
-            edgePadding = 8.dp,
             indicator = { tabPositions ->
                 TabRowDefaults.SecondaryIndicator(
                     modifier = Modifier.tabIndicatorOffset(tabPositions[selectedTab]),
@@ -171,21 +172,38 @@ fun AdminPanelScreen(
             }
         ) {
             tabs.forEachIndexed { index, (label, icon) ->
+                val isSelected = selectedTab == index
                 Tab(
-                    selected = selectedTab == index,
+                    selected = isSelected,
                     onClick = { selectedTab = index },
-                    modifier = Modifier.testTag("admin_tab_$index"),
-                    text = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(icon, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text(
-                                text = label,
-                                fontWeight = if (selectedTab == index) FontWeight.Bold else FontWeight.Medium
-                            )
-                        }
+                    modifier = Modifier
+                        .height(60.dp)
+                        .testTag("admin_tab_$index")
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                        modifier = Modifier.padding(horizontal = 2.dp, vertical = 6.dp)
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = if (isSelected) HarajBlue else HarajTextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.height(3.dp))
+                        Text(
+                            text = label,
+                            fontSize = 11.sp,
+                            lineHeight = 13.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected) HarajBlueDark else HarajTextSecondary,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
-                )
+                }
             }
         }
 
@@ -323,13 +341,25 @@ private fun AdminBannersSection(
                             }
                         },
                         enabled = !isBusy && title.trim().length >= 2,
-                        colors = ButtonDefaults.buttonColors(containerColor = HarajBlue),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = HarajBlue,
+                            contentColor = Color.White,
+                            disabledContainerColor = HarajBlue.copy(alpha = 0.45f),
+                            disabledContentColor = Color.White
+                        ),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("admin_add_banner_button")
+                        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("admin_add_banner_button")
                     ) {
                         Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("نشر البنر في الرئيسية", color = Color.White)
+                        Text(
+                            text = "نشر البنر في الرئيسية",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
                     }
                 }
             }
@@ -431,16 +461,28 @@ private fun AdminWalletTopUpSection(
                     Button(
                         onClick = { onSearchUserByEmail(emailQuery) },
                         enabled = !isBusy && emailQuery.contains("@"),
-                        colors = ButtonDefaults.buttonColors(containerColor = HarajBlue),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = HarajBlue,
+                            contentColor = Color.White,
+                            disabledContainerColor = HarajBlue.copy(alpha = 0.45f),
+                            disabledContentColor = Color.White
+                        ),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("admin_search_user_button")
+                        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("admin_search_user_button")
                     ) {
                         if (isBusy) {
                             CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
                         } else {
                             Icon(Icons.Filled.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("بحث عن المستخدم", color = Color.White)
+                            Text(
+                                text = "بحث عن الحساب",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
 
