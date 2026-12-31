@@ -119,6 +119,7 @@ dependencies {
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.play.services.maps)
   implementation(libs.maps.compose)
+  implementation(libs.play.services.ads)
   // implementation(libs.logging.interceptor)
   // implementation(libs.moshi.kotlin)
   // implementation(libs.okhttp)

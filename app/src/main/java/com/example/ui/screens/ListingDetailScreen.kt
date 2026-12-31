@@ -82,10 +82,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.core.AdMobConfig
 import com.example.data.HarajConstants
 import com.example.data.Listing
 import com.example.data.Reply
 import com.example.ui.components.AhsaMapCard
+import com.example.ui.components.HarajBannerAd
 import com.example.ui.theme.HarajBackground
 import com.example.ui.theme.HarajBlue
 import com.example.ui.theme.HarajBlueSoft
@@ -109,6 +111,7 @@ fun ListingDetailScreen(
     bidAdviceText: String,
     bidAdviceBusy: Boolean,
     bidAdviceError: String?,
+    adConfig: AdMobConfig = AdMobConfig(),
     onBack: () -> Unit,
     onRequireAuth: (String) -> Unit = {},
     onViewed: () -> Unit = {},
@@ -632,6 +635,17 @@ fun ListingDetailScreen(
                         longitude = listing.longitude,
                         selectedDistrict = listing.district,
                         interactivePicker = false
+                    )
+                }
+            }
+
+            // Google AdMob Banner inside Listing Detail
+            if (adConfig.adsEnabled) {
+                item(key = "detail_admob_banner") {
+                    HarajBannerAd(
+                        adUnitId = adConfig.effectiveBannerId(),
+                        adsEnabled = adConfig.adsEnabled,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
                     )
                 }
             }

@@ -64,10 +64,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.AdMobConfig
 import com.example.data.HarajConstants
 import com.example.data.Listing
 import com.example.data.PromoBanner
 import com.example.ui.UiState
+import com.example.ui.components.HarajBannerAd
 import com.example.ui.components.HarajListingCard
 import com.example.ui.components.PromoBannerCarousel
 import com.example.ui.theme.HarajBlue
@@ -91,6 +93,7 @@ fun HomeScreen(
     walletPoints: Long,
     isGuest: Boolean = false,
     banners: List<PromoBanner> = HarajConstants.DEFAULT_PROMO_BANNERS,
+    adConfig: AdMobConfig = AdMobConfig(),
     selectedSortMode: String = "default",
     nearbyOnly: Boolean = false,
     onSearchQueryChanged: (String) -> Unit,
@@ -600,7 +603,7 @@ fun HomeScreen(
                     }
                 } else {
                     LazyColumn(
-                        contentPadding = PaddingValues(top = 0.dp, bottom = 112.dp),
+                        contentPadding = PaddingValues(top = 0.dp, bottom = 116.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
                         item(key = "top_divider") {
@@ -611,6 +614,15 @@ fun HomeScreen(
                                 listing = listing,
                                 onClick = { onListingClick(listing) }
                             )
+                        }
+                        if (adConfig.adsEnabled) {
+                            item(key = "home_admob_banner") {
+                                HarajBannerAd(
+                                    adUnitId = adConfig.effectiveBannerId(),
+                                    adsEnabled = adConfig.adsEnabled,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
+                                )
+                            }
                         }
                     }
                 }

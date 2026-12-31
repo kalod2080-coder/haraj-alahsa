@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SettingsBrightness
 import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -70,19 +71,16 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.core.SubscriptionTier
 import com.example.data.HarajAdminConfig
 import com.example.data.UserProfile
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.HarajBlue
 import com.example.ui.theme.HarajBlueDark
-import com.example.ui.theme.HarajBlueSoft
+import com.example.ui.theme.HarajPinnedAmber
 import com.example.ui.theme.HarajPriceGreen
-import com.example.ui.theme.HarajPriceGreenSoft
 import com.example.ui.theme.HarajVerifiedBlue
 import com.example.ui.theme.HarajWhatsApp
-import java.text.NumberFormat
-import java.util.Locale
-import kotlin.math.roundToLong
 
 @Composable
 fun HarajDrawerContent(
@@ -91,6 +89,7 @@ fun HarajDrawerContent(
     isGuest: Boolean,
     isAdmin: Boolean,
     isVerifiedMember: Boolean,
+    subscriptionTier: SubscriptionTier = SubscriptionTier.NONE,
     themeMode: AppThemeMode,
     walletPoints: Long,
     onChangeTheme: (AppThemeMode) -> Unit,
@@ -99,12 +98,13 @@ fun HarajDrawerContent(
     onAddOfferClick: () -> Unit,
     onOpenWallet: () -> Unit,
     onOpenFavorites: () -> Unit,
+    onOpenSubscriptions: () -> Unit = {},
+    onOpenCommissionPayment: () -> Unit = {},
     onVerifyAccountToggle: () -> Unit,
     onRequestAuth: (String) -> Unit,
     onSignOutConfirmed: () -> Unit
 ) {
     val context = LocalContext.current
-    var showCommissionDialog by remember { mutableStateOf(false) }
     var showVerificationDialog by remember { mutableStateOf(false) }
     var showSignOutDialog by remember { mutableStateOf(false) }
 
@@ -119,20 +119,14 @@ fun HarajDrawerContent(
         !profile?.defaultDistrict.isNullOrBlank() -> "الأحساء - ${profile!!.defaultDistrict}"
         else -> "عضو في حراج الأحساء"
     }
-    val effectiveVerified = !isGuest && (isVerifiedMember || isAdmin || profile?.verified == true)
+    val effectiveVerified = !isGuest && (isVerifiedMember || isAdmin || profile?.verified == true || subscriptionTier != SubscriptionTier.NONE)
+    val isGoldOrShowroom = !isGuest && (subscriptionTier == SubscriptionTier.GOLD || subscriptionTier == SubscriptionTier.SHOWROOM)
     val completionPercent = remember(profile, userEmail, isGuest, effectiveVerified) {
         if (isGuest) 0
         else {
             val base = profile?.copy(verified = effectiveVerified)?.completionPercent() ?: 40
             if (effectiveVerified) maxOf(base, 90) else base
         }
-    }
-
-    if (showCommissionDialog) {
-        CommissionPaymentDialog(
-            userLabel = userEmail?.takeIf { it.isNotBlank() } ?: displayName,
-            onDismiss = { showCommissionDialog = false }
-        )
     }
 
     if (showVerificationDialog) {
@@ -278,10 +272,10 @@ fun HarajDrawerContent(
                                     color = Color.White.copy(alpha = 0.18f)
                                 ) {
                                     Text(
-                                        text = "عضوية موثّقة ✓",
+                                        text = if (subscriptionTier != SubscriptionTier.NONE) subscriptionTier.shortBadge else "عضوية موثّقة ✓",
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color.White,
+                                        color = if (isGoldOrShowroom) Color(0xFFFFD166) else Color.White,
                                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                     )
                                 }
@@ -368,11 +362,20 @@ fun HarajDrawerContent(
             )
 
             DrawerMenuRow(
+                icon = Icons.Filled.WorkspacePremium,
+                label = "باقات التجار والاشتراكات",
+                iconTint = HarajPinnedAmber,
+                badgeText = if (!isGuest && subscriptionTier != SubscriptionTier.NONE) subscriptionTier.shortBadge else "VIP",
+                testTag = "drawer_subscriptions",
+                onClick = onOpenSubscriptions
+            )
+
+            DrawerMenuRow(
                 icon = Icons.Filled.Calculate,
                 label = "سداد الرسوم والعمولة (5%)",
                 iconTint = HarajPriceGreen,
                 testTag = "drawer_commission",
-                onClick = { showCommissionDialog = true }
+                onClick = onOpenCommissionPayment
             )
 
             DrawerMenuRow(
@@ -538,90 +541,7 @@ private fun DrawerMenuRow(
     }
 }
 
-@Composable
-private fun CommissionPaymentDialog(
-    userLabel: String,
-    onDismiss: () -> Unit
-) {
-    val context = LocalContext.current
-    var amountInput by remember { mutableStateOf("") }
-    val amount = amountInput.toLongOrNull() ?: 0L
-    val commission = (amount * 0.05).roundToLong()
-    val numFormat = remember { NumberFormat.getNumberInstance(Locale.US) }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(20.dp),
-        title = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Calculate, contentDescription = null, tint = HarajPriceGreen)
-                Spacer(Modifier.width(8.dp))
-                Text("سداد الرسوم والعمولة (5%)", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(
-                    text = "عمولة تطبيق حراج الأحساء 5% من قيمة البيع أمانة في ذمة البائع.\nقال تعالى: ﴿وَأَوْفُوا بِالْعَهْدِ ۖ إِنَّ الْعَهْدَ كَانَ مَسْئُولًا﴾",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedTextField(
-                    value = amountInput,
-                    onValueChange = { amountInput = it.filter { ch -> ch.isDigit() }.take(9) },
-                    label = { Text("مبلغ البيع بالريال") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = HarajPriceGreen),
-                    modifier = Modifier.fillMaxWidth()
-                )
-                if (amount > 0L) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = HarajPriceGreenSoft,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text("العمولة المستحقة (5%):", style = MaterialTheme.typography.bodyMedium, color = Color(0xFF065F46))
-                            Text(
-                                text = "${numFormat.format(commission)} ر.س",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                                color = HarajPriceGreen
-                            )
-                        }
-                    }
-                }
-                Button(
-                    onClick = {
-                        val msg = "السلام عليكم إدارة حراج الأحساء، أرغب في سداد عمولة التطبيق (5%).\nالحساب: $userLabel\nقيمة البيع: ${numFormat.format(amount)} ر.س\nالعمولة المستحقة: ${numFormat.format(commission)} ر.س"
-                        val wa = Uri.parse("https://wa.me/${HarajAdminConfig.ADMIN_WHATSAPP_NUMBER}?text=${Uri.encode(msg)}")
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, wa)) }
-                            .onFailure {
-                                Toast.makeText(context, "تعذر فتح واتساب على جهازك.", Toast.LENGTH_SHORT).show()
-                            }
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                    colors = ButtonDefaults.buttonColors(containerColor = HarajWhatsApp, contentColor = Color.White),
-                    modifier = Modifier.fillMaxWidth().height(50.dp)
-                ) {
-                    Icon(Icons.Filled.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("تأكيد السداد عبر واتساب", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
-                }
-            }
-        },
-        confirmButton = {},
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("إغلاق") }
-        }
-    )
-}
 
 @Composable
 private fun VerificationDialog(

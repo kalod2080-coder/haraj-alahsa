@@ -2,6 +2,7 @@ package com.example
 
 import android.content.Context
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -73,6 +74,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.core.AdMobDefaults
+import com.example.core.MonetizationManager
+import com.example.core.SubscriptionTier
 import com.example.core.configureAppCheck
 import com.example.core.getConfiguredFirestore
 import com.example.core.performSignOut
@@ -89,17 +93,23 @@ import com.example.ui.MainTab
 import com.example.ui.UiState
 import com.example.ui.components.ForceUpdateDialog
 import com.example.ui.components.HarajDrawerContent
+import com.example.ui.components.findActivity
+import com.example.ui.components.initMobileAdsSafely
+import com.example.ui.components.rememberInterstitialAdController
+import com.example.ui.components.rememberRewardedAdController
 import com.example.ui.screens.AddListingScreen
 import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.AiAssistantScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ChatRoomScreen
 import com.example.ui.screens.ChatsScreen
+import com.example.ui.screens.CommissionPaymentScreen
 import com.example.ui.screens.FavoritesScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.ListingDetailScreen
 import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.ProfileWalletScreen
+import com.example.ui.screens.SubscriptionsScreen
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.HarajAlAhsaTheme
 import com.example.ui.theme.HarajBlue
@@ -121,6 +131,8 @@ sealed interface AppOverlay {
     data class ChatRoom(val conversationId: String) : AppOverlay
     data object AiAssistant : AppOverlay
     data object AdminPanel : AppOverlay
+    data object Subscriptions : AppOverlay
+    data object CommissionPayment : AppOverlay
 }
 
 class MainActivity : ComponentActivity() {
@@ -132,6 +144,9 @@ class MainActivity : ComponentActivity() {
 
         // Enable Firestore offline persistence upfront before any listeners attach
         getConfiguredFirestore(this)
+
+        // Initialize Google Mobile Ads SDK safely
+        initMobileAdsSafely(this)
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(HarajBlue.toArgb()),
@@ -231,6 +246,13 @@ private fun HarajGuestShell(
     val publicRepo = remember {
         HarajRepository(getConfiguredFirestore(context))
     }
+    val monetization = remember { MonetizationManager.getInstance(context) }
+    val adConfig by monetization.adConfig.collectAsStateWithLifecycle()
+    val interstitialController = rememberInterstitialAdController(
+        context = context,
+        adUnitId = adConfig.effectiveInterstitialId(),
+        adsEnabled = adConfig.adsEnabled
+    )
 
     var remoteBanners by remember { mutableStateOf<List<PromoBanner>>(emptyList()) }
     var appSettings by remember { mutableStateOf<AppSettings?>(null) }
@@ -336,6 +358,14 @@ private fun HarajGuestShell(
                     scope.launch { drawerState.close() }
                     onRequireAuth("سجّل دخولك لعرض وحفظ قائمة المفضلة.")
                 },
+                onOpenSubscriptions = {
+                    scope.launch { drawerState.close() }
+                    overlay = AppOverlay.Subscriptions
+                },
+                onOpenCommissionPayment = {
+                    scope.launch { drawerState.close() }
+                    overlay = AppOverlay.CommissionPayment
+                },
                 onVerifyAccountToggle = {},
                 onRequestAuth = { msg ->
                     scope.launch { drawerState.close() }
@@ -367,10 +397,14 @@ private fun HarajGuestShell(
                                 bidAdviceText = bidAdviceText,
                                 bidAdviceBusy = bidAdviceBusy,
                                 bidAdviceError = bidAdviceError,
+                                adConfig = adConfig,
                                 onBack = {
                                     bidAdviceText = ""
                                     bidAdviceError = null
                                     overlay = AppOverlay.None
+                                },
+                                onViewed = {
+                                    interstitialController.onListingDetailViewed(context.findActivity())
                                 },
                                 onRequireAuth = onRequireAuth,
                                 onToggleFavorite = { onRequireAuth("سجّل دخولك لحفظ الإعلان في المفضلة.") },
@@ -430,6 +464,26 @@ private fun HarajGuestShell(
                         )
                     }
 
+                    is AppOverlay.Subscriptions -> {
+                        SubscriptionsScreen(
+                            currentTier = SubscriptionTier.NONE,
+                            userDisplayName = "زائر حراج الأحساء",
+                            userEmail = null,
+                            onBack = { overlay = AppOverlay.None }
+                        )
+                    }
+
+                    is AppOverlay.CommissionPayment -> {
+                        CommissionPaymentScreen(
+                            userDisplayName = "زائر حراج الأحساء",
+                            userEmail = null,
+                            onBack = { overlay = AppOverlay.None },
+                            onSubmitTransfer = { sender, amount, serial, note ->
+                                monetization.submitCommissionTransfer(sender, "", amount, serial, note)
+                            }
+                        )
+                    }
+
                     else -> {
                         when (activeGuestTab) {
                             MainTab.NOTIFICATIONS -> NotificationsScreen(
@@ -445,6 +499,7 @@ private fun HarajGuestShell(
                                 walletPoints = 0L,
                                 isGuest = true,
                                 banners = displayBanners,
+                                adConfig = adConfig,
                                 selectedSortMode = selectedSortMode,
                                 nearbyOnly = nearbyOnly,
                                 onSearchQueryChanged = { searchQuery = it },
@@ -509,10 +564,30 @@ private fun HarajMainShell(
     val credentialManager = remember { CredentialManager.create(context) }
     val snackbarHostState = remember { SnackbarHostState() }
     val isAdmin = remember(userEmail) { HarajAdminConfig.isAdminEmail(userEmail) }
+    val monetization = remember { MonetizationManager.getInstance(context) }
+    val adConfig by monetization.adConfig.collectAsStateWithLifecycle()
+    val subscriptions by monetization.subscriptions.collectAsStateWithLifecycle()
+    val commissionTransfers by monetization.commissionTransfers.collectAsStateWithLifecycle()
+    val currentSubscription = remember(subscriptions, userEmail) {
+        monetization.subscriptionForEmail(userEmail)
+    }
+    val currentTier = currentSubscription?.tier ?: SubscriptionTier.NONE
+    val interstitialController = rememberInterstitialAdController(
+        context = context,
+        adUnitId = adConfig.effectiveInterstitialId(),
+        adsEnabled = adConfig.adsEnabled
+    )
+    val (rewardedController, _) = rememberRewardedAdController(
+        context = context,
+        adUnitId = adConfig.effectiveRewardedId(),
+        adsEnabled = adConfig.adsEnabled
+    )
+
     val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
     var isVerifiedMember by remember(currentUserId) {
         mutableStateOf(prefs.getBoolean("$KEY_VERIFIED_PREFIX$currentUserId", isAdmin))
     }
+    val effectiveVerifiedMember = isVerifiedMember || isAdmin || (currentSubscription?.verified == true)
 
     val viewModel: HarajViewModel = viewModel(
         key = currentUserId,
@@ -593,7 +668,8 @@ private fun HarajMainShell(
                 userEmail = userEmail,
                 isGuest = false,
                 isAdmin = isAdmin,
-                isVerifiedMember = isVerifiedMember,
+                isVerifiedMember = effectiveVerifiedMember,
+                subscriptionTier = currentTier,
                 themeMode = themeMode,
                 walletPoints = walletPoints,
                 onChangeTheme = onChangeTheme,
@@ -616,6 +692,14 @@ private fun HarajMainShell(
                 onOpenFavorites = {
                     scope.launch { drawerState.close() }
                     activeTab = MainTab.FAVORITES
+                },
+                onOpenSubscriptions = {
+                    scope.launch { drawerState.close() }
+                    overlay = AppOverlay.Subscriptions
+                },
+                onOpenCommissionPayment = {
+                    scope.launch { drawerState.close() }
+                    overlay = AppOverlay.CommissionPayment
                 },
                 onVerifyAccountToggle = {
                     isVerifiedMember = true
@@ -658,11 +742,47 @@ private fun HarajMainShell(
                                 onTogglePinListing = viewModel::adminTogglePinListing,
                                 onDeleteListing = viewModel::adminDeleteListing,
                                 onDeleteReport = viewModel::adminDeleteReport,
-                                onSaveAppSettings = viewModel::saveAppSettings
+                                onSaveAppSettings = viewModel::saveAppSettings,
+                                adConfig = adConfig,
+                                subscriptions = subscriptions,
+                                commissionTransfers = commissionTransfers,
+                                onSaveAdConfig = { cfg ->
+                                    monetization.saveAdConfig(cfg)
+                                    scope.launch { snackbarHostState.showSnackbar("تم تحديث إعدادات Google AdMob ✅") }
+                                },
+                                onActivateSubscription = { email, tier, verified ->
+                                    monetization.setSubscription(email, tier, verified)
+                                    scope.launch { snackbarHostState.showSnackbar("تم تحديث اشتراك $email إلى ${tier.titleAr}") }
+                                },
+                                onUpdateTransferStatus = { id, status ->
+                                    monetization.updateTransferStatus(id, status)
+                                    val msg = if (status == "approved") "تم اعتماد تحويل العمولة ✓" else "تم رفض طلب التحويل"
+                                    scope.launch { snackbarHostState.showSnackbar(msg) }
+                                }
                             )
                         } else {
                             overlay = AppOverlay.None
                         }
+                    }
+
+                    is AppOverlay.Subscriptions -> {
+                        SubscriptionsScreen(
+                            currentTier = currentTier,
+                            userDisplayName = profile?.displayName?.ifBlank { "عضو حراج الأحساء" } ?: "عضو حراج الأحساء",
+                            userEmail = userEmail,
+                            onBack = { overlay = AppOverlay.None }
+                        )
+                    }
+
+                    is AppOverlay.CommissionPayment -> {
+                        CommissionPaymentScreen(
+                            userDisplayName = profile?.displayName?.ifBlank { "عضو حراج الأحساء" } ?: "عضو حراج الأحساء",
+                            userEmail = userEmail,
+                            onBack = { overlay = AppOverlay.None },
+                            onSubmitTransfer = { sender, amount, serial, note ->
+                                monetization.submitCommissionTransfer(sender, userEmail.orEmpty(), amount, serial, note)
+                            }
+                        )
                     }
 
                     is AppOverlay.AddListing -> {
@@ -683,6 +803,7 @@ private fun HarajMainShell(
                                     }
                                     overlay = AppOverlay.None
                                     activeTab = MainTab.HOME
+                                    interstitialController.showIfReady(context.findActivity())
                                 }
                             }
                         )
@@ -701,11 +822,15 @@ private fun HarajMainShell(
                                 bidAdviceText = bidAdviceText,
                                 bidAdviceBusy = bidAdviceBusy,
                                 bidAdviceError = bidAdviceError,
+                                adConfig = adConfig,
                                 onBack = {
                                     viewModel.selectListing(null)
                                     overlay = AppOverlay.None
                                 },
-                                onViewed = { viewModel.recordListingView(listing.id) },
+                                onViewed = {
+                                    viewModel.recordListingView(listing.id)
+                                    interstitialController.onListingDetailViewed(context.findActivity())
+                                },
                                 onToggleFavorite = { viewModel.toggleFavorite(listing) },
                                 onStartChat = {
                                     viewModel.startChatWithSeller(listing) { convId ->
@@ -774,6 +899,7 @@ private fun HarajMainShell(
                                 walletPoints = walletPoints,
                                 isGuest = false,
                                 banners = homeBanners,
+                                adConfig = adConfig,
                                 selectedSortMode = selectedSortMode,
                                 nearbyOnly = nearbyOnly,
                                 onSearchQueryChanged = viewModel::onSearchQueryChanged,
@@ -837,6 +963,26 @@ private fun HarajMainShell(
                                 onToggleListingSold = { item -> viewModel.toggleListingSold(item) },
                                 onDeleteListing = { item -> viewModel.deleteListing(item) {} },
                                 isAdmin = isAdmin,
+                                isVerifiedMember = effectiveVerifiedMember,
+                                subscriptionTier = currentTier,
+                                onWatchRewardedAd = {
+                                    rewardedController.show(
+                                        activity = context.findActivity(),
+                                        onRewardEarned = {
+                                            viewModel.topUpWallet(AdMobDefaults.REWARDED_POINTS_BONUS)
+                                            Toast.makeText(
+                                                context,
+                                                "مبروك! حصلت على +${AdMobDefaults.REWARDED_POINTS_BONUS} نقاط في محفظتك 🎉",
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        },
+                                        onUnavailable = { message ->
+                                            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                                        }
+                                    )
+                                },
+                                onOpenSubscriptions = { overlay = AppOverlay.Subscriptions },
+                                onOpenCommissionPayment = { overlay = AppOverlay.CommissionPayment },
                                 onOpenAdminPanel = { overlay = AppOverlay.AdminPanel },
                                 onOpenAiAssistant = { overlay = AppOverlay.AiAssistant },
                                 onSignOut = {
@@ -884,7 +1030,7 @@ private fun HarajBottomBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(66.dp)
+                    .height(76.dp)
                     .padding(horizontal = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceAround
@@ -907,19 +1053,21 @@ private fun HarajBottomBar(
                     onClick = { onSelectTab(MainTab.FAVORITES) }
                 )
 
-                // Prominent center blue "+" button
+                // Prominent center blue "+" button (44dp circle elevated cleanly inside 76dp bar)
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
                     modifier = Modifier
-                        .offset(y = (-10).dp)
                         .minimumInteractiveComponentSize()
                         .clickable(onClick = onAddClick)
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
                         .testTag("nav_add_listing")
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(52.dp)
-                            .shadow(6.dp, CircleShape)
+                            .offset(y = (-6).dp)
+                            .size(44.dp)
+                            .shadow(5.dp, CircleShape)
                             .clip(CircleShape)
                             .background(HarajBlue),
                         contentAlignment = Alignment.Center
@@ -928,15 +1076,18 @@ private fun HarajBottomBar(
                             imageVector = Icons.Filled.Add,
                             contentDescription = "أضف عرض",
                             tint = Color.White,
-                            modifier = Modifier.size(30.dp)
+                            modifier = Modifier.size(26.dp)
                         )
                     }
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(0.dp))
                     Text(
                         text = "أضف عرض",
                         fontSize = 10.sp,
+                        lineHeight = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
 

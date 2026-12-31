@@ -38,10 +38,13 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.VerifiedUser
+import androidx.compose.material.icons.filled.WorkspacePremium
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -71,6 +74,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.core.SubscriptionTier
 import com.example.data.HarajAdminConfig
 import com.example.data.HarajConstants
 import com.example.data.Listing
@@ -89,6 +93,7 @@ import com.example.ui.theme.HarajPriceGreen
 import com.example.ui.theme.HarajPriceGreenSoft
 import com.example.ui.theme.HarajTextPrimary
 import com.example.ui.theme.HarajTextSecondary
+import com.example.ui.theme.HarajVerifiedBlue
 import com.example.ui.theme.HarajWhatsApp
 import java.text.NumberFormat
 import java.util.Locale
@@ -109,6 +114,11 @@ fun ProfileWalletScreen(
     onToggleListingSold: (Listing) -> Unit = {},
     onDeleteListing: (Listing) -> Unit = {},
     isAdmin: Boolean = false,
+    isVerifiedMember: Boolean = false,
+    subscriptionTier: SubscriptionTier = SubscriptionTier.NONE,
+    onWatchRewardedAd: () -> Unit = {},
+    onOpenSubscriptions: () -> Unit = {},
+    onOpenCommissionPayment: () -> Unit = {},
     onOpenAdminPanel: () -> Unit = {},
     onOpenAiAssistant: () -> Unit,
     onSignOut: () -> Unit,
@@ -509,7 +519,7 @@ fun ProfileWalletScreen(
         }
 
         LazyColumn(
-            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 100.dp),
+            contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 116.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize()
         ) {
@@ -534,7 +544,33 @@ fun ProfileWalletScreen(
                             }
                             Spacer(Modifier.width(14.dp))
                             Column(modifier = Modifier.weight(1f)) {
-                                Text(displayName, style = MaterialTheme.typography.titleMedium, color = HarajTextPrimary)
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(displayName, style = MaterialTheme.typography.titleMedium, color = HarajTextPrimary)
+                                    if (isVerifiedMember || isAdmin || subscriptionTier != SubscriptionTier.NONE) {
+                                        val isGold = subscriptionTier == SubscriptionTier.GOLD || subscriptionTier == SubscriptionTier.SHOWROOM
+                                        Icon(
+                                            imageVector = Icons.Filled.Verified,
+                                            contentDescription = "حساب موثّق",
+                                            tint = if (isGold) HarajPinnedAmber else HarajVerifiedBlue,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                                if (subscriptionTier != SubscriptionTier.NONE) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = HarajPinnedSoft,
+                                        modifier = Modifier.padding(top = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = subscriptionTier.shortBadge,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = HarajPinnedAmber,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
                                 if (!userEmail.isNullOrBlank()) {
                                     Text(userEmail, style = MaterialTheme.typography.bodySmall, color = HarajTextSecondary)
                                 }
@@ -571,12 +607,12 @@ fun ProfileWalletScreen(
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = HarajBlue),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(48.dp)
+                                .height(52.dp)
                                 .testTag("edit_profile_button")
                         ) {
                             Icon(Icons.Filled.Edit, null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("تعديل الملف الشخصي", style = MaterialTheme.typography.titleSmall)
+                            Text("تعديل الملف الشخصي", style = MaterialTheme.typography.titleSmall, maxLines = 1)
                         }
 
                         if (isAdmin) {
@@ -590,12 +626,12 @@ fun ProfileWalletScreen(
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(50.dp)
+                                    .height(52.dp)
                                     .testTag("open_admin_panel_button")
                             ) {
                                 Icon(Icons.Filled.Security, null, tint = Color(0xFFFFD166), modifier = Modifier.size(20.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text("لوحة تحكم المدير 🛡️", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Text("لوحة تحكم المدير 🛡️", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1)
                             }
                         }
                     }
@@ -692,6 +728,84 @@ fun ProfileWalletScreen(
                                     )
                                 }
                             }
+                        }
+
+                        Spacer(Modifier.height(10.dp))
+                        Button(
+                            onClick = onWatchRewardedAd,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = HarajPriceGreen,
+                                contentColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .testTag("watch_rewarded_ad_button")
+                        ) {
+                            Icon(Icons.Filled.PlayCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = "شاهد إعلاناً واربح 5 نقاط مجاناً 🎬",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Merchant VIP Subscriptions Shortcut Card
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color.White,
+                    border = BorderStroke(1.2.dp, HarajPinnedAmber.copy(alpha = 0.7f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onOpenSubscriptions)
+                        .testTag("profile_vip_subscriptions_card")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(HarajPinnedSoft),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Filled.WorkspacePremium, null, tint = HarajPinnedAmber, modifier = Modifier.size(24.dp))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "باقات التجار والاشتراكات",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = HarajTextPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (subscriptionTier != SubscriptionTier.NONE) "باقتك النشطة: ${subscriptionTier.titleAr}"
+                                else "اشترك للحصول على شارة التوثيق ونقاط تثبيت شهرية",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = HarajTextSecondary
+                            )
+                        }
+                        Surface(shape = RoundedCornerShape(8.dp), color = HarajPinnedSoft) {
+                            Text(
+                                text = "VIP",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = HarajPinnedAmber,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
                         }
                     }
                 }
@@ -809,6 +923,26 @@ fun ProfileWalletScreen(
                                     color = HarajTextSecondary
                                 )
                             }
+                        }
+                        Button(
+                            onClick = onOpenCommissionPayment,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = HarajPriceGreen, contentColor = Color.White),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .testTag("open_commission_payment_button")
+                        ) {
+                            Icon(Icons.Filled.Calculate, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "سداد العمولة وتأكيد التحويل البنكي",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false
+                            )
                         }
                     }
                 }
@@ -994,17 +1128,18 @@ fun ProfileWalletScreen(
                 OutlinedButton(
                     onClick = onSignOut,
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                    border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.error),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp)
+                        .height(52.dp)
                         .testTag("sign_out_button")
                 ) {
                     Icon(Icons.AutoMirrored.Filled.Logout, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("تسجيل الخروج", style = MaterialTheme.typography.titleSmall)
+                    Text("تسجيل الخروج", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
+                Spacer(Modifier.height(16.dp))
             }
         }
     }

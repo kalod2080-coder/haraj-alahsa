@@ -99,7 +99,7 @@ fun FavoritesScreen(
         } else {
             val mapById = allListings.associateBy { it.id }
             LazyColumn(
-                contentPadding = PaddingValues(top = 0.dp, bottom = 112.dp),
+                contentPadding = PaddingValues(top = 0.dp, bottom = 116.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 item {
