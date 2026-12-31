@@ -2,6 +2,7 @@ package com.example.data
 
 import com.example.core.OperationType
 import com.example.core.handleFirestoreError
+import com.example.core.isOfflineOrTransientError
 import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
@@ -10,6 +11,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -106,7 +108,21 @@ class HarajRepository(
             val userEmail = auth.currentUser?.email?.trim()?.lowercase().orEmpty()
             val userRef = db.collection("users").document(uid)
             path = userRef.path
-            val userSnap = userRef.get().await()
+            val userSnap = try {
+                userRef.get().await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (isOfflineOrTransientError(e)) {
+                    runCatching { userRef.get(Source.CACHE).await() }.getOrNull()
+                } else {
+                    throw e
+                }
+            }
+            if (userSnap == null) {
+                // Client is offline with empty cache: gracefully skip remote seed for now
+                return Result.success(Unit)
+            }
             if (!userSnap.exists()) {
                 val chosenName = pendingDraft.displayName.trim().ifBlank { currentDisplayName() }.take(80)
                 val profilePayload = mutableMapOf<String, Any>(
@@ -135,7 +151,7 @@ class HarajRepository(
                         "createdAt" to FieldValue.serverTimestamp()
                     )
                 )
-                batch.commit().await()
+                batch.commit()
             } else {
                 val existingEmail = userSnap.getString("email").orEmpty()
                 val needsEmailBackfill = userEmail.isNotBlank() && existingEmail != userEmail
@@ -152,23 +168,32 @@ class HarajRepository(
                     if (needsEmailBackfill) {
                         updates["email"] = userEmail.take(160)
                     }
-                    userRef.update(updates).await()
+                    userRef.update(updates)
                 }
             }
 
             // Seed realistic Al-Ahsa listings once if marketplace is empty
-            val existingListings = db.collection("listings")
-                .whereIn("status", listOf("active", "sold"))
-                .limit(1)
-                .get()
-                .await()
-            if (existingListings.isEmpty) {
+            val existingListings = try {
+                db.collection("listings")
+                    .whereIn("status", listOf("active", "sold"))
+                    .limit(1)
+                    .get()
+                    .await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (isOfflineOrTransientError(e)) null else throw e
+            }
+            if (existingListings != null && existingListings.isEmpty) {
                 seedInitialAhsaListings(uid, currentDisplayName())
             }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (isOfflineOrTransientError(e)) {
+                return Result.success(Unit)
+            }
             handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
         }
@@ -274,38 +299,55 @@ class HarajRepository(
             }
 
             if (pinListing) {
-                db.runTransaction { tx ->
-                    val userSnap = tx.get(userRef)
-                    val currentPoints = userSnap.getLong("walletPoints") ?: 0L
-                    if (currentPoints < PIN_COST_POINTS) {
-                        throw IllegalStateException("رصيد محفظتك غير كافٍ لتثبيت الإعلان (المطلوب 15 نقطة).")
+                try {
+                    db.runTransaction { tx ->
+                        val userSnap = tx.get(userRef)
+                        val currentPoints = userSnap.getLong("walletPoints") ?: 0L
+                        if (currentPoints < PIN_COST_POINTS) {
+                            throw IllegalStateException("رصيد محفظتك غير كافٍ لتثبيت الإعلان (المطلوب 15 نقطة).")
+                        }
+                        tx.update(
+                            userRef,
+                            mapOf(
+                                "walletPoints" to (currentPoints - PIN_COST_POINTS),
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                        val logRef = userRef.collection("wallet_logs").document("pin_$listingId")
+                        tx.set(
+                            logRef,
+                            mapOf(
+                                "userId" to uid,
+                                "title" to "تثبيت إعلان: ${title.trim().take(40)}",
+                                "delta" to -PIN_COST_POINTS,
+                                "createdAt" to FieldValue.serverTimestamp()
+                            )
+                        )
+                        tx.set(listingRef, payload)
+                    }.await()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (isOfflineOrTransientError(e)) {
+                        // Queue offline write locally without blocking or showing an offline error
+                        val batch = db.batch()
+                        batch.set(listingRef, payload)
+                        batch.update(userRef, "walletPoints", FieldValue.increment(-PIN_COST_POINTS))
+                        batch.commit()
+                    } else {
+                        throw e
                     }
-                    tx.update(
-                        userRef,
-                        mapOf(
-                            "walletPoints" to (currentPoints - PIN_COST_POINTS),
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                    val logRef = userRef.collection("wallet_logs").document("pin_$listingId")
-                    tx.set(
-                        logRef,
-                        mapOf(
-                            "userId" to uid,
-                            "title" to "تثبيت إعلان: ${title.trim().take(40)}",
-                            "delta" to -PIN_COST_POINTS,
-                            "createdAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                    tx.set(listingRef, payload)
-                }.await()
+                }
             } else {
-                listingRef.set(payload).await()
+                listingRef.set(payload)
             }
             Result.success(listingId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (isOfflineOrTransientError(e)) {
+                return Result.success("offline_queued")
+            }
             handleFirestoreError(e, OperationType.CREATE, path)
             Result.failure(e)
         }
@@ -617,11 +659,12 @@ class HarajRepository(
             if (phone.isNotBlank()) {
                 update["phone"] = phone.trim().take(20)
             }
-            userRef.update(update).await()
+            userRef.update(update)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (isOfflineOrTransientError(e)) return Result.success(Unit)
             handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }

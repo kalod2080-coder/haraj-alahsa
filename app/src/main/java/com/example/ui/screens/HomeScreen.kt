@@ -1,11 +1,13 @@
 package com.example.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -23,26 +25,33 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.AutoAwesome
-import androidx.compose.material.icons.filled.Build
-import androidx.compose.material.icons.filled.Chair
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DirectionsCar
-import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.HomeWork
 import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.Pets
-import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.NearMe
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.Spa
+import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,21 +61,26 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.HarajConstants
 import com.example.data.Listing
 import com.example.data.PromoBanner
 import com.example.ui.UiState
 import com.example.ui.components.HarajListingCard
 import com.example.ui.components.PromoBannerCarousel
-import com.example.ui.theme.HarajBackground
 import com.example.ui.theme.HarajBlue
-import com.example.ui.theme.HarajBlueSoft
-import com.example.ui.theme.HarajDivider
 import com.example.ui.theme.HarajPriceGreen
-import com.example.ui.theme.HarajTextHint
-import com.example.ui.theme.HarajTextPrimary
-import com.example.ui.theme.HarajTextSecondary
+
+private data class QuickStory(
+    val id: String,
+    val label: String,
+    val icon: ImageVector,
+    val tint: Color,
+    val ringColor: Color,
+    val onSelectAction: () -> Unit
+)
 
 @Composable
 fun HomeScreen(
@@ -77,88 +91,80 @@ fun HomeScreen(
     walletPoints: Long,
     isGuest: Boolean = false,
     banners: List<PromoBanner> = HarajConstants.DEFAULT_PROMO_BANNERS,
+    selectedSortMode: String = "default",
+    nearbyOnly: Boolean = false,
     onSearchQueryChanged: (String) -> Unit,
     onCategorySelected: (String) -> Unit,
     onDistrictSelected: (String) -> Unit,
+    onSortModeSelected: (String) -> Unit = {},
+    onToggleNearby: () -> Unit = {},
+    onOpenDrawer: () -> Unit = {},
     onListingClick: (Listing) -> Unit,
     onOpenAiAssistant: () -> Unit,
     onOpenWallet: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var showDistrictMenu by remember { mutableStateOf(false) }
+    var showFilterMenu by remember { mutableStateOf(false) }
+
+    val quickStories = remember {
+        listOf(
+            QuickStory("nearby", "عروض قريبة", Icons.Filled.NearMe, HarajBlue, HarajBlue.copy(alpha = 0.7f)) {
+                onToggleNearby()
+            },
+            QuickStory("lost", "مفقودات", Icons.Filled.TravelExplore, Color(0xFFD97706), Color(0xFFF59E0B)) {
+                onCategorySelected("الكل")
+                onSearchQueryChanged("مفقود")
+            },
+            QuickStory("dates", "تمر الأحساء", Icons.Filled.Spa, HarajPriceGreen, HarajPriceGreen) {
+                onSearchQueryChanged("")
+                onCategorySelected("نوادر الأحساء")
+            },
+            QuickStory("cars", "سيارات", Icons.Filled.DirectionsCar, Color(0xFF0284C7), Color(0xFF38BDF8)) {
+                onSearchQueryChanged("")
+                onCategorySelected("سيارات")
+            },
+            QuickStory("realestate", "عقارات", Icons.Filled.HomeWork, Color(0xFF0F766E), Color(0xFF14B8A6)) {
+                onSearchQueryChanged("")
+                onCategorySelected("عقارات الأحساء")
+            }
+        )
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(HarajBackground)
+            .background(MaterialTheme.colorScheme.background)
     ) {
-        // Official Haraj blue top header with search bar
-        Column(
+        // 1. Official Haraj Blue Top Bar (#0077CC):
+        // RTL Start (Right): Menu (☰) | Center: White Rounded Search | RTL End (Left): AI / Filter
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(HarajBlue)
                 .statusBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 10.dp)
+                .padding(horizontal = 6.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            IconButton(
+                onClick = onOpenDrawer,
+                modifier = Modifier.testTag("home_menu_button")
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        text = "حراج الأحساء",
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = Color.White.copy(alpha = 0.2f),
-                        modifier = Modifier
-                            .clickable(onClick = onOpenWallet)
-                            .testTag("header_wallet_chip")
-                    ) {
-                        Text(
-                            text = if (isGuest) "دخول / تسجيل" else "$walletPoints نقطة",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                        )
-                    }
-                }
-
-                IconButton(
-                    onClick = onOpenAiAssistant,
-                    modifier = Modifier.testTag("open_ai_assistant_button")
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.2f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.AutoAwesome,
-                            contentDescription = "مساعد حراج الذكي",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                }
+                Icon(
+                    imageVector = Icons.Filled.Menu,
+                    contentDescription = "القائمة الجانبية",
+                    tint = Color.White,
+                    modifier = Modifier.size(26.dp)
+                )
             }
 
-            Spacer(Modifier.height(8.dp))
-
-            // White rounded search bar
             Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = Color.White,
+                shape = RoundedCornerShape(24.dp),
+                color = MaterialTheme.colorScheme.surface,
                 shadowElevation = 1.dp,
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(46.dp)
+                    .weight(1f)
+                    .height(44.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -169,23 +175,27 @@ fun HomeScreen(
                     Icon(
                         imageVector = Icons.Filled.Search,
                         contentDescription = "بحث",
-                        tint = HarajTextHint,
-                        modifier = Modifier.size(20.dp)
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp)
                     )
                     Spacer(Modifier.width(8.dp))
                     Box(modifier = Modifier.weight(1f)) {
                         if (searchQuery.isEmpty()) {
                             Text(
-                                text = "ابحث عن سيارة، عقار، تمر خلاص، جهاز...",
+                                text = "ابحث في حراج الأحساء...",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = HarajTextHint
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                         BasicTextField(
                             value = searchQuery,
                             onValueChange = onSearchQueryChanged,
                             singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(color = HarajTextPrimary),
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(
+                                color = MaterialTheme.colorScheme.onSurface
+                            ),
                             cursorBrush = SolidColor(HarajBlue),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -193,119 +203,336 @@ fun HomeScreen(
                         )
                     }
                     if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { onSearchQueryChanged("") }) {
+                        IconButton(
+                            onClick = { onSearchQueryChanged("") },
+                            modifier = Modifier.size(36.dp)
+                        ) {
                             Icon(
                                 imageVector = Icons.Filled.Close,
                                 contentDescription = "مسح البحث",
-                                tint = HarajTextSecondary,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
                     }
                 }
             }
+
+            IconButton(
+                onClick = onOpenAiAssistant,
+                modifier = Modifier.testTag("open_ai_assistant_button")
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.2f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.AutoAwesome,
+                        contentDescription = "مساعد حراج الأحساء الذكي",
+                        tint = Color.White,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
         }
 
-        // Scrollable Categories Strip
+        // 2. Quick Circular Stories / Suggestions Strip
         Surface(
-            color = Color.White,
-            shadowElevation = 0.5.dp,
+            color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.fillMaxWidth()
         ) {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                items(quickStories, key = { it.id }) { story ->
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .width(66.dp)
+                            .clickable(onClick = story.onSelectAction)
+                            .testTag("story_chip_${story.id}")
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(54.dp)
+                                .clip(CircleShape)
+                                .border(2.dp, story.ringColor, CircleShape)
+                                .padding(3.dp)
+                                .clip(CircleShape)
+                                .background(story.tint.copy(alpha = 0.14f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = story.icon,
+                                contentDescription = story.label,
+                                tint = story.tint,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = story.label,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        HorizontalDivider(thickness = 0.6.dp, color = MaterialTheme.colorScheme.outline)
+
+        // 3. Flat Text Categories Strip with Blue Bottom Underline
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
                 items(HarajConstants.CATEGORIES) { category ->
                     val isSelected = category == selectedCategory
-                    Surface(
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (isSelected) HarajBlue else HarajBackground,
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
-                            .testTag("category_chip_$category")
+                            .width(IntrinsicSize.Max)
                             .clickable { onCategorySelected(category) }
+                            .padding(horizontal = 10.dp)
+                            .testTag("category_chip_$category")
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                        ) {
-                            Icon(
-                                imageVector = iconForCategory(category),
-                                contentDescription = null,
-                                tint = if (isSelected) Color.White else HarajBlue,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                text = category,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = if (isSelected) Color.White else HarajTextPrimary,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                            )
-                        }
+                        Text(
+                            text = category,
+                            fontSize = 14.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(vertical = 11.dp)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(3.dp)
+                                .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent)
+                        )
                     }
                 }
             }
         }
 
-        // Al-Ahsa Districts Filter Row
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        HorizontalDivider(thickness = 0.8.dp, color = MaterialTheme.colorScheme.outline)
+
+        // 4. Compact Filter Bar: (كل الأحياء ▼ | تصفية | القريب)
+        Surface(
+            color = MaterialTheme.colorScheme.surface,
             modifier = Modifier.fillMaxWidth()
         ) {
-            items(HarajConstants.DISTRICT_NAMES) { district ->
-                val isSelected = district == selectedDistrict
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = if (isSelected) HarajBlueSoft else Color.White,
-                    modifier = Modifier
-                        .border(
-                            width = 1.dp,
-                            color = if (isSelected) HarajBlue else HarajDivider,
-                            shape = RoundedCornerShape(20.dp)
-                        )
-                        .clip(RoundedCornerShape(20.dp))
-                        .testTag("district_chip_$district")
-                        .clickable { onDistrictSelected(district) }
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // District Dropdown Chip
+                Box(modifier = Modifier.weight(1.25f)) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (selectedDistrict != "كل الأحياء") MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(
+                            0.8.dp,
+                            if (selectedDistrict != "كل الأحياء") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(40.dp)
+                            .clickable { showDistrictMenu = true }
+                            .testTag("district_dropdown_chip")
                     ) {
-                        if (district != "كل الأحياء") {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
                             Icon(
                                 imageVector = Icons.Filled.LocationOn,
                                 contentDescription = null,
-                                tint = if (isSelected) HarajBlue else HarajPriceGreen,
-                                modifier = Modifier.size(13.dp)
+                                tint = if (selectedDistrict != "كل الأحياء") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp)
                             )
                             Spacer(Modifier.width(3.dp))
+                            Text(
+                                text = selectedDistrict,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (selectedDistrict != "كل الأحياء") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Icon(
+                                imageVector = Icons.Filled.ArrowDropDown,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
                         }
+                    }
+
+                    DropdownMenu(
+                        expanded = showDistrictMenu,
+                        onDismissRequest = { showDistrictMenu = false }
+                    ) {
+                        HarajConstants.DISTRICT_NAMES.forEach { dist ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = dist,
+                                        fontWeight = if (dist == selectedDistrict) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (dist == selectedDistrict) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                },
+                                onClick = {
+                                    onDistrictSelected(dist)
+                                    showDistrictMenu = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // Filter / Sort Dropdown Chip
+                Box(modifier = Modifier.weight(1f)) {
+                    val sortLabel = when (selectedSortMode) {
+                        "latest" -> "الأحدث"
+                        "price_low" -> "الأرخص"
+                        "price_high" -> "الأغلى"
+                        else -> "تصفية"
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = if (selectedSortMode != "default") MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                        border = BorderStroke(
+                            0.8.dp,
+                            if (selectedSortMode != "default") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(40.dp)
+                            .clickable { showFilterMenu = true }
+                            .testTag("filter_sort_chip")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.FilterList,
+                                contentDescription = null,
+                                tint = if (selectedSortMode != "default") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = sortLabel,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (selectedSortMode != "default") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    DropdownMenu(
+                        expanded = showFilterMenu,
+                        onDismissRequest = { showFilterMenu = false }
+                    ) {
+                        listOf(
+                            "default" to "المثبّتة والأحدث",
+                            "latest" to "الأحدث فقط",
+                            "price_low" to "الأقل سعراً",
+                            "price_high" to "الأعلى سعراً"
+                        ).forEach { (key, title) ->
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = title,
+                                        fontWeight = if (key == selectedSortMode) FontWeight.Bold else FontWeight.Normal,
+                                        color = if (key == selectedSortMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                                    )
+                                },
+                                onClick = {
+                                    onSortModeSelected(key)
+                                    showFilterMenu = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                // Nearby Toggle Chip
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (nearbyOnly) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+                    border = BorderStroke(
+                        0.8.dp,
+                        if (nearbyOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                    ),
+                    modifier = Modifier
+                        .weight(0.95f)
+                        .height(40.dp)
+                        .clickable(onClick = onToggleNearby)
+                        .testTag("filter_nearby_chip")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.NearMe,
+                            contentDescription = null,
+                            tint = if (nearbyOnly) MaterialTheme.colorScheme.primary else HarajPriceGreen,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
                         Text(
-                            text = district,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (isSelected) HarajBlue else HarajTextSecondary,
-                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                            text = "القريب",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (nearbyOnly) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1
                         )
                     }
                 }
             }
         }
 
-        // Promotional Banners Carousel directly below district filters
+        // 5. Promo Banners Carousel — kept in exact middle position controlled by Admin Panel
         val activeBanners = banners.filter { it.active }
         if (activeBanners.isNotEmpty()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                    .background(MaterialTheme.colorScheme.background)
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
                 PromoBannerCarousel(banners = activeBanners)
             }
         }
 
-        // Main Listings Feed
+        // 6. Full-Width Stacked Haraj Listing Rows (NO outer side padding, NO rounded card corners)
         when (listingsState) {
             is UiState.Loading -> {
                 Box(
@@ -316,9 +543,9 @@ fun HomeScreen(
                         CircularProgressIndicator(color = HarajBlue)
                         Spacer(Modifier.height(10.dp))
                         Text(
-                            text = "جاري تحميل إعلانات الأحساء...",
+                            text = "جاري تحميل عروض الأحساء...",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = HarajTextSecondary
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -332,9 +559,9 @@ fun HomeScreen(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = listingsState.message,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.error,
+                        text = "تعذر تحديث القائمة الآن، يتم عرض آخر البيانات المحفوظة.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
                 }
@@ -353,30 +580,32 @@ fun HomeScreen(
                             Icon(
                                 imageVector = Icons.Filled.SearchOff,
                                 contentDescription = null,
-                                tint = HarajTextHint,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                                 modifier = Modifier.size(54.dp)
                             )
                             Spacer(Modifier.height(10.dp))
                             Text(
-                                text = "لا توجد إعلانات مطابقة لبحثك حالياً",
+                                text = "لا توجد عروض مطابقة لبحثك حالياً",
                                 style = MaterialTheme.typography.titleMedium,
-                                color = HarajTextPrimary
+                                color = MaterialTheme.colorScheme.onSurface
                             )
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                text = "جرّب تغيير الحي أو التصنيف أو كن أول من يضيف إعلاناً في هذا القسم.",
+                                text = "جرّب تغيير الحي أو التصنيف أو أضف عرضك الجديد الآن.",
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = HarajTextSecondary,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 textAlign = TextAlign.Center
                             )
                         }
                     }
                 } else {
                     LazyColumn(
-                        contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 100.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        contentPadding = PaddingValues(top = 0.dp, bottom = 112.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
+                        item(key = "top_divider") {
+                            HorizontalDivider(thickness = 0.8.dp, color = MaterialTheme.colorScheme.outline)
+                        }
                         items(listings, key = { it.id }) { listing ->
                             HarajListingCard(
                                 listing = listing,
@@ -388,16 +617,4 @@ fun HomeScreen(
             }
         }
     }
-}
-
-private fun iconForCategory(category: String): ImageVector = when (category) {
-    "الكل" -> Icons.Filled.GridView
-    "سيارات" -> Icons.Filled.DirectionsCar
-    "عقارات الأحساء" -> Icons.Filled.HomeWork
-    "أجهزة" -> Icons.Filled.PhoneAndroid
-    "مواشي" -> Icons.Filled.Pets
-    "أثاث" -> Icons.Filled.Chair
-    "خدمات" -> Icons.Filled.Build
-    "نوادر الأحساء" -> Icons.Filled.Spa
-    else -> Icons.Filled.GridView
 }

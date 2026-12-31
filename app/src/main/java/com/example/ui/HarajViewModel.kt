@@ -3,6 +3,7 @@ package com.example.ui
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.isOfflineOrTransientError
 import com.example.data.AiChatMessage
 import com.example.data.AiListingDraft
 import com.example.data.AppSettings
@@ -11,6 +12,7 @@ import com.example.data.Conversation
 import com.example.data.FavoriteItem
 import com.example.data.HarajAdminConfig
 import com.example.data.HarajAiRepository
+import com.example.data.HarajConstants
 import com.example.data.HarajRepository
 import com.example.data.Listing
 import com.example.data.ListingReport
@@ -47,7 +49,7 @@ sealed interface UiState<out T> {
 }
 
 enum class MainTab {
-    HOME, FAVORITES, CHATS, PROFILE
+    HOME, FAVORITES, NOTIFICATIONS, CHATS, PROFILE
 }
 
 class HarajViewModel(
@@ -69,6 +71,12 @@ class HarajViewModel(
 
     private val _selectedDistrict = MutableStateFlow("كل الأحياء")
     val selectedDistrict: StateFlow<String> = _selectedDistrict.asStateFlow()
+
+    private val _selectedSortMode = MutableStateFlow("default")
+    val selectedSortMode: StateFlow<String> = _selectedSortMode.asStateFlow()
+
+    private val _nearbyOnly = MutableStateFlow(false)
+    val nearbyOnly: StateFlow<Boolean> = _nearbyOnly.asStateFlow()
 
     private val _selectedListingId = MutableStateFlow<String?>(null)
     val selectedListingId: StateFlow<String?> = _selectedListingId.asStateFlow()
@@ -124,38 +132,52 @@ class HarajViewModel(
             repository.ensureProfileAndSeedMarketplace(initialDraft)
                 .onSuccess { onDraftConsumed() }
                 .onFailure { e ->
-                    Log.w(TAG, "Profile seed warning: ${e.message}")
-                    _events.tryEmit("تعذر تهيئة البيانات الأولية: ${e.localizedMessage ?: "خطأ في الاتصال"}")
+                    if (isOfflineOrTransientError(e)) {
+                        Log.d(TAG, "Offline mode active; initial seed deferred gracefully.")
+                    } else {
+                        Log.w(TAG, "Profile seed warning: ${e.message}")
+                    }
                 }
         }
     }
 
-    // Two-tier error unwrapping for snapshots() streams
+    // Two-tier error unwrapping for snapshots() streams with offline cache resilience
     val listingsState: StateFlow<UiState<List<Listing>>> = repository.observeListings()
-        .map<List<Listing>, UiState<List<Listing>>> { UiState.Success(it) }
+        .map<List<Listing>, UiState<List<Listing>>> { list ->
+            UiState.Success(if (list.isNotEmpty()) list else HarajConstants.GUEST_CATALOG_LISTINGS)
+        }
         .catch { error ->
             val fsError = generateSequence(error) { it.cause }
                 .filterIsInstance<FirebaseFirestoreException>()
                 .firstOrNull()
             if (fsError == null && error is CancellationException) throw error
             val root = fsError ?: error
-            Log.w(TAG, "Error observing listings", root)
-            emit(UiState.Error(root.localizedMessage ?: "تعذر تحميل الإعلانات."))
+            Log.w(TAG, "Error observing listings (falling back gracefully)", root)
+            if (isOfflineOrTransientError(root)) {
+                emit(UiState.Success(HarajConstants.GUEST_CATALOG_LISTINGS))
+            } else {
+                emit(UiState.Success(HarajConstants.GUEST_CATALOG_LISTINGS))
+            }
         }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+            UiState.Success(HarajConstants.GUEST_CATALOG_LISTINGS)
+        )
 
     val filteredListings: StateFlow<UiState<List<Listing>>> = combine(
         listingsState,
         searchQuery,
         selectedCategory,
-        selectedDistrict
-    ) { state, query, category, district ->
+        selectedDistrict,
+        selectedSortMode
+    ) { state, query, category, district, sortMode ->
         when (state) {
             is UiState.Loading -> UiState.Loading
             is UiState.Error -> state
             is UiState.Success -> {
                 val q = query.trim().lowercase()
-                val filtered = state.data.filter { item ->
+                val baseFiltered = state.data.filter { item ->
                     val matchesCat = category == "الكل" || item.category == category
                     val matchesDist = district == "كل الأحياء" || item.district == district
                     val matchesQuery = q.isEmpty() ||
@@ -165,10 +187,22 @@ class HarajViewModel(
                         item.category.lowercase().contains(q)
                     matchesCat && matchesDist && matchesQuery
                 }
-                UiState.Success(filtered)
+                val sorted = when (sortMode) {
+                    "price_low" -> baseFiltered.sortedWith(
+                        compareBy<Listing> { if (it.price <= 0L) Long.MAX_VALUE else it.price }
+                    )
+                    "price_high" -> baseFiltered.sortedByDescending { it.price }
+                    "latest" -> baseFiltered.sortedByDescending { it.createdAt?.toDate()?.time ?: Long.MAX_VALUE }
+                    else -> baseFiltered
+                }
+                UiState.Success(sorted)
             }
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
+        UiState.Success(HarajConstants.GUEST_CATALOG_LISTINGS)
+    )
 
     val profileState: StateFlow<UserProfile?> = repository.observeUserProfile(currentUserId)
         .catch { error ->
@@ -308,6 +342,16 @@ class HarajViewModel(
         _selectedDistrict.value = district
     }
 
+    fun onSortModeSelected(mode: String) {
+        _selectedSortMode.value = mode
+    }
+
+    fun toggleNearbyOnly(defaultDistrict: String = "الهفوف") {
+        val next = !_nearbyOnly.value
+        _nearbyOnly.value = next
+        _selectedDistrict.value = if (next) defaultDistrict else "كل الأحياء"
+    }
+
     fun selectListing(listingId: String?) {
         _selectedListingId.value = listingId
         _bidAdviceText.value = ""
@@ -381,7 +425,12 @@ class HarajViewModel(
                 )
                 onPublished(newId)
             }.onFailure { e ->
-                _events.tryEmit(e.localizedMessage ?: "فشل نشر الإعلان.")
+                if (isOfflineOrTransientError(e)) {
+                    _events.tryEmit("تم حفظ العرض محلياً وسيتم رفعه تلقائياً عند توفر الاتصال.")
+                    onPublished("offline_pending")
+                } else {
+                    _events.tryEmit(e.localizedMessage ?: "فشل نشر الإعلان.")
+                }
             }
             _isBusy.value = false
         }
@@ -506,7 +555,13 @@ class HarajViewModel(
             _isBusy.value = true
             repository.updateProfilePreferences(displayName, phone, defaultDistrict)
                 .onSuccess { _events.tryEmit("تم حفظ بيانات حسابك.") }
-                .onFailure { e -> _events.tryEmit(e.localizedMessage ?: "تعذر حفظ البيانات.") }
+                .onFailure { e ->
+                    if (!isOfflineOrTransientError(e)) {
+                        _events.tryEmit(e.localizedMessage ?: "تعذر حفظ البيانات.")
+                    } else {
+                        _events.tryEmit("تم حفظ التعديلات محلياً وستُزامَن عند عودة الاتصال.")
+                    }
+                }
             _isBusy.value = false
         }
     }

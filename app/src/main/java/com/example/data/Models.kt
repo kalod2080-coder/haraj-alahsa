@@ -102,7 +102,7 @@ object HarajConstants {
         if (timestamp == null) return "الآن"
         val diffSeconds = abs((System.currentTimeMillis() - timestamp.toDate().time) / 1000L)
         return when {
-            diffSeconds < 60 -> "قبل لحظات"
+            diffSeconds < 90 -> "الآن"
             diffSeconds < 3600 -> {
                 val mins = diffSeconds / 60
                 if (mins == 1L) "قبل دقيقة" else if (mins == 2L) "قبل دقيقتين" else "قبل $mins د"
@@ -163,6 +163,7 @@ object HarajConstants {
             longitude = 49.5888,
             pinned = true,
             commissionPledged = true,
+            verifiedSeller = true,
             status = "active",
             highestBid = 132000L,
             repliesCount = 1L
@@ -184,6 +185,7 @@ object HarajConstants {
             longitude = 49.5819,
             pinned = true,
             commissionPledged = true,
+            verifiedSeller = true,
             status = "active",
             highestBid = 0L,
             repliesCount = 0L
@@ -312,9 +314,21 @@ data class UserProfile(
     val walletPoints: Long = 50L,
     val phone: String = "",
     val defaultDistrict: String = "الهفوف",
+    val bio: String = "",
+    val verified: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
-)
+) {
+    fun completionPercent(): Int {
+        var score = 20 // basic account created
+        if (displayName.trim().length >= 3) score += 20
+        if (email.contains("@")) score += 20
+        if (phone.trim().length >= 9) score += 20
+        if (defaultDistrict.isNotBlank()) score += 10
+        if (verified || bio.isNotBlank()) score += 10
+        return score.coerceIn(0, 100)
+    }
+}
 
 @Keep
 @IgnoreExtraProperties
@@ -345,6 +359,7 @@ data class Listing(
     val longitude: Double = 49.5888,
     val pinned: Boolean = false,
     val commissionPledged: Boolean = true,
+    val verifiedSeller: Boolean = false,
     val status: String = "active",
     val highestBid: Long = 0L,
     val repliesCount: Long = 0L,

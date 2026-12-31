@@ -1,6 +1,5 @@
 package com.example.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -19,9 +18,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Comment
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PushPin
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.filled.Verified
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -29,7 +29,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
@@ -37,23 +36,26 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.data.HarajConstants
 import com.example.data.Listing
-import com.example.ui.theme.HarajBlue
-import com.example.ui.theme.HarajDivider
 import com.example.ui.theme.HarajPinnedAmber
 import com.example.ui.theme.HarajPinnedSoft
 import com.example.ui.theme.HarajPriceGreen
-import com.example.ui.theme.HarajTextHint
-import com.example.ui.theme.HarajTextPrimary
-import com.example.ui.theme.HarajTextSecondary
+import com.example.ui.theme.HarajTitleTeal
+import com.example.ui.theme.HarajTitleTealDark
+import com.example.ui.theme.HarajVerifiedBlue
+import com.example.ui.theme.LocalHarajIsDark
+import java.text.NumberFormat
+import java.util.Locale
 
 /**
- * Official Haraj-style horizontal white listing card.
- * Under RTL layout direction:
- * - First child (Text info column) renders on the RIGHT.
- * - Second child (Thumbnail image) renders on the LEFT.
+ * Official Haraj-style full-width edge-to-edge stacked listing row:
+ * - Zero horizontal outer margins, zero rounded corners, separated by thin hairline divider.
+ * - Under RTL:
+ *   - RIGHT side: Dark teal title (#00695C), district + time ("الآن"), new Saudi Riyal badge + price, seller + verified badge.
+ *   - LEFT side: Crisp square thumbnail photo.
  */
 @Composable
 fun HarajListingCard(
@@ -61,33 +63,38 @@ fun HarajListingCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val isDark = LocalHarajIsDark.current
+    val titleColor = if (isDark) HarajTitleTealDark else HarajTitleTeal
     val drawableRes = HarajConstants.drawableForKey(listing.imageKey)
     val previewPainter = if (LocalInspectionMode.current) painterResource(drawableRes) else null
+    val formattedNumber = if (listing.price > 0L) {
+        NumberFormat.getNumberInstance(Locale.US).format(listing.price)
+    } else null
 
-    Card(
+    Column(
         modifier = modifier
             .fillMaxWidth()
+            .background(
+                if (listing.pinned) {
+                    if (isDark) HarajPinnedAmber.copy(alpha = 0.08f) else HarajPinnedSoft.copy(alpha = 0.25f)
+                } else {
+                    MaterialTheme.colorScheme.surface
+                }
+            )
             .testTag("listing_card_${listing.id}")
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = if (listing.pinned) 2.dp else 0.5.dp),
-        border = BorderStroke(
-            width = if (listing.pinned) 1.2.dp else 0.8.dp,
-            color = if (listing.pinned) HarajPinnedAmber.copy(alpha = 0.55f) else HarajDivider
-        )
+            .clickable(onClick = onClick)
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(10.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            // RIGHT side under RTL: Title, Green Price, District, Time, Replies
+            // RIGHT side under RTL: Title (dark teal), District + Time, New SAR + Price, Seller + Verified
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .height(106.dp),
+                    .height(104.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Column {
@@ -95,44 +102,36 @@ fun HarajListingCard(
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(bottom = 3.dp)
+                            modifier = Modifier.padding(bottom = 2.dp)
                         ) {
                             if (listing.pinned) {
-                                Surface(
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = HarajPinnedSoft
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.PushPin,
-                                            contentDescription = "إعلان مثبت",
-                                            tint = HarajPinnedAmber,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                        Spacer(Modifier.width(3.dp))
-                                        Text(
-                                            text = "مثبّت",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = HarajPinnedAmber,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        imageVector = Icons.Filled.PushPin,
+                                        contentDescription = "إعلان مثبت",
+                                        tint = HarajPinnedAmber,
+                                        modifier = Modifier.size(12.dp)
+                                    )
+                                    Spacer(Modifier.width(2.dp))
+                                    Text(
+                                        text = "مثبّت",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = HarajPinnedAmber
+                                    )
                                 }
                             }
                             if (listing.status == "sold") {
                                 Surface(
-                                    shape = RoundedCornerShape(6.dp),
+                                    shape = RoundedCornerShape(4.dp),
                                     color = MaterialTheme.colorScheme.errorContainer
                                 ) {
                                     Text(
                                         text = "تم البيع",
-                                        style = MaterialTheme.typography.labelSmall,
+                                        fontSize = 10.sp,
                                         color = MaterialTheme.colorScheme.error,
                                         fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                     )
                                 }
                             }
@@ -141,33 +140,18 @@ fun HarajListingCard(
 
                     Text(
                         text = listing.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = HarajTextPrimary,
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontSize = 15.sp,
+                            lineHeight = 20.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = titleColor,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                // Price in official Haraj Green
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text(
-                        text = HarajConstants.formatPriceSar(listing.price),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = HarajPriceGreen
-                    )
-                    if (listing.highestBid > 0 && listing.price > 0) {
-                        Text(
-                            text = "السوم ${HarajConstants.formatPriceSar(listing.highestBid)}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = HarajBlue
-                        )
-                    }
-                }
-
-                // Meta row: District + Relative time + replies count
+                // Meta line: District + Relative Time ("الآن") + Replies
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -181,58 +165,117 @@ fun HarajListingCard(
                             Icon(
                                 imageVector = Icons.Filled.LocationOn,
                                 contentDescription = null,
-                                tint = HarajTextHint,
-                                modifier = Modifier.size(13.dp)
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(12.dp)
                             )
                             Spacer(Modifier.width(2.dp))
                             Text(
                                 text = listing.district,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = HarajTextSecondary
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Filled.AccessTime,
                                 contentDescription = null,
-                                tint = HarajTextHint,
-                                modifier = Modifier.size(12.dp)
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(11.dp)
                             )
                             Spacer(Modifier.width(2.dp))
                             Text(
                                 text = HarajConstants.formatRelativeTimeArabic(listing.createdAt),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = HarajTextHint
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
-
                     if (listing.repliesCount > 0) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.Comment,
                                 contentDescription = null,
-                                tint = HarajTextHint,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(12.dp)
                             )
                             Spacer(Modifier.width(3.dp))
                             Text(
                                 text = listing.repliesCount.toString(),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = HarajTextSecondary
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
+                    }
+                }
+
+                // Bottom row: New Saudi Riyal symbol + Price (left/start) & Seller + Verified Badge
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    // Seller Name + Icon + Blue Verified Badge
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Person,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Spacer(Modifier.width(3.dp))
+                        Text(
+                            text = listing.sellerName.ifBlank { "عضو حراج الأحساء" },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (listing.verifiedSeller || listing.pinned) {
+                            Spacer(Modifier.width(3.dp))
+                            Icon(
+                                imageVector = Icons.Filled.Verified,
+                                contentDescription = "معلن موثق",
+                                tint = HarajVerifiedBlue,
+                                modifier = Modifier.size(13.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.width(8.dp))
+
+                    // New Saudi Riyal stylized badge + bold green price
+                    if (formattedNumber != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = formattedNumber,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = HarajPriceGreen
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            SaudiRiyalSymbolBadge()
+                        }
+                    } else {
+                        Text(
+                            text = "على السوم",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = HarajPriceGreen
+                        )
                     }
                 }
             }
 
             Spacer(Modifier.width(12.dp))
 
-            // LEFT side under RTL: Thumbnail photo
+            // LEFT side under RTL: Crisp square photo (matching official Haraj)
             Box(
                 modifier = Modifier
-                    .size(106.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .size(104.dp)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 AsyncImage(
@@ -245,5 +288,67 @@ fun HarajListingCard(
                 )
             }
         }
+
+        // Thin official hairline divider separating full-width rows
+        HorizontalDivider(
+            thickness = 0.8.dp,
+            color = MaterialTheme.colorScheme.outline
+        )
+    }
+}
+
+/**
+ * Crisp Canvas-drawn glyph representing the new Saudi Riyal currency symbol beside prices
+ * (guaranteed to render sharply on all devices regardless of font glyph coverage).
+ */
+@Composable
+private fun SaudiRiyalSymbolBadge() {
+    androidx.compose.foundation.Canvas(
+        modifier = Modifier
+            .size(width = 14.dp, height = 14.dp)
+    ) {
+        val w = size.width
+        val h = size.height
+        val stroke = 1.6.dp.toPx()
+        val cap = androidx.compose.ui.graphics.StrokeCap.Round
+        // Two crisp vertical stems
+        drawLine(
+            color = HarajPriceGreen,
+            start = androidx.compose.ui.geometry.Offset(w * 0.34f, h * 0.14f),
+            end = androidx.compose.ui.geometry.Offset(w * 0.34f, h * 0.80f),
+            strokeWidth = stroke,
+            cap = cap
+        )
+        drawLine(
+            color = HarajPriceGreen,
+            start = androidx.compose.ui.geometry.Offset(w * 0.62f, h * 0.10f),
+            end = androidx.compose.ui.geometry.Offset(w * 0.62f, h * 0.72f),
+            strokeWidth = stroke,
+            cap = cap
+        )
+        // Upper diagonal cross stroke
+        drawLine(
+            color = HarajPriceGreen,
+            start = androidx.compose.ui.geometry.Offset(w * 0.14f, h * 0.48f),
+            end = androidx.compose.ui.geometry.Offset(w * 0.86f, h * 0.34f),
+            strokeWidth = stroke,
+            cap = cap
+        )
+        // Lower diagonal cross stroke
+        drawLine(
+            color = HarajPriceGreen,
+            start = androidx.compose.ui.geometry.Offset(w * 0.14f, h * 0.72f),
+            end = androidx.compose.ui.geometry.Offset(w * 0.86f, h * 0.58f),
+            strokeWidth = stroke,
+            cap = cap
+        )
+        // Bottom right tick
+        drawLine(
+            color = HarajPriceGreen,
+            start = androidx.compose.ui.geometry.Offset(w * 0.62f, h * 0.84f),
+            end = androidx.compose.ui.geometry.Offset(w * 0.88f, h * 0.77f),
+            strokeWidth = stroke,
+            cap = cap
+        )
     }
 }

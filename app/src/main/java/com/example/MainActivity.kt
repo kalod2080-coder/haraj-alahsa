@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -24,23 +25,26 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -70,6 +74,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.core.configureAppCheck
+import com.example.core.getConfiguredFirestore
 import com.example.core.performSignOut
 import com.example.data.AiChatMessage
 import com.example.data.AppSettings
@@ -83,6 +88,7 @@ import com.example.ui.HarajViewModel
 import com.example.ui.MainTab
 import com.example.ui.UiState
 import com.example.ui.components.ForceUpdateDialog
+import com.example.ui.components.HarajDrawerContent
 import com.example.ui.screens.AddListingScreen
 import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.AiAssistantScreen
@@ -92,18 +98,21 @@ import com.example.ui.screens.ChatsScreen
 import com.example.ui.screens.FavoritesScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.ListingDetailScreen
+import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.ProfileWalletScreen
+import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.HarajAlAhsaTheme
 import com.example.ui.theme.HarajBlue
-import com.example.ui.theme.HarajDivider
-import com.example.ui.theme.HarajTextSecondary
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.launch
 import java.util.UUID
+
+private const val PREFS_NAME = "haraj_prefs"
+private const val KEY_THEME_MODE = "theme_mode"
+private const val KEY_VERIFIED_PREFIX = "verified_"
 
 sealed interface AppOverlay {
     data object None : AppOverlay
@@ -121,21 +130,37 @@ class MainActivity : ComponentActivity() {
         // MUST run before setContent, ViewModels, or any Firebase call
         configureAppCheck(this, intent)
 
+        // Enable Firestore offline persistence upfront before any listeners attach
+        getConfiguredFirestore(this)
+
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(HarajBlue.toArgb()),
             navigationBarStyle = SystemBarStyle.light(Color.White.toArgb(), Color.White.toArgb())
         )
 
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val initialTheme = AppThemeMode.fromKey(prefs.getString(KEY_THEME_MODE, AppThemeMode.LIGHT.storageKey))
+
         setContent {
-            HarajAlAhsaTheme {
-                HarajAppRoot()
+            var themeMode by remember { mutableStateOf(initialTheme) }
+            HarajAlAhsaTheme(themeMode = themeMode) {
+                HarajAppRoot(
+                    themeMode = themeMode,
+                    onChangeTheme = { next ->
+                        themeMode = next
+                        prefs.edit().putString(KEY_THEME_MODE, next.storageKey).apply()
+                    }
+                )
             }
         }
     }
 }
 
 @Composable
-private fun HarajAppRoot() {
+private fun HarajAppRoot(
+    themeMode: AppThemeMode,
+    onChangeTheme: (AppThemeMode) -> Unit
+) {
     var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
     var pendingDraft by remember { mutableStateOf(PendingProfileDraft()) }
     var showAuthOverlay by remember { mutableStateOf(false) }
@@ -171,6 +196,8 @@ private fun HarajAppRoot() {
             )
         } else {
             HarajGuestShell(
+                themeMode = themeMode,
+                onChangeTheme = onChangeTheme,
                 onRequireAuth = { reason ->
                     authPromptMessage = reason
                     showAuthOverlay = true
@@ -183,29 +210,28 @@ private fun HarajAppRoot() {
                 currentUserId = user.uid,
                 userEmail = user.email,
                 initialDraft = pendingDraft,
+                themeMode = themeMode,
+                onChangeTheme = onChangeTheme,
                 onDraftConsumed = { pendingDraft = PendingProfileDraft() }
             )
         }
     }
 }
 
-/**
- * Guest-first browsing shell matching official Haraj:
- * Opens immediately on HomeScreen without forcing sign-in.
- */
 @Composable
 private fun HarajGuestShell(
+    themeMode: AppThemeMode,
+    onChangeTheme: (AppThemeMode) -> Unit,
     onRequireAuth: (String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val aiRepository = remember { HarajAiRepository() }
     val publicRepo = remember {
-        val dbId = context.getString(R.string.firestore_database_id)
-        HarajRepository(FirebaseFirestore.getInstance(dbId))
+        HarajRepository(getConfiguredFirestore(context))
     }
 
-    // Observe public promotional banners & force-update settings gracefully
     var remoteBanners by remember { mutableStateOf<List<PromoBanner>>(emptyList()) }
     var appSettings by remember { mutableStateOf<AppSettings?>(null) }
 
@@ -235,7 +261,10 @@ private fun HarajGuestShell(
     var searchQuery by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("الكل") }
     var selectedDistrict by remember { mutableStateOf("كل الأحياء") }
+    var selectedSortMode by remember { mutableStateOf("default") }
+    var nearbyOnly by remember { mutableStateOf(false) }
     var overlay by remember { mutableStateOf<AppOverlay>(AppOverlay.None) }
+    var activeGuestTab by remember { mutableStateOf(MainTab.HOME) }
 
     // Guest AI Assistant state
     var aiMessages by remember {
@@ -252,7 +281,6 @@ private fun HarajGuestShell(
     var aiStreamingText by remember { mutableStateOf("") }
     var aiBusy by remember { mutableStateOf(false) }
     var aiError by remember { mutableStateOf<String?>(null) }
-
     var bidAdviceText by remember { mutableStateOf("") }
     var bidAdviceBusy by remember { mutableStateOf(false) }
     var bidAdviceError by remember { mutableStateOf<String?>(null) }
@@ -260,7 +288,7 @@ private fun HarajGuestShell(
     val filteredGuestListings by remember {
         derivedStateOf {
             val q = searchQuery.trim().lowercase()
-            HarajConstants.GUEST_CATALOG_LISTINGS.filter { item ->
+            val base = HarajConstants.GUEST_CATALOG_LISTINGS.filter { item ->
                 val matchesCat = selectedCategory == "الكل" || item.category == selectedCategory
                 val matchesDist = selectedDistrict == "كل الأحياء" || item.district == selectedDistrict
                 val matchesQuery = q.isEmpty() ||
@@ -270,132 +298,196 @@ private fun HarajGuestShell(
                     item.category.lowercase().contains(q)
                 matchesCat && matchesDist && matchesQuery
             }
+            when (selectedSortMode) {
+                "price_low" -> base.sortedBy { if (it.price <= 0L) Long.MAX_VALUE else it.price }
+                "price_high" -> base.sortedByDescending { it.price }
+                else -> base
+            }
         }
     }
 
-    Scaffold(
-        contentWindowInsets = WindowInsets(0, 0, 0, 0)
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            when (val current = overlay) {
-                is AppOverlay.ListingDetail -> {
-                    val listing = HarajConstants.GUEST_CATALOG_LISTINGS.firstOrNull { it.id == current.listingId }
-                    if (listing != null) {
-                        ListingDetailScreen(
-                            listing = listing,
-                            currentUserId = "",
-                            isGuest = true,
-                            isFavorite = false,
-                            replies = emptyList(),
-                            isBusy = false,
-                            bidAdviceText = bidAdviceText,
-                            bidAdviceBusy = bidAdviceBusy,
-                            bidAdviceError = bidAdviceError,
-                            onBack = {
-                                bidAdviceText = ""
-                                bidAdviceError = null
-                                overlay = AppOverlay.None
-                            },
-                            onRequireAuth = onRequireAuth,
-                            onToggleFavorite = { onRequireAuth("سجّل دخولك لحفظ الإعلان في المفضلة.") },
-                            onStartChat = { onRequireAuth("سجّل دخولك لبدء محادثة مباشرة مع البائع.") },
-                            onPostReply = { _, _, _ -> onRequireAuth("سجّل دخولك لإضافة رد أو سوم على الإعلان.") },
-                            onReportListing = { _, _, _ -> onRequireAuth("سجّل دخولك للإبلاغ عن الإعلان المخالف.") },
-                            onRequestBidAdvice = {
-                                scope.launch {
-                                    bidAdviceBusy = true
-                                    bidAdviceError = null
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = overlay is AppOverlay.None,
+        drawerContent = {
+            HarajDrawerContent(
+                profile = null,
+                userEmail = null,
+                isGuest = true,
+                isAdmin = false,
+                isVerifiedMember = false,
+                themeMode = themeMode,
+                walletPoints = 0L,
+                onChangeTheme = onChangeTheme,
+                onOpenProfile = {
+                    scope.launch { drawerState.close() }
+                    onRequireAuth("سجّل دخولك للوصول إلى ملفك الشخصي ومحفظتك.")
+                },
+                onOpenAdminPanel = {},
+                onAddOfferClick = {
+                    scope.launch { drawerState.close() }
+                    onRequireAuth("سجّل دخولك لإضافة عرض جديد في حراج الأحساء.")
+                },
+                onOpenWallet = {
+                    scope.launch { drawerState.close() }
+                    onRequireAuth("سجّل دخولك لإدارة محفظتك والحصول على 50 نقطة ترحيبية.")
+                },
+                onOpenFavorites = {
+                    scope.launch { drawerState.close() }
+                    onRequireAuth("سجّل دخولك لعرض وحفظ قائمة المفضلة.")
+                },
+                onVerifyAccountToggle = {},
+                onRequestAuth = { msg ->
+                    scope.launch { drawerState.close() }
+                    onRequireAuth(msg)
+                },
+                onSignOutConfirmed = {}
+            )
+        }
+    ) {
+        Scaffold(
+            contentWindowInsets = WindowInsets(0, 0, 0, 0)
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                when (val current = overlay) {
+                    is AppOverlay.ListingDetail -> {
+                        val listing = HarajConstants.GUEST_CATALOG_LISTINGS.firstOrNull { it.id == current.listingId }
+                        if (listing != null) {
+                            ListingDetailScreen(
+                                listing = listing,
+                                currentUserId = "",
+                                isGuest = true,
+                                isFavorite = false,
+                                replies = emptyList(),
+                                isBusy = false,
+                                bidAdviceText = bidAdviceText,
+                                bidAdviceBusy = bidAdviceBusy,
+                                bidAdviceError = bidAdviceError,
+                                onBack = {
                                     bidAdviceText = ""
-                                    aiRepository.streamBidAdvice(listing) { partial ->
-                                        bidAdviceText = partial
-                                    }.onFailure { e ->
-                                        bidAdviceError = e.localizedMessage ?: "تعذر تحليل السعر حالياً."
+                                    bidAdviceError = null
+                                    overlay = AppOverlay.None
+                                },
+                                onRequireAuth = onRequireAuth,
+                                onToggleFavorite = { onRequireAuth("سجّل دخولك لحفظ الإعلان في المفضلة.") },
+                                onStartChat = { onRequireAuth("سجّل دخولك لبدء محادثة مباشرة مع البائع.") },
+                                onPostReply = { _, _, _ -> onRequireAuth("سجّل دخولك لإضافة رد أو سوم على الإعلان.") },
+                                onReportListing = { _, _, _ -> onRequireAuth("سجّل دخولك للإبلاغ عن الإعلان المخالف.") },
+                                onRequestBidAdvice = {
+                                    scope.launch {
+                                        bidAdviceBusy = true
+                                        bidAdviceError = null
+                                        bidAdviceText = ""
+                                        aiRepository.streamBidAdvice(listing) { partial ->
+                                            bidAdviceText = partial
+                                        }.onFailure { e ->
+                                            bidAdviceError = e.localizedMessage ?: "تعذر تحليل السعر حالياً."
+                                        }
+                                        bidAdviceBusy = false
                                     }
-                                    bidAdviceBusy = false
+                                },
+                                onToggleSold = {},
+                                onDeleteListing = {}
+                            )
+                        } else {
+                            overlay = AppOverlay.None
+                        }
+                    }
+
+                    is AppOverlay.AiAssistant -> {
+                        AiAssistantScreen(
+                            messages = aiMessages,
+                            streamingText = aiStreamingText,
+                            isBusy = aiBusy,
+                            errorMessage = aiError,
+                            onBack = { overlay = AppOverlay.None },
+                            onSendMessage = { raw ->
+                                val clean = raw.trim()
+                                if (clean.isNotEmpty() && !aiBusy) {
+                                    val snapshot = aiMessages
+                                    aiMessages = snapshot + AiChatMessage(UUID.randomUUID().toString(), true, clean)
+                                    aiError = null
+                                    aiStreamingText = ""
+                                    aiBusy = true
+                                    scope.launch {
+                                        aiRepository.sendAssistantMessage(snapshot, clean) { partial ->
+                                            aiStreamingText = partial
+                                        }.onSuccess { fullReply ->
+                                            aiMessages = aiMessages + AiChatMessage(UUID.randomUUID().toString(), false, fullReply)
+                                            aiStreamingText = ""
+                                        }.onFailure { e ->
+                                            aiStreamingText = ""
+                                            aiError = e.localizedMessage ?: "تعذر الحصول على رد من المساعد الذكي."
+                                        }
+                                        aiBusy = false
+                                    }
+                                }
+                            }
+                        )
+                    }
+
+                    else -> {
+                        when (activeGuestTab) {
+                            MainTab.NOTIFICATIONS -> NotificationsScreen(
+                                walletLogs = emptyList(),
+                                isGuest = true,
+                                onOpenDrawer = { scope.launch { drawerState.open() } }
+                            )
+                            else -> HomeScreen(
+                                searchQuery = searchQuery,
+                                selectedCategory = selectedCategory,
+                                selectedDistrict = selectedDistrict,
+                                listingsState = UiState.Success(filteredGuestListings),
+                                walletPoints = 0L,
+                                isGuest = true,
+                                banners = displayBanners,
+                                selectedSortMode = selectedSortMode,
+                                nearbyOnly = nearbyOnly,
+                                onSearchQueryChanged = { searchQuery = it },
+                                onCategorySelected = { selectedCategory = it },
+                                onDistrictSelected = {
+                                    selectedDistrict = it
+                                    nearbyOnly = false
+                                },
+                                onSortModeSelected = { selectedSortMode = it },
+                                onToggleNearby = {
+                                    nearbyOnly = !nearbyOnly
+                                    selectedDistrict = if (nearbyOnly) "الهفوف" else "كل الأحياء"
+                                },
+                                onOpenDrawer = { scope.launch { drawerState.open() } },
+                                onListingClick = { item ->
+                                    bidAdviceText = ""
+                                    bidAdviceError = null
+                                    overlay = AppOverlay.ListingDetail(item.id)
+                                },
+                                onOpenAiAssistant = { overlay = AppOverlay.AiAssistant },
+                                onOpenWallet = {
+                                    onRequireAuth("سجّل دخولك للوصول إلى حسابك ومحفظتك والحصول على 50 نقطة ترحيبية.")
+                                }
+                            )
+                        }
+
+                        HarajBottomBar(
+                            activeTab = activeGuestTab,
+                            onSelectTab = { tab ->
+                                when (tab) {
+                                    MainTab.HOME -> activeGuestTab = MainTab.HOME
+                                    MainTab.NOTIFICATIONS -> activeGuestTab = MainTab.NOTIFICATIONS
+                                    MainTab.FAVORITES -> onRequireAuth("سجّل دخولك لعرض وحفظ إعلاناتك المفضلة.")
+                                    MainTab.CHATS -> onRequireAuth("سجّل دخولك للوصول إلى رسائلك مع البائعين والمشترين.")
+                                    MainTab.PROFILE -> onRequireAuth("سجّل دخولك لإدارة حسابك وإعلاناتك ومحفظتك.")
                                 }
                             },
-                            onToggleSold = {},
-                            onDeleteListing = {}
+                            onAddClick = {
+                                onRequireAuth("سجّل دخولك لإضافة عرض جديد في حراج الأحساء وتثبيته في المقدمة.")
+                            },
+                            modifier = Modifier.align(Alignment.BottomCenter)
                         )
-                    } else {
-                        overlay = AppOverlay.None
                     }
-                }
-
-                is AppOverlay.AiAssistant -> {
-                    AiAssistantScreen(
-                        messages = aiMessages,
-                        streamingText = aiStreamingText,
-                        isBusy = aiBusy,
-                        errorMessage = aiError,
-                        onBack = { overlay = AppOverlay.None },
-                        onSendMessage = { raw ->
-                            val clean = raw.trim()
-                            if (clean.isNotEmpty() && !aiBusy) {
-                                val snapshot = aiMessages
-                                aiMessages = snapshot + AiChatMessage(UUID.randomUUID().toString(), true, clean)
-                                aiError = null
-                                aiStreamingText = ""
-                                aiBusy = true
-                                scope.launch {
-                                    aiRepository.sendAssistantMessage(snapshot, clean) { partial ->
-                                        aiStreamingText = partial
-                                    }.onSuccess { fullReply ->
-                                        aiMessages = aiMessages + AiChatMessage(UUID.randomUUID().toString(), false, fullReply)
-                                        aiStreamingText = ""
-                                    }.onFailure { e ->
-                                        aiStreamingText = ""
-                                        aiError = e.localizedMessage ?: "تعذر الحصول على رد من المساعد الذكي."
-                                    }
-                                    aiBusy = false
-                                }
-                            }
-                        }
-                    )
-                }
-
-                else -> {
-                    HomeScreen(
-                        searchQuery = searchQuery,
-                        selectedCategory = selectedCategory,
-                        selectedDistrict = selectedDistrict,
-                        listingsState = UiState.Success(filteredGuestListings),
-                        walletPoints = 0L,
-                        isGuest = true,
-                        banners = displayBanners,
-                        onSearchQueryChanged = { searchQuery = it },
-                        onCategorySelected = { selectedCategory = it },
-                        onDistrictSelected = { selectedDistrict = it },
-                        onListingClick = { item ->
-                            bidAdviceText = ""
-                            bidAdviceError = null
-                            overlay = AppOverlay.ListingDetail(item.id)
-                        },
-                        onOpenAiAssistant = { overlay = AppOverlay.AiAssistant },
-                        onOpenWallet = {
-                            onRequireAuth("سجّل دخولك للوصول إلى حسابك ومحفظتك والحصول على 50 نقطة ترحيبية.")
-                        }
-                    )
-
-                    HarajBottomBar(
-                        activeTab = MainTab.HOME,
-                        onSelectTab = { tab ->
-                            when (tab) {
-                                MainTab.HOME -> Unit
-                                MainTab.FAVORITES -> onRequireAuth("سجّل دخولك لعرض وحفظ إعلاناتك المفضلة.")
-                                MainTab.CHATS -> onRequireAuth("سجّل دخولك للوصول إلى محادثاتك مع البائعين والمشترين.")
-                                MainTab.PROFILE -> onRequireAuth("سجّل دخولك لإدارة حسابك وإعلاناتك ومحفظتك (50 نقطة ترحيبية).")
-                            }
-                        },
-                        onAddClick = {
-                            onRequireAuth("سجّل دخولك لنشر إعلانك في حراج الأحساء وتثبيته في المقدمة.")
-                        },
-                        modifier = Modifier.align(Alignment.BottomCenter)
-                    )
                 }
             }
         }
@@ -407,13 +499,20 @@ private fun HarajMainShell(
     currentUserId: String,
     userEmail: String?,
     initialDraft: PendingProfileDraft,
+    themeMode: AppThemeMode,
+    onChangeTheme: (AppThemeMode) -> Unit,
     onDraftConsumed: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val credentialManager = remember { CredentialManager.create(context) }
     val snackbarHostState = remember { SnackbarHostState() }
     val isAdmin = remember(userEmail) { HarajAdminConfig.isAdminEmail(userEmail) }
+    val prefs = remember { context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE) }
+    var isVerifiedMember by remember(currentUserId) {
+        mutableStateOf(prefs.getBoolean("$KEY_VERIFIED_PREFIX$currentUserId", isAdmin))
+    }
 
     val viewModel: HarajViewModel = viewModel(
         key = currentUserId,
@@ -422,8 +521,7 @@ private fun HarajMainShell(
                 val app = checkNotNull(this[APPLICATION_KEY]) {
                     "APPLICATION_KEY missing from CreationExtras"
                 }
-                val dbId = app.getString(R.string.firestore_database_id)
-                val db = FirebaseFirestore.getInstance(dbId)
+                val db = getConfiguredFirestore(app)
                 HarajViewModel(
                     repository = HarajRepository(db),
                     aiRepository = HarajAiRepository(),
@@ -442,6 +540,8 @@ private fun HarajMainShell(
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
     val selectedDistrict by viewModel.selectedDistrict.collectAsStateWithLifecycle()
+    val selectedSortMode by viewModel.selectedSortMode.collectAsStateWithLifecycle()
+    val nearbyOnly by viewModel.nearbyOnly.collectAsStateWithLifecycle()
     val listingsState by viewModel.listingsState.collectAsStateWithLifecycle()
     val filteredListingsState by viewModel.filteredListings.collectAsStateWithLifecycle()
     val profile by viewModel.profileState.collectAsStateWithLifecycle()
@@ -479,223 +579,289 @@ private fun HarajMainShell(
         if (active.isNotEmpty()) active else HarajConstants.DEFAULT_PROMO_BANNERS
     }
 
-    // Force-update dialog shown to non-admin clients when minVersion > current BuildConfig.VERSION_CODE
     val requiresForceUpdate = !isAdmin && appSettings != null && (appSettings?.minVersion ?: 1L) > BuildConfig.VERSION_CODE
     if (requiresForceUpdate) {
         appSettings?.let { ForceUpdateDialog(settings = it) }
     }
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        contentWindowInsets = WindowInsets(0, 0, 0, 0)
-    ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            when (val current = overlay) {
-                is AppOverlay.AdminPanel -> {
-                    if (isAdmin) {
-                        AdminPanelScreen(
-                            banners = banners,
-                            allListings = allListings,
-                            reports = adminReports,
-                            appSettings = appSettings,
-                            searchedUser = searchedUser,
-                            searchUserMessage = searchUserMessage,
-                            isBusy = isBusy,
-                            onBack = { overlay = AppOverlay.None },
-                            onAddBanner = viewModel::addBanner,
-                            onToggleBannerActive = viewModel::toggleBannerActive,
-                            onDeleteBanner = viewModel::deleteBanner,
-                            onSearchUserByEmail = viewModel::searchUserByEmail,
-                            onTopUpUser = viewModel::adminTopUpUserWallet,
-                            onTogglePinListing = viewModel::adminTogglePinListing,
-                            onDeleteListing = viewModel::adminDeleteListing,
-                            onDeleteReport = viewModel::adminDeleteReport,
-                            onSaveAppSettings = viewModel::saveAppSettings
-                        )
-                    } else {
-                        overlay = AppOverlay.None
-                    }
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        gesturesEnabled = overlay is AppOverlay.None,
+        drawerContent = {
+            HarajDrawerContent(
+                profile = profile,
+                userEmail = userEmail,
+                isGuest = false,
+                isAdmin = isAdmin,
+                isVerifiedMember = isVerifiedMember,
+                themeMode = themeMode,
+                walletPoints = walletPoints,
+                onChangeTheme = onChangeTheme,
+                onOpenProfile = {
+                    scope.launch { drawerState.close() }
+                    activeTab = MainTab.PROFILE
+                },
+                onOpenAdminPanel = {
+                    scope.launch { drawerState.close() }
+                    overlay = AppOverlay.AdminPanel
+                },
+                onAddOfferClick = {
+                    scope.launch { drawerState.close() }
+                    overlay = AppOverlay.AddListing
+                },
+                onOpenWallet = {
+                    scope.launch { drawerState.close() }
+                    activeTab = MainTab.PROFILE
+                },
+                onOpenFavorites = {
+                    scope.launch { drawerState.close() }
+                    activeTab = MainTab.FAVORITES
+                },
+                onVerifyAccountToggle = {
+                    isVerifiedMember = true
+                    prefs.edit().putBoolean("$KEY_VERIFIED_PREFIX$currentUserId", true).apply()
+                },
+                onRequestAuth = {},
+                onSignOutConfirmed = {
+                    scope.launch { drawerState.close() }
+                    performSignOut(credentialManager, scope)
                 }
-
-                is AppOverlay.AddListing -> {
-                    AddListingScreen(
-                        walletPoints = walletPoints,
-                        isBusy = isBusy,
-                        isDraftBusy = draftBusy,
-                        onBack = { overlay = AppOverlay.None },
-                        onGenerateAiDraft = { rawTitle, cat, dist, onDone ->
-                            viewModel.generateAiDraft(rawTitle, cat, dist, onDone)
-                        },
-                        onPublish = { title, desc, price, cat, dist, imgKey, phone, lat, lng, pin, pledged ->
-                            viewModel.publishListing(
-                                title, desc, price, cat, dist, imgKey, phone, lat, lng, pin, pledged
-                            ) { newId ->
-                                viewModel.selectListing(newId)
-                                overlay = AppOverlay.None
-                                activeTab = MainTab.HOME
-                            }
+            )
+        }
+    ) {
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbarHostState) },
+            contentWindowInsets = WindowInsets(0, 0, 0, 0)
+        ) { innerPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                when (val current = overlay) {
+                    is AppOverlay.AdminPanel -> {
+                        if (isAdmin) {
+                            AdminPanelScreen(
+                                banners = banners,
+                                allListings = allListings,
+                                reports = adminReports,
+                                appSettings = appSettings,
+                                searchedUser = searchedUser,
+                                searchUserMessage = searchUserMessage,
+                                isBusy = isBusy,
+                                onBack = { overlay = AppOverlay.None },
+                                onAddBanner = viewModel::addBanner,
+                                onToggleBannerActive = viewModel::toggleBannerActive,
+                                onDeleteBanner = viewModel::deleteBanner,
+                                onSearchUserByEmail = viewModel::searchUserByEmail,
+                                onTopUpUser = viewModel::adminTopUpUserWallet,
+                                onTogglePinListing = viewModel::adminTogglePinListing,
+                                onDeleteListing = viewModel::adminDeleteListing,
+                                onDeleteReport = viewModel::adminDeleteReport,
+                                onSaveAppSettings = viewModel::saveAppSettings
+                            )
+                        } else {
+                            overlay = AppOverlay.None
                         }
-                    )
-                }
+                    }
 
-                is AppOverlay.ListingDetail -> {
-                    val listing = allListings.firstOrNull { it.id == current.listingId }
-                    if (listing != null) {
-                        ListingDetailScreen(
-                            listing = listing,
-                            currentUserId = currentUserId,
-                            isGuest = false,
-                            isFavorite = favoriteIds.contains(listing.id),
-                            replies = replies,
+                    is AppOverlay.AddListing -> {
+                        AddListingScreen(
+                            walletPoints = walletPoints,
                             isBusy = isBusy,
-                            bidAdviceText = bidAdviceText,
-                            bidAdviceBusy = bidAdviceBusy,
-                            bidAdviceError = bidAdviceError,
-                            onBack = {
-                                viewModel.selectListing(null)
-                                overlay = AppOverlay.None
+                            isDraftBusy = draftBusy,
+                            onBack = { overlay = AppOverlay.None },
+                            onGenerateAiDraft = { rawTitle, cat, dist, onDone ->
+                                viewModel.generateAiDraft(rawTitle, cat, dist, onDone)
                             },
-                            onViewed = { viewModel.recordListingView(listing.id) },
-                            onToggleFavorite = { viewModel.toggleFavorite(listing) },
-                            onStartChat = {
-                                viewModel.startChatWithSeller(listing) { convId ->
-                                    overlay = AppOverlay.ChatRoom(convId)
+                            onPublish = { title, desc, price, cat, dist, imgKey, phone, lat, lng, pin, pledged ->
+                                viewModel.publishListing(
+                                    title, desc, price, cat, dist, imgKey, phone, lat, lng, pin, pledged
+                                ) { newId ->
+                                    if (newId != "offline_pending") {
+                                        viewModel.selectListing(newId)
+                                    }
+                                    overlay = AppOverlay.None
+                                    activeTab = MainTab.HOME
                                 }
-                            },
-                            onPostReply = { text, bid, onDone ->
-                                viewModel.postReply(listing, text, bid, onDone)
-                            },
-                            onReportListing = { reason, details, onDone ->
-                                viewModel.reportListing(listing, reason, details, onDone)
-                            },
-                            onRequestBidAdvice = { viewModel.requestBidAdvice(listing) },
-                            onToggleSold = { viewModel.toggleListingSold(listing) },
-                            onDeleteListing = {
-                                viewModel.deleteListing(listing) {
+                            }
+                        )
+                    }
+
+                    is AppOverlay.ListingDetail -> {
+                        val listing = allListings.firstOrNull { it.id == current.listingId }
+                        if (listing != null) {
+                            ListingDetailScreen(
+                                listing = listing,
+                                currentUserId = currentUserId,
+                                isGuest = false,
+                                isFavorite = favoriteIds.contains(listing.id),
+                                replies = replies,
+                                isBusy = isBusy,
+                                bidAdviceText = bidAdviceText,
+                                bidAdviceBusy = bidAdviceBusy,
+                                bidAdviceError = bidAdviceError,
+                                onBack = {
                                     viewModel.selectListing(null)
                                     overlay = AppOverlay.None
+                                },
+                                onViewed = { viewModel.recordListingView(listing.id) },
+                                onToggleFavorite = { viewModel.toggleFavorite(listing) },
+                                onStartChat = {
+                                    viewModel.startChatWithSeller(listing) { convId ->
+                                        overlay = AppOverlay.ChatRoom(convId)
+                                    }
+                                },
+                                onPostReply = { text, bid, onDone ->
+                                    viewModel.postReply(listing, text, bid, onDone)
+                                },
+                                onReportListing = { reason, details, onDone ->
+                                    viewModel.reportListing(listing, reason, details, onDone)
+                                },
+                                onRequestBidAdvice = { viewModel.requestBidAdvice(listing) },
+                                onToggleSold = { viewModel.toggleListingSold(listing) },
+                                onDeleteListing = {
+                                    viewModel.deleteListing(listing) {
+                                        viewModel.selectListing(null)
+                                        overlay = AppOverlay.None
+                                    }
                                 }
-                            }
-                        )
-                    } else {
-                        overlay = AppOverlay.None
+                            )
+                        } else {
+                            overlay = AppOverlay.None
+                        }
                     }
-                }
 
-                is AppOverlay.ChatRoom -> {
-                    val conv = conversations.firstOrNull { it.id == current.conversationId }
-                    if (conv != null) {
-                        ChatRoomScreen(
-                            conversation = conv,
-                            messages = activeMessages,
-                            currentUserId = currentUserId,
-                            onBack = {
-                                viewModel.selectConversation(null)
-                                overlay = AppOverlay.None
-                                activeTab = MainTab.CHATS
-                            },
-                            onSendMessage = { txt, onSent ->
-                                viewModel.sendChatMessage(conv, txt, onSent)
-                            }
-                        )
-                    } else {
-                        overlay = AppOverlay.None
+                    is AppOverlay.ChatRoom -> {
+                        val conv = conversations.firstOrNull { it.id == current.conversationId }
+                        if (conv != null) {
+                            ChatRoomScreen(
+                                conversation = conv,
+                                messages = activeMessages,
+                                currentUserId = currentUserId,
+                                onBack = {
+                                    viewModel.selectConversation(null)
+                                    overlay = AppOverlay.None
+                                    activeTab = MainTab.CHATS
+                                },
+                                onSendMessage = { txt, onSent ->
+                                    viewModel.sendChatMessage(conv, txt, onSent)
+                                }
+                            )
+                        } else {
+                            overlay = AppOverlay.None
+                        }
                     }
-                }
 
-                is AppOverlay.AiAssistant -> {
-                    AiAssistantScreen(
-                        messages = aiMessages,
-                        streamingText = aiStreamingText,
-                        isBusy = aiBusy,
-                        errorMessage = aiError,
-                        onBack = { overlay = AppOverlay.None },
-                        onSendMessage = { viewModel.sendAiMessage(it) }
-                    )
-                }
-
-                is AppOverlay.None -> {
-                    when (activeTab) {
-                        MainTab.HOME -> HomeScreen(
-                            searchQuery = searchQuery,
-                            selectedCategory = selectedCategory,
-                            selectedDistrict = selectedDistrict,
-                            listingsState = filteredListingsState,
-                            walletPoints = walletPoints,
-                            isGuest = false,
-                            banners = homeBanners,
-                            onSearchQueryChanged = viewModel::onSearchQueryChanged,
-                            onCategorySelected = viewModel::onCategorySelected,
-                            onDistrictSelected = viewModel::onDistrictSelected,
-                            onListingClick = { item ->
-                                viewModel.selectListing(item.id)
-                                overlay = AppOverlay.ListingDetail(item.id)
-                            },
-                            onOpenAiAssistant = { overlay = AppOverlay.AiAssistant },
-                            onOpenWallet = { activeTab = MainTab.PROFILE }
-                        )
-
-                        MainTab.FAVORITES -> FavoritesScreen(
-                            favorites = favorites,
-                            allListings = allListings,
-                            onListingClick = { item ->
-                                viewModel.selectListing(item.id)
-                                overlay = AppOverlay.ListingDetail(item.id)
-                            }
-                        )
-
-                        MainTab.CHATS -> ChatsScreen(
-                            conversations = conversations,
-                            currentUserId = currentUserId,
-                            onConversationClick = { conv ->
-                                viewModel.selectConversation(conv.id)
-                                overlay = AppOverlay.ChatRoom(conv.id)
-                            }
-                        )
-
-                        MainTab.PROFILE -> ProfileWalletScreen(
-                            profile = profile,
-                            userEmail = userEmail,
-                            walletLogs = walletLogs,
-                            myListings = allListings.filter { it.userId == currentUserId },
-                            isBusy = isBusy,
-                            onTopUpPoints = viewModel::topUpWallet,
-                            onUpdateProfile = viewModel::updateProfile,
-                            onListingClick = { item ->
-                                viewModel.selectListing(item.id)
-                                overlay = AppOverlay.ListingDetail(item.id)
-                            },
-                            onEditListing = { item, title, desc, price, dist, onDone ->
-                                viewModel.updateListingDetails(item, title, desc, price, dist, onDone)
-                            },
-                            onPinListing = { item -> viewModel.pinExistingListing(item) },
-                            onToggleListingSold = { item -> viewModel.toggleListingSold(item) },
-                            onDeleteListing = { item -> viewModel.deleteListing(item) {} },
-                            isAdmin = isAdmin,
-                            onOpenAdminPanel = { overlay = AppOverlay.AdminPanel },
-                            onOpenAiAssistant = { overlay = AppOverlay.AiAssistant },
-                            onSignOut = {
-                                performSignOut(credentialManager, scope)
-                            }
+                    is AppOverlay.AiAssistant -> {
+                        AiAssistantScreen(
+                            messages = aiMessages,
+                            streamingText = aiStreamingText,
+                            isBusy = aiBusy,
+                            errorMessage = aiError,
+                            onBack = { overlay = AppOverlay.None },
+                            onSendMessage = { viewModel.sendAiMessage(it) }
                         )
                     }
 
-                    HarajBottomBar(
-                        activeTab = activeTab,
-                        onSelectTab = { activeTab = it },
-                        onAddClick = { overlay = AppOverlay.AddListing },
-                        modifier = Modifier.align(Alignment.BottomCenter)
-                    )
+                    is AppOverlay.None -> {
+                        when (activeTab) {
+                            MainTab.HOME -> HomeScreen(
+                                searchQuery = searchQuery,
+                                selectedCategory = selectedCategory,
+                                selectedDistrict = selectedDistrict,
+                                listingsState = filteredListingsState,
+                                walletPoints = walletPoints,
+                                isGuest = false,
+                                banners = homeBanners,
+                                selectedSortMode = selectedSortMode,
+                                nearbyOnly = nearbyOnly,
+                                onSearchQueryChanged = viewModel::onSearchQueryChanged,
+                                onCategorySelected = viewModel::onCategorySelected,
+                                onDistrictSelected = viewModel::onDistrictSelected,
+                                onSortModeSelected = viewModel::onSortModeSelected,
+                                onToggleNearby = {
+                                    viewModel.toggleNearbyOnly(profile?.defaultDistrict?.ifBlank { "الهفوف" } ?: "الهفوف")
+                                },
+                                onOpenDrawer = { scope.launch { drawerState.open() } },
+                                onListingClick = { item ->
+                                    viewModel.selectListing(item.id)
+                                    overlay = AppOverlay.ListingDetail(item.id)
+                                },
+                                onOpenAiAssistant = { overlay = AppOverlay.AiAssistant },
+                                onOpenWallet = { activeTab = MainTab.PROFILE }
+                            )
+
+                            MainTab.FAVORITES -> FavoritesScreen(
+                                favorites = favorites,
+                                allListings = allListings,
+                                onListingClick = { item ->
+                                    viewModel.selectListing(item.id)
+                                    overlay = AppOverlay.ListingDetail(item.id)
+                                },
+                                onOpenDrawer = { scope.launch { drawerState.open() } }
+                            )
+
+                            MainTab.NOTIFICATIONS -> NotificationsScreen(
+                                walletLogs = walletLogs,
+                                isGuest = false,
+                                onOpenDrawer = { scope.launch { drawerState.open() } }
+                            )
+
+                            MainTab.CHATS -> ChatsScreen(
+                                conversations = conversations,
+                                currentUserId = currentUserId,
+                                onConversationClick = { conv ->
+                                    viewModel.selectConversation(conv.id)
+                                    overlay = AppOverlay.ChatRoom(conv.id)
+                                },
+                                onOpenDrawer = { scope.launch { drawerState.open() } }
+                            )
+
+                            MainTab.PROFILE -> ProfileWalletScreen(
+                                profile = profile,
+                                userEmail = userEmail,
+                                walletLogs = walletLogs,
+                                myListings = allListings.filter { it.userId == currentUserId },
+                                isBusy = isBusy,
+                                onTopUpPoints = viewModel::topUpWallet,
+                                onUpdateProfile = viewModel::updateProfile,
+                                onListingClick = { item ->
+                                    viewModel.selectListing(item.id)
+                                    overlay = AppOverlay.ListingDetail(item.id)
+                                },
+                                onEditListing = { item, title, desc, price, dist, onDone ->
+                                    viewModel.updateListingDetails(item, title, desc, price, dist, onDone)
+                                },
+                                onPinListing = { item -> viewModel.pinExistingListing(item) },
+                                onToggleListingSold = { item -> viewModel.toggleListingSold(item) },
+                                onDeleteListing = { item -> viewModel.deleteListing(item) {} },
+                                isAdmin = isAdmin,
+                                onOpenAdminPanel = { overlay = AppOverlay.AdminPanel },
+                                onOpenAiAssistant = { overlay = AppOverlay.AiAssistant },
+                                onSignOut = {
+                                    performSignOut(credentialManager, scope)
+                                }
+                            )
+                        }
+
+                        HarajBottomBar(
+                            activeTab = activeTab,
+                            onSelectTab = { activeTab = it },
+                            onAddClick = { overlay = AppOverlay.AddListing },
+                            modifier = Modifier.align(Alignment.BottomCenter)
+                        )
+                    }
                 }
             }
         }
     }
 }
 
+/**
+ * Official Haraj Bottom Navigation Bar (RTL right-to-left order):
+ * الرئيسية | المفضلة | زر (+) بارز بالمنتصف | الإشعارات | الرسائل
+ */
 @Composable
 private fun HarajBottomBar(
     activeTab: MainTab,
@@ -704,17 +870,16 @@ private fun HarajBottomBar(
     modifier: Modifier = Modifier
 ) {
     Surface(
-        color = Color.White,
+        color = MaterialTheme.colorScheme.surface,
         shadowElevation = 10.dp,
-        modifier = modifier
-            .fillMaxWidth()
+        modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(1.dp)
-                    .background(HarajDivider)
+                    .height(0.8.dp)
+                    .background(MaterialTheme.colorScheme.outline)
             )
             Row(
                 modifier = Modifier
@@ -742,7 +907,7 @@ private fun HarajBottomBar(
                     onClick = { onSelectTab(MainTab.FAVORITES) }
                 )
 
-                // Center "+ أضف إعلانك" prominent button
+                // Prominent center blue "+" button
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
@@ -753,7 +918,7 @@ private fun HarajBottomBar(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(50.dp)
+                            .size(52.dp)
                             .shadow(6.dp, CircleShape)
                             .clip(CircleShape)
                             .background(HarajBlue),
@@ -761,36 +926,36 @@ private fun HarajBottomBar(
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Add,
-                            contentDescription = "أضف إعلانك",
+                            contentDescription = "أضف عرض",
                             tint = Color.White,
-                            modifier = Modifier.size(28.dp)
+                            modifier = Modifier.size(30.dp)
                         )
                     }
                     Spacer(Modifier.height(2.dp))
                     Text(
-                        text = "أضف إعلانك",
+                        text = "أضف عرض",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = HarajBlue
+                        color = MaterialTheme.colorScheme.primary
                     )
                 }
 
                 BottomNavItem(
-                    label = "المحادثات",
+                    label = "الإشعارات",
+                    selected = activeTab == MainTab.NOTIFICATIONS,
+                    selectedIcon = Icons.Filled.Notifications,
+                    unselectedIcon = Icons.Outlined.Notifications,
+                    testTag = "nav_notifications",
+                    onClick = { onSelectTab(MainTab.NOTIFICATIONS) }
+                )
+
+                BottomNavItem(
+                    label = "الرسائل",
                     selected = activeTab == MainTab.CHATS,
                     selectedIcon = Icons.Filled.Forum,
                     unselectedIcon = Icons.Outlined.Forum,
                     testTag = "nav_chats",
                     onClick = { onSelectTab(MainTab.CHATS) }
-                )
-
-                BottomNavItem(
-                    label = "حسابي",
-                    selected = activeTab == MainTab.PROFILE,
-                    selectedIcon = Icons.Filled.AccountCircle,
-                    unselectedIcon = Icons.Outlined.AccountCircle,
-                    testTag = "nav_profile",
-                    onClick = { onSelectTab(MainTab.PROFILE) }
                 )
             }
         }
@@ -806,7 +971,7 @@ private fun BottomNavItem(
     testTag: String,
     onClick: () -> Unit
 ) {
-    val tint = if (selected) HarajBlue else HarajTextSecondary
+    val tint = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -828,7 +993,8 @@ private fun BottomNavItem(
             text = label,
             style = MaterialTheme.typography.labelSmall,
             color = tint,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1
         )
     }
 }
