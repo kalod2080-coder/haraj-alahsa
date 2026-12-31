@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Official Android App
 
 on:
   workflow_dispatch:
@@ -13,26 +13,29 @@ jobs:
         with:
           java-version: '21'
           distribution: 'temurin'
-      - name: Cache Fixed Keystore
-        id: cache-keystore
-        uses: actions/cache@v4
-        with:
-          path: debug.keystore
-          key: haraj-alahsa-fixed-keystore-v1
-      - name: Generate Keystore if Not Cached
+      - name: Setup Official Keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
-          if [ ! -f debug.keystore ]; then
-            keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > debug.keystore
+            echo "✅ تم تحميل التوقيع الرسمي الدائم بنجاح!"
+          else
+            keytool -genkey -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Haraj AlAhsa,O=Haraj AlAhsa,C=SA"
+            echo "=== انسخ هذا النص الطويل بالكامل واحفظه في GitHub Secret باسم KEYSTORE_BASE64 ==="
+            base64 -w 0 debug.keystore
+            echo ""
+            echo "=========================================================================="
           fi
           keytool -list -v -keystore debug.keystore -alias androiddebugkey -storepass android
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '9.3.1'
-      - name: Build Debug APK
+      - name: Build Official APK
         run: gradle assembleDebug
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: haraj-alahsa-apk
+          name: haraj-alahsa-official
           path: app/build/outputs/apk/debug/app-debug.apk
