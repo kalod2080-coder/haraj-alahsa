@@ -29,7 +29,8 @@ data class AdminCustomerAlert(
     val email: String,
     val registeredAtText: String,
     val timestampMs: Long,
-    val isUnread: Boolean = true
+    val isUnread: Boolean = true,
+    val title: String = AdminNotificationHelper.NEW_CUSTOMER_TITLE
 )
 
 object AdminNotificationHelper {
@@ -42,7 +43,7 @@ object AdminNotificationHelper {
     private const val KEY_ALERTS_PREFIX = "alerts_"
     private const val MAX_STORED_ALERTS = 50
 
-    const val NEW_CUSTOMER_TITLE = "عميل جديد انضم لحراج الأحساء 🎉"
+    const val NEW_CUSTOMER_TITLE = "دخول عميل في حراج الأحساء 🔔"
 
     private val dateTimeFormat = SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.US)
 

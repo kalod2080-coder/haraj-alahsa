@@ -276,5 +276,36 @@ test("Unified users profile fields and admin_notifications real-time rules", asy
   // Admin can list and mark notifications as read
   await assertSucceeds(adminDb.collection("admin_notifications").get());
   await assertSucceeds(adminDb.collection("admin_notifications").doc("notif_alice_1").update({ isRead: true }));
+
+  // Epoch-ms lastLoginAt & timestamp via SetOptions.merge()
+  const nowMs = Date.now();
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).set(
+      {
+        uid: BOB_UID,
+        userId: BOB_UID,
+        name: "سالم الأحسائي",
+        displayName: "سالم الأحسائي",
+        phone: "0509876543",
+        email: "bob@example.com",
+        points: 50,
+        walletPoints: 50,
+        lastLoginAt: nowMs,
+      },
+      { merge: true }
+    )
+  );
+  await assertSucceeds(
+    bobDb.collection("admin_notifications").doc("notif_bob_ms").set({
+      userId: BOB_UID,
+      title: "دخول عميل في حراج الأحساء 🔔",
+      body: "العميل: سالم الأحسائي - الجوال: 0509876543",
+      userName: "سالم الأحسائي",
+      userPhone: "0509876543",
+      userEmail: "bob@example.com",
+      timestamp: nowMs,
+      isRead: false,
+    })
+  );
 });
 

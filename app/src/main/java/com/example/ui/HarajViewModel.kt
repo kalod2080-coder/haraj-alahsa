@@ -325,10 +325,16 @@ class HarajViewModel(
     private val _adminUsersLoaded = MutableStateFlow(false)
     val adminUsersLoaded: StateFlow<Boolean> = _adminUsersLoaded.asStateFlow()
 
-    val adminUsers: StateFlow<List<UserProfile>> = if (isAdmin) {
+    private val _isRefreshingUsers = MutableStateFlow(false)
+    val isRefreshingUsers: StateFlow<Boolean> = _isRefreshingUsers.asStateFlow()
+
+    private val _manualUsers = MutableStateFlow<List<UserProfile>?>(null)
+
+    private val liveAdminUsers: StateFlow<List<UserProfile>> = if (isAdmin) {
         repository.observeAllUsers()
             .map { list ->
                 _adminUsersLoaded.value = true
+                _manualUsers.value = null
                 list
             }
             .catch { error ->
@@ -337,6 +343,7 @@ class HarajViewModel(
                     .firstOrNull()
                 if (fsError == null && error is CancellationException) throw error
                 Log.w(TAG, "Error observing admin users", fsError ?: error)
+                _adminUsersLoaded.value = true
                 emit(emptyList())
             }
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
@@ -344,8 +351,21 @@ class HarajViewModel(
         MutableStateFlow<List<UserProfile>>(emptyList()).asStateFlow()
     }
 
-    val adminNotifications: StateFlow<List<AdminNotification>> = if (isAdmin) {
+    val adminUsers: StateFlow<List<UserProfile>> = combine(
+        liveAdminUsers,
+        _manualUsers
+    ) { live, manual ->
+        manual ?: live
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    private val _manualNotifications = MutableStateFlow<List<AdminNotification>?>(null)
+
+    private val liveAdminNotifications: StateFlow<List<AdminNotification>> = if (isAdmin) {
         repository.observeAdminNotifications()
+            .map { list ->
+                _manualNotifications.value = null
+                list
+            }
             .catch { error ->
                 val fsError = generateSequence(error) { it.cause }
                     .filterIsInstance<FirebaseFirestoreException>()
@@ -358,6 +378,13 @@ class HarajViewModel(
     } else {
         MutableStateFlow<List<AdminNotification>>(emptyList()).asStateFlow()
     }
+
+    val adminNotifications: StateFlow<List<AdminNotification>> = combine(
+        liveAdminNotifications,
+        _manualNotifications
+    ) { live, manual ->
+        manual ?: live
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
     // --- Admin User Search State ---
     private val _searchedUser = MutableStateFlow<UserProfile?>(null)
@@ -769,6 +796,26 @@ class HarajViewModel(
         if (!isAdmin || notifId.isBlank()) return
         viewModelScope.launch {
             repository.markAdminNotificationRead(notifId)
+        }
+    }
+
+    fun refreshAdminCustomers() {
+        if (!isAdmin || _isRefreshingUsers.value) return
+        viewModelScope.launch {
+            _isRefreshingUsers.value = true
+            val usersRes = repository.refreshAllUsersFromServer()
+            val notifsRes = repository.refreshAdminNotificationsFromServer()
+            usersRes.onSuccess { list ->
+                _adminUsersLoaded.value = true
+                _manualUsers.value = list
+                _events.tryEmit("تم تحديث قائمة العملاء (${list.size} عميل) 🔄")
+            }.onFailure { e ->
+                _events.tryEmit("تعذر التحديث من الخادم: ${e.localizedMessage ?: "تحقق من الاتصال"}")
+            }
+            notifsRes.onSuccess { list ->
+                _manualNotifications.value = list
+            }
+            _isRefreshingUsers.value = false
         }
     }
 

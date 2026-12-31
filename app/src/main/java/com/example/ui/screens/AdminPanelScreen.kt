@@ -134,6 +134,8 @@ fun AdminPanelScreen(
     onUpdateTransferStatus: (transferId: String, status: String) -> Unit = { _, _ -> },
     customers: List<UserProfile> = emptyList(),
     customersLoaded: Boolean = false,
+    isRefreshingCustomers: Boolean = false,
+    onRefreshCustomers: () -> Unit = {},
     hasNotificationPermission: Boolean = true,
     onRequestNotificationPermission: () -> Unit = {},
     onSelectUserForTopUp: (UserProfile) -> Unit = {}
@@ -238,6 +240,8 @@ fun AdminPanelScreen(
             0 -> AdminCustomersSection(
                 customers = customers,
                 isLoaded = customersLoaded,
+                isRefreshing = isRefreshingCustomers,
+                onRefresh = onRefreshCustomers,
                 hasNotificationPermission = hasNotificationPermission,
                 onRequestNotificationPermission = onRequestNotificationPermission,
                 onTopUpCustomerClick = { customer ->

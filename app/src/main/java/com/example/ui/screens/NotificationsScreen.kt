@@ -99,10 +99,9 @@ fun NotificationsScreen(
                     NotificationItemCard(
                         icon = Icons.Filled.PersonAdd,
                         iconTint = HarajPriceGreen,
-                        title = AdminNotificationHelper.NEW_CUSTOMER_TITLE,
+                        title = alert.title.ifBlank { AdminNotificationHelper.NEW_CUSTOMER_TITLE },
                         body = buildString {
-                            append("الاسم: ${alert.customerName}\n")
-                            append("الجوال: $phoneLabel")
+                            append("العميل: ${alert.customerName} - الجوال: $phoneLabel")
                             if (alert.email.isNotBlank()) append("\nالبريد: ${alert.email}")
                         },
                         time = alert.registeredAtText

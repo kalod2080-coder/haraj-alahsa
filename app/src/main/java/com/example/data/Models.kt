@@ -4,6 +4,7 @@ import androidx.annotation.Keep
 import com.example.R
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.IgnoreExtraProperties
 import com.google.firebase.firestore.PropertyName
 import com.google.firebase.firestore.ServerTimestamp
@@ -322,19 +323,26 @@ data class UserProfile(
     val verified: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null,
-    @ServerTimestamp val lastLoginAt: Timestamp? = null
+    @ServerTimestamp val lastLoginAt: Timestamp? = null,
+    val lastLoginAtMillis: Long = 0L,
+    val createdAtMillis: Long = 0L
 ) {
     fun effectiveUid(): String = id.ifBlank { uid.ifBlank { userId } }
 
-    fun effectiveName(): String = displayName.ifBlank { name }.ifBlank { "عضو حراج الأحساء" }
+    fun effectiveName(): String = displayName.ifBlank { name }.ifBlank { email.substringBefore("@").ifBlank { "عضو حراج الأحساء" } }
 
     fun effectivePoints(): Long = points ?: walletPoints
 
-    fun effectiveLastLoginMs(): Long =
-        lastLoginAt?.toDate()?.time
-            ?: updatedAt?.toDate()?.time
+    fun effectiveCreatedAtMs(): Long =
+        createdAtMillis.takeIf { it > 0L }
             ?: createdAt?.toDate()?.time
             ?: 0L
+
+    fun effectiveLastLoginMs(): Long =
+        lastLoginAtMillis.takeIf { it > 0L }
+            ?: lastLoginAt?.toDate()?.time
+            ?: updatedAt?.toDate()?.time
+            ?: effectiveCreatedAtMs()
 
     fun completionPercent(): Int {
         var score = 20 // basic account created
@@ -344,6 +352,53 @@ data class UserProfile(
         if (defaultDistrict.isNotBlank()) score += 10
         if (verified || bio.isNotBlank()) score += 10
         return score.coerceIn(0, 100)
+    }
+
+    companion object {
+        private fun readMillis(raw: Any?): Pair<Timestamp?, Long> = when (raw) {
+            is Timestamp -> raw to raw.toDate().time
+            is Number -> {
+                val ms = raw.toLong()
+                if (ms > 0L) Timestamp(ms / 1000L, ((ms % 1000L) * 1_000_000L).toInt()) to ms else null to 0L
+            }
+            else -> null to 0L
+        }
+
+        fun fromSnapshot(doc: DocumentSnapshot): UserProfile {
+            val data = doc.data ?: return UserProfile(id = doc.id, userId = doc.id, uid = doc.id)
+            val (createdTs, createdMs) = readMillis(data["createdAt"])
+            val (updatedTs, _) = readMillis(data["updatedAt"])
+            val (lastLoginTs, lastLoginMs) = readMillis(data["lastLoginAt"])
+            val walletPts = (data["walletPoints"] as? Number)?.toLong()
+                ?: (data["points"] as? Number)?.toLong()
+                ?: 50L
+            val pts = (data["points"] as? Number)?.toLong() ?: walletPts
+            val uidStr = (data["uid"] as? String).orEmpty()
+                .ifBlank { (data["userId"] as? String).orEmpty() }
+                .ifBlank { doc.id }
+            val nameStr = (data["name"] as? String).orEmpty()
+                .ifBlank { (data["displayName"] as? String).orEmpty() }
+            val displayStr = (data["displayName"] as? String).orEmpty().ifBlank { nameStr }
+            return UserProfile(
+                id = doc.id,
+                userId = (data["userId"] as? String).orEmpty().ifBlank { uidStr },
+                uid = uidStr,
+                displayName = displayStr,
+                name = nameStr,
+                email = (data["email"] as? String).orEmpty(),
+                walletPoints = walletPts,
+                points = pts,
+                phone = (data["phone"] as? String).orEmpty(),
+                defaultDistrict = (data["defaultDistrict"] as? String).orEmpty().ifBlank { "الهفوف" },
+                bio = (data["bio"] as? String).orEmpty(),
+                verified = (data["verified"] as? Boolean) ?: false,
+                createdAt = createdTs,
+                updatedAt = updatedTs,
+                lastLoginAt = lastLoginTs,
+                lastLoginAtMillis = lastLoginMs,
+                createdAtMillis = createdMs
+            )
+        }
     }
 }
 
@@ -358,8 +413,41 @@ data class AdminNotification(
     val userPhone: String = "",
     val userEmail: String = "",
     @ServerTimestamp val timestamp: Timestamp? = null,
+    val timestampMillis: Long = 0L,
     @get:PropertyName("isRead") @PropertyName("isRead") val isRead: Boolean = false
-)
+) {
+    fun effectiveTimestampMs(): Long =
+        timestampMillis.takeIf { it > 0L }
+            ?: timestamp?.toDate()?.time
+            ?: 0L
+
+    companion object {
+        fun fromSnapshot(doc: DocumentSnapshot): AdminNotification {
+            val data = doc.data ?: return AdminNotification(id = doc.id)
+            val rawTs = data["timestamp"]
+            val (tsObj, tsMs) = when (rawTs) {
+                is Timestamp -> rawTs to rawTs.toDate().time
+                is Number -> {
+                    val ms = rawTs.toLong()
+                    if (ms > 0L) Timestamp(ms / 1000L, ((ms % 1000L) * 1_000_000L).toInt()) to ms else null to 0L
+                }
+                else -> null to 0L
+            }
+            return AdminNotification(
+                id = doc.id,
+                userId = (data["userId"] as? String).orEmpty(),
+                title = (data["title"] as? String).orEmpty(),
+                body = (data["body"] as? String).orEmpty(),
+                userName = (data["userName"] as? String).orEmpty(),
+                userPhone = (data["userPhone"] as? String).orEmpty(),
+                userEmail = (data["userEmail"] as? String).orEmpty(),
+                timestamp = tsObj,
+                timestampMillis = tsMs,
+                isRead = (data["isRead"] as? Boolean) ?: false
+            )
+        }
+    }
+}
 
 @Keep
 @IgnoreExtraProperties

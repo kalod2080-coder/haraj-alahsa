@@ -11,6 +11,7 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.Query
+import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
@@ -24,7 +25,7 @@ class HarajRepository(
     private val auth: FirebaseAuth = Firebase.auth
 ) {
     companion object {
-        private const val ADMIN_NOTIF_DEDUPE_MS = 15_000L
+        private const val ADMIN_NOTIF_DEDUPE_MS = 5_000L
         private val lastNotifiedByUid = mutableMapOf<String, Long>()
 
         private fun shouldEmitAdminNotification(uid: String): Boolean {
@@ -63,7 +64,7 @@ class HarajRepository(
         db.collection("users").document(userId)
             .snapshots()
             .map { snap ->
-                snap.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                if (snap.exists()) UserProfile.fromSnapshot(snap) else null
             }
 
     fun observeWalletLogs(userId: String): Flow<List<WalletLog>> =
@@ -115,7 +116,10 @@ class HarajRepository(
 
     // --- Initial Profile & Marketplace Seed ---
 
-    suspend fun ensureProfileAndSeedMarketplace(pendingDraft: PendingProfileDraft = PendingProfileDraft()): Result<Unit> {
+    suspend fun ensureProfileAndSeedMarketplace(
+        pendingDraft: PendingProfileDraft = PendingProfileDraft(),
+        emitNotification: Boolean = true
+    ): Result<Unit> {
         var path = "users"
         return try {
             val uid = requireUserId()
@@ -130,97 +134,79 @@ class HarajRepository(
                 if (isOfflineOrTransientError(e)) {
                     runCatching { userRef.get(Source.CACHE).await() }.getOrNull()
                 } else {
-                    throw e
+                    null
                 }
             }
-            if (userSnap == null) {
-                // Client is offline with empty cache: gracefully skip remote seed for now
-                return Result.success(Unit)
-            }
-            val isNewUser = !userSnap.exists()
-            var notifName = pendingDraft.displayName.trim().ifBlank { currentDisplayName() }.take(80)
-            var notifPhone = pendingDraft.phone.trim().take(20)
 
+            val isNewUser = userSnap == null || !userSnap.exists()
+            val existingName = userSnap?.let {
+                it.getString("name").orEmpty().ifBlank { it.getString("displayName").orEmpty() }
+            }.orEmpty()
+            val existingPhone = userSnap?.getString("phone").orEmpty()
+            val existingPoints = userSnap?.let {
+                (it.data?.get("walletPoints") as? Number)?.toLong()
+                    ?: (it.data?.get("points") as? Number)?.toLong()
+            } ?: 50L
+
+            val chosenName = pendingDraft.displayName.trim()
+                .ifBlank { existingName }
+                .ifBlank { currentDisplayName() }
+                .take(80)
+            val chosenPhone = pendingDraft.phone.trim()
+                .ifBlank { existingPhone }
+                .take(24)
+            val nowMs = System.currentTimeMillis()
+
+            val userData = mutableMapOf<String, Any>(
+                "uid" to uid,
+                "userId" to uid,
+                "name" to chosenName,
+                "displayName" to chosenName,
+                "points" to existingPoints,
+                "walletPoints" to existingPoints,
+                "lastLoginAt" to nowMs,
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (userEmail.isNotBlank()) {
+                userData["email"] = userEmail.take(160)
+            }
+            if (chosenPhone.isNotBlank()) {
+                userData["phone"] = chosenPhone
+            }
             if (isNewUser) {
-                val chosenName = notifName
-                val profilePayload = mutableMapOf<String, Any>(
-                    "userId" to uid,
-                    "uid" to uid,
-                    "displayName" to chosenName,
-                    "name" to chosenName,
-                    "walletPoints" to 50L,
-                    "points" to 50L,
-                    "defaultDistrict" to "الهفوف",
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                    "lastLoginAt" to FieldValue.serverTimestamp()
-                )
-                if (userEmail.isNotBlank()) {
-                    profilePayload["email"] = userEmail.take(160)
-                }
-                if (notifPhone.isNotBlank()) {
-                    profilePayload["phone"] = notifPhone
-                }
-                val logRef = userRef.collection("wallet_logs").document("welcome_${uid.take(12)}")
-                val batch = db.batch()
-                batch.set(userRef, profilePayload)
-                batch.set(
-                    logRef,
-                    mapOf(
-                        "userId" to uid,
-                        "title" to "رصيد ترحيبي عند انضمامك لحراج الأحساء",
-                        "delta" to 50L,
-                        "createdAt" to FieldValue.serverTimestamp()
-                    )
-                )
-                try {
-                    batch.commit().await()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    if (!isOfflineOrTransientError(e)) throw e
-                }
-            } else {
-                val existingName = userSnap.getString("name").orEmpty()
-                    .ifBlank { userSnap.getString("displayName").orEmpty() }
-                val existingPhone = userSnap.getString("phone").orEmpty()
-                val existingEmail = userSnap.getString("email").orEmpty()
-                val existingPoints = userSnap.getLong("walletPoints") ?: userSnap.getLong("points") ?: 50L
+                userData["defaultDistrict"] = "الهفوف"
+                userData["createdAt"] = FieldValue.serverTimestamp()
+            }
 
-                notifName = pendingDraft.displayName.trim().ifBlank { existingName }.ifBlank { currentDisplayName() }.take(80)
-                notifPhone = pendingDraft.phone.trim().ifBlank { existingPhone }.take(20)
+            try {
+                userRef.set(userData, SetOptions.merge()).await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (!isOfflineOrTransientError(e)) throw e
+            }
 
-                val needsEmailBackfill = userEmail.isNotBlank() && existingEmail != userEmail
-                val updates = mutableMapOf<String, Any>(
-                    "uid" to uid,
-                    "displayName" to notifName,
-                    "name" to notifName,
-                    "points" to existingPoints,
-                    "updatedAt" to FieldValue.serverTimestamp(),
-                    "lastLoginAt" to FieldValue.serverTimestamp()
-                )
-                if (notifPhone.isNotBlank()) {
-                    updates["phone"] = notifPhone
-                }
-                if (needsEmailBackfill) {
-                    updates["email"] = userEmail.take(160)
-                }
-                try {
-                    userRef.update(updates).await()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    if (!isOfflineOrTransientError(e)) throw e
+            if (isNewUser && userSnap != null && !userSnap.exists()) {
+                runCatching {
+                    userRef.collection("wallet_logs").document("welcome_${uid.take(12)}").set(
+                        mapOf(
+                            "userId" to uid,
+                            "title" to "رصيد ترحيبي عند انضمامك لحراج الأحساء",
+                            "delta" to 50L,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
                 }
             }
 
-            // Emit real-time admin notification to Firestore for owners on every non-admin signup/login
-            if (!HarajAdminConfig.isAdminEmail(userEmail) && shouldEmitAdminNotification(uid)) {
+            // Always record a live admin notification document on every signup/login (no exclusions)
+            if (emitNotification && shouldEmitAdminNotification(uid)) {
                 emitAdminNotification(
                     uid = uid,
-                    userName = notifName,
-                    userPhone = notifPhone,
-                    userEmail = userEmail
+                    userName = chosenName,
+                    userPhone = chosenPhone,
+                    userEmail = userEmail,
+                    nowMs = nowMs
                 )
             }
 
@@ -839,23 +825,23 @@ class HarajRepository(
         uid: String,
         userName: String,
         userPhone: String,
-        userEmail: String
+        userEmail: String,
+        nowMs: Long = System.currentTimeMillis()
     ) {
-        val notifId = "notif_${UUID.randomUUID().toString().replace("-", "").take(16)}"
-        val safeName = userName.trim().ifBlank { "عميل جديد" }.take(80)
+        val notifId = "notif_${nowMs}_${UUID.randomUUID().toString().replace("-", "").take(8)}"
+        val safeName = userName.trim().ifBlank { userEmail.ifBlank { "عميل جديد" } }.take(80)
         val safePhone = userPhone.trim().take(24)
         val safeEmail = userEmail.trim().lowercase().take(160)
         val displayPhone = safePhone.ifBlank { "غير مسجل" }
-        val displayEmail = safeEmail.ifBlank { "غير مسجل" }
-        val body = "الاسم: $safeName - الجوال: $displayPhone - البريد: $displayEmail".take(500)
+        val body = "العميل: $safeName - الجوال: $displayPhone".take(500)
         val payload = mapOf(
             "userId" to uid,
-            "title" to "عميل جديد انضم لحراج الأحساء 🎉",
+            "title" to "دخول عميل في حراج الأحساء 🔔",
             "body" to body,
             "userName" to safeName,
             "userPhone" to safePhone,
             "userEmail" to safeEmail,
-            "timestamp" to FieldValue.serverTimestamp(),
+            "timestamp" to nowMs,
             "isRead" to false
         )
         try {
@@ -873,17 +859,53 @@ class HarajRepository(
         db.collection("users")
             .snapshots()
             .map { snap ->
-                snap.toObjects(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    .sortedByDescending { it.effectiveLastLoginMs() }
+                snap.documents.mapNotNull { doc ->
+                    runCatching { UserProfile.fromSnapshot(doc) }.getOrNull()
+                }.sortedByDescending { it.effectiveLastLoginMs() }
             }
+
+    suspend fun refreshAllUsersFromServer(): Result<List<UserProfile>> {
+        val path = "users"
+        return try {
+            requireAdmin()
+            val snap = db.collection("users").get(Source.SERVER).await()
+            val users = snap.documents.mapNotNull { doc ->
+                runCatching { UserProfile.fromSnapshot(doc) }.getOrNull()
+            }.sortedByDescending { it.effectiveLastLoginMs() }
+            Result.success(users)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, path)
+            Result.failure(e)
+        }
+    }
 
     fun observeAdminNotifications(): Flow<List<AdminNotification>> =
         db.collection("admin_notifications")
             .snapshots()
             .map { snap ->
-                snap.toObjects(AdminNotification::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    .sortedByDescending { it.timestamp?.toDate()?.time ?: 0L }
+                snap.documents.mapNotNull { doc ->
+                    runCatching { AdminNotification.fromSnapshot(doc) }.getOrNull()
+                }.sortedByDescending { it.effectiveTimestampMs() }
             }
+
+    suspend fun refreshAdminNotificationsFromServer(): Result<List<AdminNotification>> {
+        val path = "admin_notifications"
+        return try {
+            requireAdmin()
+            val snap = db.collection("admin_notifications").get(Source.SERVER).await()
+            val list = snap.documents.mapNotNull { doc ->
+                runCatching { AdminNotification.fromSnapshot(doc) }.getOrNull()
+            }.sortedByDescending { it.effectiveTimestampMs() }
+            Result.success(list)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.GET, path)
+            Result.failure(e)
+        }
+    }
 
     suspend fun markAdminNotificationRead(notifId: String): Result<Unit> {
         val path = "admin_notifications/$notifId"
@@ -989,7 +1011,7 @@ class HarajRepository(
                 .get()
                 .await()
             val user = querySnap.documents.firstOrNull()
-                ?.toObject(UserProfile::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                ?.let { UserProfile.fromSnapshot(it) }
             Result.success(user)
         } catch (e: CancellationException) {
             throw e

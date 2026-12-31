@@ -154,6 +154,9 @@ class MainActivity : ComponentActivity() {
         // Initialize Google Mobile Ads SDK safely
         initMobileAdsSafely(this)
 
+        // Create high-importance notification channel with sound & vibration at startup
+        AdminNotificationHelper.ensureChannel(this)
+
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(HarajBlue.toArgb()),
             navigationBarStyle = SystemBarStyle.light(Color.White.toArgb(), Color.White.toArgb())
@@ -186,6 +189,20 @@ private fun HarajAppRoot(
     var pendingDraft by remember { mutableStateOf(PendingProfileDraft()) }
     var showAuthOverlay by remember { mutableStateOf(false) }
     var authPromptMessage by remember { mutableStateOf<String?>(null) }
+
+    val rootContext = LocalContext.current
+    val startupNotifPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { }
+
+    LaunchedEffect(Unit) {
+        AdminNotificationHelper.ensureChannel(rootContext)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            !AdminNotificationHelper.hasNotificationPermission(rootContext)
+        ) {
+            startupNotifPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     DisposableEffect(Unit) {
         val listener = FirebaseAuth.AuthStateListener { auth ->
@@ -637,6 +654,7 @@ private fun HarajMainShell(
     val adminReports by viewModel.adminReports.collectAsStateWithLifecycle()
     val adminUsers by viewModel.adminUsers.collectAsStateWithLifecycle()
     val adminUsersLoaded by viewModel.adminUsersLoaded.collectAsStateWithLifecycle()
+    val isRefreshingUsers by viewModel.isRefreshingUsers.collectAsStateWithLifecycle()
     val adminNotifications by viewModel.adminNotifications.collectAsStateWithLifecycle()
     val searchedUser by viewModel.searchedUser.collectAsStateWithLifecycle()
     val searchUserMessage by viewModel.searchUserMessage.collectAsStateWithLifecycle()
@@ -660,16 +678,17 @@ private fun HarajMainShell(
             emptyList()
         } else {
             adminNotifications.map { notif ->
-                val tsMs = notif.timestamp?.toDate()?.time ?: System.currentTimeMillis()
+                val tsMs = notif.effectiveTimestampMs().takeIf { it > 0L } ?: System.currentTimeMillis()
                 AdminCustomerAlert(
                     id = notif.id.ifBlank { "${notif.userId}_$tsMs" },
                     userId = notif.userId,
-                    customerName = notif.userName.ifBlank { "عميل جديد" },
+                    customerName = notif.userName.ifBlank { notif.userEmail.ifBlank { "عميل جديد" } },
                     phone = notif.userPhone,
                     email = notif.userEmail,
                     registeredAtText = AdminNotificationHelper.formatDateTime(tsMs),
                     timestampMs = tsMs,
-                    isUnread = !notif.isRead
+                    isUnread = !notif.isRead,
+                    title = notif.title.ifBlank { AdminNotificationHelper.NEW_CUSTOMER_TITLE }
                 )
             }
         }
@@ -686,9 +705,7 @@ private fun HarajMainShell(
     LaunchedEffect(isAdmin) {
         if (isAdmin) {
             AdminNotificationHelper.ensureChannel(context)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && !hasNotificationPermission) {
-                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-            }
+            hasNotificationPermission = AdminNotificationHelper.hasNotificationPermission(context)
         }
     }
 
@@ -698,13 +715,13 @@ private fun HarajMainShell(
         if (isAdmin) {
             val unread = adminNotifications
                 .filter { !it.isRead && it.id.isNotBlank() && handledNotifIds.add(it.id) }
-                .sortedBy { it.timestamp?.toDate()?.time ?: 0L }
+                .sortedBy { it.effectiveTimestampMs() }
             unread.forEach { notif ->
-                val tsMs = notif.timestamp?.toDate()?.time ?: System.currentTimeMillis()
+                val tsMs = notif.effectiveTimestampMs().takeIf { it > 0L } ?: System.currentTimeMillis()
                 val timeText = AdminNotificationHelper.formatDateTime(tsMs)
                 val titleText = notif.title.ifBlank { AdminNotificationHelper.NEW_CUSTOMER_TITLE }
                 val bodyText = notif.body.ifBlank {
-                    "الاسم: ${notif.userName.ifBlank { "عميل جديد" }} - الجوال: ${notif.userPhone.ifBlank { "غير مسجل" }} - البريد: ${notif.userEmail.ifBlank { "غير مسجل" }}"
+                    "العميل: ${notif.userName.ifBlank { notif.userEmail.ifBlank { "عميل جديد" } }} - الجوال: ${notif.userPhone.ifBlank { "غير مسجل" }}"
                 }
                 AdminNotificationHelper.showFirestoreAdminNotification(
                     context = context,
@@ -839,6 +856,8 @@ private fun HarajMainShell(
                                 },
                                 customers = adminUsers,
                                 customersLoaded = adminUsersLoaded,
+                                isRefreshingCustomers = isRefreshingUsers,
+                                onRefreshCustomers = viewModel::refreshAdminCustomers,
                                 hasNotificationPermission = hasNotificationPermission,
                                 onRequestNotificationPermission = {
                                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {

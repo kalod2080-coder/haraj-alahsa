@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
@@ -77,6 +78,8 @@ import com.example.ui.theme.HarajWhatsApp
 fun AdminCustomersSection(
     customers: List<UserProfile>,
     isLoaded: Boolean,
+    isRefreshing: Boolean = false,
+    onRefresh: () -> Unit = {},
     hasNotificationPermission: Boolean,
     onRequestNotificationPermission: () -> Unit,
     onTopUpCustomerClick: (UserProfile) -> Unit
@@ -92,7 +95,7 @@ fun AdminCustomersSection(
     val newTodayCount = remember(sortedCustomers) {
         val now = System.currentTimeMillis()
         sortedCustomers.count { u ->
-            val createdMs = u.createdAt?.toDate()?.time ?: u.effectiveLastLoginMs()
+            val createdMs = u.effectiveCreatedAtMs().takeIf { it > 0L } ?: u.effectiveLastLoginMs()
             AdminNotificationHelper.isSameLocalDay(createdMs, now)
         }
     }
@@ -291,6 +294,39 @@ fun AdminCustomersSection(
             }
         }
 
+        // Manual Refresh Button Row
+        item {
+            OutlinedButton(
+                onClick = onRefresh,
+                enabled = !isRefreshing,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.2.dp, HarajBlue),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = Color.White,
+                    contentColor = HarajBlue
+                ),
+                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .testTag("admin_manual_refresh_customers_button")
+            ) {
+                if (isRefreshing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        color = HarajBlue,
+                        strokeWidth = 2.dp
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("جاري التحديث من الخادم...", fontWeight = FontWeight.Bold, maxLines = 1)
+                } else {
+                    Icon(Icons.Filled.Refresh, contentDescription = "تحديث يدوي", modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("تحديث يدوي 🔄", fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+        }
+
         // Search input
         item {
             OutlinedTextField(
@@ -397,7 +433,7 @@ private fun CustomerAdminCard(
     val cleanName = customer.effectiveName()
     val cleanPhone = customer.phone.trim()
     val customerUid = customer.effectiveUid()
-    val createdMs = customer.createdAt?.toDate()?.time ?: 0L
+    val createdMs = customer.effectiveCreatedAtMs().takeIf { it > 0L } ?: customer.effectiveLastLoginMs()
     val lastLoginMs = customer.effectiveLastLoginMs()
     val isNewToday = AdminNotificationHelper.isSameLocalDay(createdMs)
     val lastLoginText = if (lastLoginMs > 0L) {
