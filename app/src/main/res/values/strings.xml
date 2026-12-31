@@ -1,0 +1,28 @@
+<resources>
+    <string name="app_name">حراج الأحساء</string>
+    <string name="search_hint">ابحث في حراج الأحساء...</string>
+    <string name="nav_home">الرئيسية</string>
+    <string name="nav_favorites">المفضلة</string>
+    <string name="nav_add">أضف إعلانك</string>
+    <string name="nav_chats">المحادثات</string>
+    <string name="nav_profile">حسابي</string>
+    <string name="sign_in_google">تسجيل الدخول بحساب Google</string>
+    <string name="sign_out">تسجيل الخروج</string>
+    <string name="all_categories">الكل</string>
+    <string name="all_districts">كل الأحياء</string>
+    <string name="pinned_badge">مثبّت</string>
+    <string name="currency_sar">ر.س</string>
+    <string name="negotiable_price">على السوم</string>
+    <string name="commission_pledge_title">تعهد دفع عمولة 5%</string>
+    <string name="commission_pledge_body">أتعهد بدفع عمولة تطبيق حراج الأحساء البالغة 5% من قيمة البيع خلال 7 أيام من إتمام الصفقة عبر التطبيق، وأبرئ ذمتي أمام الله.</string>
+    <string name="pin_listing_title">تثبيت الإعلان في المقدمة</string>
+    <string name="pin_listing_subtitle">خصم 15 نقطة من المحفظة لظهور إعلانك أول القائمة</string>
+    <string name="publish_listing">نشر الإعلان الآن</string>
+    <string name="ai_assistant_title">مساعد حراج الأحساء الذكي</string>
+    <string name="call_seller">اتصال</string>
+    <string name="whatsapp_seller">واتساب</string>
+    <string name="chat_seller">محادثة</string>
+    <string name="replies_and_bids">الردود والسوم</string>
+    <string name="open_in_google_maps">فتح في خرائط جوجل</string>
+    <string name="pick_location_hint">اختر موقع الإعلان على خريطة الأحساء</string>
+</resources>

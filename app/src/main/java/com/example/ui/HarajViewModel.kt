@@ -1,0 +1,474 @@
+package com.example.ui
+
+import android.util.Log
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.AiChatMessage
+import com.example.data.AiListingDraft
+import com.example.data.ChatMessage
+import com.example.data.Conversation
+import com.example.data.FavoriteItem
+import com.example.data.HarajAiRepository
+import com.example.data.HarajRepository
+import com.example.data.Listing
+import com.example.data.Reply
+import com.example.data.UserProfile
+import com.example.data.WalletLog
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import java.util.UUID
+
+private const val TAG = "HarajViewModel"
+private const val STOP_TIMEOUT_MS = 5000L
+
+sealed interface UiState<out T> {
+    data object Loading : UiState<Nothing>
+    data class Success<T>(val data: T) : UiState<T>
+    data class Error(val message: String) : UiState<Nothing>
+}
+
+enum class MainTab {
+    HOME, FAVORITES, CHATS, PROFILE
+}
+
+class HarajViewModel(
+    private val repository: HarajRepository,
+    private val aiRepository: HarajAiRepository,
+    val currentUserId: String
+) : ViewModel() {
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _selectedCategory = MutableStateFlow("الكل")
+    val selectedCategory: StateFlow<String> = _selectedCategory.asStateFlow()
+
+    private val _selectedDistrict = MutableStateFlow("كل الأحياء")
+    val selectedDistrict: StateFlow<String> = _selectedDistrict.asStateFlow()
+
+    private val _selectedListingId = MutableStateFlow<String?>(null)
+    val selectedListingId: StateFlow<String?> = _selectedListingId.asStateFlow()
+
+    private val _activeConversationId = MutableStateFlow<String?>(null)
+    val activeConversationId: StateFlow<String?> = _activeConversationId.asStateFlow()
+
+    private val _isBusy = MutableStateFlow(false)
+    val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
+
+    private val _events = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val events = _events.asSharedFlow()
+
+    // AI Assistant state
+    private val _aiMessages = MutableStateFlow(
+        listOf(
+            AiChatMessage(
+                id = "welcome",
+                isUser = false,
+                text = "حياك الله في حراج الأحساء! أقدر أساعدك في تسعير سيارتك أو عقارك في الهفوف والمبرز والعيون، حساب عمولة 5%، أو صياغة إعلان مميز يسرّع البيع."
+            )
+        )
+    )
+    val aiMessages: StateFlow<List<AiChatMessage>> = _aiMessages.asStateFlow()
+
+    private val _aiStreamingText = MutableStateFlow("")
+    val aiStreamingText: StateFlow<String> = _aiStreamingText.asStateFlow()
+
+    private val _aiBusy = MutableStateFlow(false)
+    val aiBusy: StateFlow<Boolean> = _aiBusy.asStateFlow()
+
+    private val _aiError = MutableStateFlow<String?>(null)
+    val aiError: StateFlow<String?> = _aiError.asStateFlow()
+
+    // Listing detail AI bid advisor state
+    private val _bidAdviceText = MutableStateFlow("")
+    val bidAdviceText: StateFlow<String> = _bidAdviceText.asStateFlow()
+
+    private val _bidAdviceBusy = MutableStateFlow(false)
+    val bidAdviceBusy: StateFlow<Boolean> = _bidAdviceBusy.asStateFlow()
+
+    private val _bidAdviceError = MutableStateFlow<String?>(null)
+    val bidAdviceError: StateFlow<String?> = _bidAdviceError.asStateFlow()
+
+    // Add Listing AI draft state
+    private val _draftBusy = MutableStateFlow(false)
+    val draftBusy: StateFlow<Boolean> = _draftBusy.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            repository.ensureProfileAndSeedMarketplace()
+                .onFailure { e ->
+                    Log.w(TAG, "Profile seed warning: ${e.message}")
+                    _events.tryEmit("تعذر تهيئة البيانات الأولية: ${e.localizedMessage ?: "خطأ في الاتصال"}")
+                }
+        }
+    }
+
+    // Two-tier error unwrapping for snapshots() streams
+    val listingsState: StateFlow<UiState<List<Listing>>> = repository.observeListings()
+        .map<List<Listing>, UiState<List<Listing>>> { UiState.Success(it) }
+        .catch { error ->
+            val fsError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (fsError == null && error is CancellationException) throw error
+            val root = fsError ?: error
+            Log.w(TAG, "Error observing listings", root)
+            emit(UiState.Error(root.localizedMessage ?: "تعذر تحميل الإعلانات."))
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+
+    val filteredListings: StateFlow<UiState<List<Listing>>> = combine(
+        listingsState,
+        searchQuery,
+        selectedCategory,
+        selectedDistrict
+    ) { state, query, category, district ->
+        when (state) {
+            is UiState.Loading -> UiState.Loading
+            is UiState.Error -> state
+            is UiState.Success -> {
+                val q = query.trim().lowercase()
+                val filtered = state.data.filter { item ->
+                    val matchesCat = category == "الكل" || item.category == category
+                    val matchesDist = district == "كل الأحياء" || item.district == district
+                    val matchesQuery = q.isEmpty() ||
+                        item.title.lowercase().contains(q) ||
+                        item.description.lowercase().contains(q) ||
+                        item.district.lowercase().contains(q) ||
+                        item.category.lowercase().contains(q)
+                    matchesCat && matchesDist && matchesQuery
+                }
+                UiState.Success(filtered)
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), UiState.Loading)
+
+    val profileState: StateFlow<UserProfile?> = repository.observeUserProfile(currentUserId)
+        .catch { error ->
+            val fsError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (fsError == null && error is CancellationException) throw error
+            Log.w(TAG, "Error observing profile", fsError ?: error)
+            emit(null)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    val walletLogs: StateFlow<List<WalletLog>> = repository.observeWalletLogs(currentUserId)
+        .catch { error ->
+            val fsError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (fsError == null && error is CancellationException) throw error
+            Log.w(TAG, "Error observing wallet logs", fsError ?: error)
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    val favorites: StateFlow<List<FavoriteItem>> = repository.observeFavorites(currentUserId)
+        .catch { error ->
+            val fsError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (fsError == null && error is CancellationException) throw error
+            Log.w(TAG, "Error observing favorites", fsError ?: error)
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    val favoriteIds: StateFlow<Set<String>> = favorites
+        .map { list -> list.map { it.listingId }.toSet() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptySet())
+
+    val conversations: StateFlow<List<Conversation>> = repository.observeConversations(currentUserId)
+        .catch { error ->
+            val fsError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (fsError == null && error is CancellationException) throw error
+            Log.w(TAG, "Error observing conversations", fsError ?: error)
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val selectedListingReplies: StateFlow<List<Reply>> = _selectedListingId
+        .flatMapLatest { listingId ->
+            if (listingId.isNullOrBlank()) flowOf(emptyList())
+            else repository.observeReplies(listingId)
+        }
+        .catch { error ->
+            val fsError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (fsError == null && error is CancellationException) throw error
+            Log.w(TAG, "Error observing replies", fsError ?: error)
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val activeMessages: StateFlow<List<ChatMessage>> = _activeConversationId
+        .flatMapLatest { convId ->
+            if (convId.isNullOrBlank()) flowOf(emptyList())
+            else repository.observeMessages(convId, currentUserId)
+        }
+        .catch { error ->
+            val fsError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (fsError == null && error is CancellationException) throw error
+            Log.w(TAG, "Error observing messages", fsError ?: error)
+            emit(emptyList())
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    // --- UI Filters & Selection ---
+
+    fun onSearchQueryChanged(query: String) {
+        _searchQuery.value = query
+    }
+
+    fun onCategorySelected(category: String) {
+        _selectedCategory.value = category
+    }
+
+    fun onDistrictSelected(district: String) {
+        _selectedDistrict.value = district
+    }
+
+    fun selectListing(listingId: String?) {
+        _selectedListingId.value = listingId
+        _bidAdviceText.value = ""
+        _bidAdviceError.value = null
+    }
+
+    fun selectConversation(convId: String?) {
+        _activeConversationId.value = convId
+    }
+
+    // --- Actions ---
+
+    fun toggleFavorite(listing: Listing) {
+        val isFav = favoriteIds.value.contains(listing.id)
+        viewModelScope.launch {
+            repository.toggleFavorite(listing, isFav)
+                .onSuccess {
+                    _events.tryEmit(if (isFav) "تمت الإزالة من المفضلة" else "تمت الإضافة إلى المفضلة")
+                }
+                .onFailure { e ->
+                    _events.tryEmit(e.localizedMessage ?: "تعذر تحديث المفضلة.")
+                }
+        }
+    }
+
+    fun publishListing(
+        title: String,
+        description: String,
+        price: Long,
+        category: String,
+        district: String,
+        imageKey: String,
+        contactPhone: String,
+        latitude: Double,
+        longitude: Double,
+        pinListing: Boolean,
+        commissionPledged: Boolean,
+        onPublished: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.publishListing(
+                title = title,
+                description = description,
+                price = price,
+                category = category,
+                district = district,
+                imageKey = imageKey,
+                contactPhone = contactPhone,
+                latitude = latitude,
+                longitude = longitude,
+                pinListing = pinListing,
+                commissionPledged = commissionPledged
+            ).onSuccess { newId ->
+                _events.tryEmit(
+                    if (pinListing) "تم نشر إعلانك وتثبيته في المقدمة (خُصم 15 نقطة)."
+                    else "تم نشر إعلانك بنجاح في حراج الأحساء!"
+                )
+                onPublished(newId)
+            }.onFailure { e ->
+                _events.tryEmit(e.localizedMessage ?: "فشل نشر الإعلان.")
+            }
+            _isBusy.value = false
+        }
+    }
+
+    fun postReply(listing: Listing, text: String, bidAmount: Long, onDone: () -> Unit) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.postReply(listing, text, bidAmount)
+                .onSuccess {
+                    _events.tryEmit(if (bidAmount > 0) "تم إرسال السوم بنجاح!" else "تم إضافة ردك بنجاح.")
+                    onDone()
+                }
+                .onFailure { e ->
+                    _events.tryEmit(e.localizedMessage ?: "تعذر إرسال الرد.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun toggleListingSold(listing: Listing) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.toggleListingSold(listing)
+                .onSuccess {
+                    _events.tryEmit(if (listing.status == "active") "تم تحديث الحالة إلى مباع" else "تمت إعادة تفعيل الإعلان")
+                }
+                .onFailure { e ->
+                    _events.tryEmit(e.localizedMessage ?: "تعذر تحديث الحالة.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun deleteListing(listing: Listing, onDeleted: () -> Unit) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.deleteListing(listing)
+                .onSuccess {
+                    _events.tryEmit("تم حذف الإعلان بنجاح.")
+                    onDeleted()
+                }
+                .onFailure { e ->
+                    _events.tryEmit(e.localizedMessage ?: "تعذر حذف الإعلان.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun topUpWallet(points: Long) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.topUpWalletPoints(points)
+                .onSuccess {
+                    _events.tryEmit("تم شحن محفظتك بـ $points نقطة!")
+                }
+                .onFailure { e ->
+                    _events.tryEmit(e.localizedMessage ?: "تعذر شحن المحفظة.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun updateProfile(displayName: String, phone: String, defaultDistrict: String) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.updateProfilePreferences(displayName, phone, defaultDistrict)
+                .onSuccess { _events.tryEmit("تم حفظ بيانات حسابك.") }
+                .onFailure { e -> _events.tryEmit(e.localizedMessage ?: "تعذر حفظ البيانات.") }
+            _isBusy.value = false
+        }
+    }
+
+    fun startChatWithSeller(listing: Listing, onOpened: (String) -> Unit) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.startOrGetConversation(listing)
+                .onSuccess { convId ->
+                    _activeConversationId.value = convId
+                    onOpened(convId)
+                }
+                .onFailure { e ->
+                    _events.tryEmit(e.localizedMessage ?: "تعذر بدء المحادثة.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun sendChatMessage(conversation: Conversation, text: String, onSent: () -> Unit) {
+        viewModelScope.launch {
+            repository.sendMessage(conversation, text)
+                .onSuccess { onSent() }
+                .onFailure { e -> _events.tryEmit(e.localizedMessage ?: "تعذر إرسال الرسالة.") }
+        }
+    }
+
+    // --- Gemini AI Features ---
+
+    fun generateAiDraft(
+        rawTitle: String,
+        category: String,
+        district: String,
+        onResult: (AiListingDraft) -> Unit
+    ) {
+        if (rawTitle.trim().length < 3) {
+            _events.tryEmit("اكتب عنواناً مبدئياً (3 أحرف على الأقل) ليقترح المساعد الوصف والسعر.")
+            return
+        }
+        viewModelScope.launch {
+            _draftBusy.value = true
+            aiRepository.generateListingDraft(rawTitle.trim(), category, district)
+                .onSuccess { draft ->
+                    onResult(draft)
+                    _events.tryEmit("تم تجهيز الوصف والسعر المقترح بالذكاء الاصطناعي!")
+                }
+                .onFailure { e ->
+                    _events.tryEmit("تعذر تشغيل المساعد الذكي: ${e.localizedMessage ?: "خطأ في الاتصال"}")
+                }
+            _draftBusy.value = false
+        }
+    }
+
+    fun requestBidAdvice(listing: Listing) {
+        viewModelScope.launch {
+            _bidAdviceBusy.value = true
+            _bidAdviceError.value = null
+            _bidAdviceText.value = ""
+            aiRepository.streamBidAdvice(listing) { partial ->
+                _bidAdviceText.value = partial
+            }.onFailure { e ->
+                _bidAdviceError.value = e.localizedMessage ?: "تعذر تحليل السعر حالياً."
+            }
+            _bidAdviceBusy.value = false
+        }
+    }
+
+    fun sendAiMessage(userText: String) {
+        val clean = userText.trim()
+        if (clean.isEmpty() || _aiBusy.value) return
+        val historySnapshot = _aiMessages.value
+        val userMsg = AiChatMessage(UUID.randomUUID().toString(), true, clean)
+        _aiMessages.value = historySnapshot + userMsg
+        _aiError.value = null
+        _aiStreamingText.value = ""
+        _aiBusy.value = true
+
+        viewModelScope.launch {
+            aiRepository.sendAssistantMessage(historySnapshot, clean) { partial ->
+                _aiStreamingText.value = partial
+            }.onSuccess { fullReply ->
+                _aiMessages.value = _aiMessages.value + AiChatMessage(UUID.randomUUID().toString(), false, fullReply)
+                _aiStreamingText.value = ""
+            }.onFailure { e ->
+                _aiStreamingText.value = ""
+                _aiError.value = e.localizedMessage ?: "تعذر الحصول على رد من المساعد الذكي."
+            }
+            _aiBusy.value = false
+        }
+    }
+}

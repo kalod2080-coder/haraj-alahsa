@@ -1,0 +1,513 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.outlined.AccountCircle
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Forum
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.credentials.CredentialManager
+import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.core.configureAppCheck
+import com.example.core.performSignOut
+import com.example.data.HarajAiRepository
+import com.example.data.HarajRepository
+import com.example.ui.HarajViewModel
+import com.example.ui.MainTab
+import com.example.ui.UiState
+import com.example.ui.screens.AddListingScreen
+import com.example.ui.screens.AiAssistantScreen
+import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.ChatRoomScreen
+import com.example.ui.screens.ChatsScreen
+import com.example.ui.screens.FavoritesScreen
+import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.ListingDetailScreen
+import com.example.ui.screens.ProfileWalletScreen
+import com.example.ui.theme.HarajAlAhsaTheme
+import com.example.ui.theme.HarajBlue
+import com.example.ui.theme.HarajDivider
+import com.example.ui.theme.HarajTextSecondary
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import com.google.firebase.firestore.FirebaseFirestore
+
+sealed interface AppOverlay {
+    data object None : AppOverlay
+    data object AddListing : AppOverlay
+    data class ListingDetail(val listingId: String) : AppOverlay
+    data class ChatRoom(val conversationId: String) : AppOverlay
+    data object AiAssistant : AppOverlay
+}
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        // MUST run before setContent, ViewModels, or any Firebase call
+        configureAppCheck(this, intent)
+
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(HarajBlue.toArgb()),
+            navigationBarStyle = SystemBarStyle.light(Color.White.toArgb(), Color.White.toArgb())
+        )
+
+        setContent {
+            HarajAlAhsaTheme {
+                HarajAppRoot()
+            }
+        }
+    }
+}
+
+@Composable
+private fun HarajAppRoot() {
+    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+
+    DisposableEffect(Unit) {
+        val listener = FirebaseAuth.AuthStateListener { auth ->
+            currentUser = auth.currentUser
+        }
+        Firebase.auth.addAuthStateListener(listener)
+        onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    }
+
+    val user = currentUser
+    if (user == null) {
+        AuthScreen(onAuthSuccess = { currentUser = Firebase.auth.currentUser })
+    } else {
+        key(user.uid) {
+            HarajMainShell(currentUserId = user.uid, userEmail = user.email)
+        }
+    }
+}
+
+@Composable
+private fun HarajMainShell(
+    currentUserId: String,
+    userEmail: String?
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val credentialManager = remember { CredentialManager.create(context) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val viewModel: HarajViewModel = viewModel(
+        key = currentUserId,
+        factory = viewModelFactory {
+            initializer {
+                val app = checkNotNull(this[APPLICATION_KEY]) {
+                    "APPLICATION_KEY missing from CreationExtras"
+                }
+                val dbId = app.getString(R.string.firestore_database_id)
+                val db = FirebaseFirestore.getInstance(dbId)
+                HarajViewModel(
+                    repository = HarajRepository(db),
+                    aiRepository = HarajAiRepository(),
+                    currentUserId = currentUserId
+                )
+            }
+        }
+    )
+
+    var activeTab by remember { mutableStateOf(MainTab.HOME) }
+    var overlay by remember { mutableStateOf<AppOverlay>(AppOverlay.None) }
+
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val selectedCategory by viewModel.selectedCategory.collectAsStateWithLifecycle()
+    val selectedDistrict by viewModel.selectedDistrict.collectAsStateWithLifecycle()
+    val listingsState by viewModel.listingsState.collectAsStateWithLifecycle()
+    val filteredListingsState by viewModel.filteredListings.collectAsStateWithLifecycle()
+    val profile by viewModel.profileState.collectAsStateWithLifecycle()
+    val walletLogs by viewModel.walletLogs.collectAsStateWithLifecycle()
+    val favorites by viewModel.favorites.collectAsStateWithLifecycle()
+    val favoriteIds by viewModel.favoriteIds.collectAsStateWithLifecycle()
+    val conversations by viewModel.conversations.collectAsStateWithLifecycle()
+    val replies by viewModel.selectedListingReplies.collectAsStateWithLifecycle()
+    val activeMessages by viewModel.activeMessages.collectAsStateWithLifecycle()
+    val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
+    val draftBusy by viewModel.draftBusy.collectAsStateWithLifecycle()
+    val bidAdviceText by viewModel.bidAdviceText.collectAsStateWithLifecycle()
+    val bidAdviceBusy by viewModel.bidAdviceBusy.collectAsStateWithLifecycle()
+    val bidAdviceError by viewModel.bidAdviceError.collectAsStateWithLifecycle()
+    val aiMessages by viewModel.aiMessages.collectAsStateWithLifecycle()
+    val aiStreamingText by viewModel.aiStreamingText.collectAsStateWithLifecycle()
+    val aiBusy by viewModel.aiBusy.collectAsStateWithLifecycle()
+    val aiError by viewModel.aiError.collectAsStateWithLifecycle()
+
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    val allListings = (listingsState as? UiState.Success)?.data ?: emptyList()
+    val walletPoints = profile?.walletPoints ?: 50L
+
+    Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+        contentWindowInsets = WindowInsets(0, 0, 0, 0)
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            when (val current = overlay) {
+                is AppOverlay.AddListing -> {
+                    AddListingScreen(
+                        walletPoints = walletPoints,
+                        isBusy = isBusy,
+                        isDraftBusy = draftBusy,
+                        onBack = { overlay = AppOverlay.None },
+                        onGenerateAiDraft = { rawTitle, cat, dist, onDone ->
+                            viewModel.generateAiDraft(rawTitle, cat, dist, onDone)
+                        },
+                        onPublish = { title, desc, price, cat, dist, imgKey, phone, lat, lng, pin, pledged ->
+                            viewModel.publishListing(
+                                title, desc, price, cat, dist, imgKey, phone, lat, lng, pin, pledged
+                            ) { newId ->
+                                viewModel.selectListing(newId)
+                                overlay = AppOverlay.None
+                                activeTab = MainTab.HOME
+                            }
+                        }
+                    )
+                }
+
+                is AppOverlay.ListingDetail -> {
+                    val listing = allListings.firstOrNull { it.id == current.listingId }
+                    if (listing != null) {
+                        ListingDetailScreen(
+                            listing = listing,
+                            currentUserId = currentUserId,
+                            isFavorite = favoriteIds.contains(listing.id),
+                            replies = replies,
+                            isBusy = isBusy,
+                            bidAdviceText = bidAdviceText,
+                            bidAdviceBusy = bidAdviceBusy,
+                            bidAdviceError = bidAdviceError,
+                            onBack = {
+                                viewModel.selectListing(null)
+                                overlay = AppOverlay.None
+                            },
+                            onToggleFavorite = { viewModel.toggleFavorite(listing) },
+                            onStartChat = {
+                                viewModel.startChatWithSeller(listing) { convId ->
+                                    overlay = AppOverlay.ChatRoom(convId)
+                                }
+                            },
+                            onPostReply = { text, bid, onDone ->
+                                viewModel.postReply(listing, text, bid, onDone)
+                            },
+                            onRequestBidAdvice = { viewModel.requestBidAdvice(listing) },
+                            onToggleSold = { viewModel.toggleListingSold(listing) },
+                            onDeleteListing = {
+                                viewModel.deleteListing(listing) {
+                                    viewModel.selectListing(null)
+                                    overlay = AppOverlay.None
+                                }
+                            }
+                        )
+                    } else {
+                        overlay = AppOverlay.None
+                    }
+                }
+
+                is AppOverlay.ChatRoom -> {
+                    val conv = conversations.firstOrNull { it.id == current.conversationId }
+                    if (conv != null) {
+                        ChatRoomScreen(
+                            conversation = conv,
+                            messages = activeMessages,
+                            currentUserId = currentUserId,
+                            onBack = {
+                                viewModel.selectConversation(null)
+                                overlay = AppOverlay.None
+                                activeTab = MainTab.CHATS
+                            },
+                            onSendMessage = { txt, onSent ->
+                                viewModel.sendChatMessage(conv, txt, onSent)
+                            }
+                        )
+                    } else {
+                        overlay = AppOverlay.None
+                    }
+                }
+
+                is AppOverlay.AiAssistant -> {
+                    AiAssistantScreen(
+                        messages = aiMessages,
+                        streamingText = aiStreamingText,
+                        isBusy = aiBusy,
+                        errorMessage = aiError,
+                        onBack = { overlay = AppOverlay.None },
+                        onSendMessage = { viewModel.sendAiMessage(it) }
+                    )
+                }
+
+                is AppOverlay.None -> {
+                    when (activeTab) {
+                        MainTab.HOME -> HomeScreen(
+                            searchQuery = searchQuery,
+                            selectedCategory = selectedCategory,
+                            selectedDistrict = selectedDistrict,
+                            listingsState = filteredListingsState,
+                            walletPoints = walletPoints,
+                            onSearchQueryChanged = viewModel::onSearchQueryChanged,
+                            onCategorySelected = viewModel::onCategorySelected,
+                            onDistrictSelected = viewModel::onDistrictSelected,
+                            onListingClick = { item ->
+                                viewModel.selectListing(item.id)
+                                overlay = AppOverlay.ListingDetail(item.id)
+                            },
+                            onOpenAiAssistant = { overlay = AppOverlay.AiAssistant },
+                            onOpenWallet = { activeTab = MainTab.PROFILE }
+                        )
+
+                        MainTab.FAVORITES -> FavoritesScreen(
+                            favorites = favorites,
+                            allListings = allListings,
+                            onListingClick = { item ->
+                                viewModel.selectListing(item.id)
+                                overlay = AppOverlay.ListingDetail(item.id)
+                            }
+                        )
+
+                        MainTab.CHATS -> ChatsScreen(
+                            conversations = conversations,
+                            currentUserId = currentUserId,
+                            onConversationClick = { conv ->
+                                viewModel.selectConversation(conv.id)
+                                overlay = AppOverlay.ChatRoom(conv.id)
+                            }
+                        )
+
+                        MainTab.PROFILE -> ProfileWalletScreen(
+                            profile = profile,
+                            userEmail = userEmail,
+                            walletLogs = walletLogs,
+                            myListings = allListings.filter { it.userId == currentUserId },
+                            isBusy = isBusy,
+                            onTopUpPoints = viewModel::topUpWallet,
+                            onListingClick = { item ->
+                                viewModel.selectListing(item.id)
+                                overlay = AppOverlay.ListingDetail(item.id)
+                            },
+                            onOpenAiAssistant = { overlay = AppOverlay.AiAssistant },
+                            onSignOut = {
+                                performSignOut(credentialManager, scope)
+                            }
+                        )
+                    }
+
+                    // Bottom Navigation Bar with prominent central "+ أضف إعلانك" button
+                    HarajBottomBar(
+                        activeTab = activeTab,
+                        onSelectTab = { activeTab = it },
+                        onAddClick = { overlay = AppOverlay.AddListing },
+                        modifier = Modifier.align(Alignment.BottomCenter)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HarajBottomBar(
+    activeTab: MainTab,
+    onSelectTab: (MainTab) -> Unit,
+    onAddClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        color = Color.White,
+        shadowElevation = 10.dp,
+        modifier = modifier
+            .fillMaxWidth()
+    ) {
+        Column(modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars)) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(HarajDivider)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(66.dp)
+                    .padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceAround
+            ) {
+                BottomNavItem(
+                    label = "الرئيسية",
+                    selected = activeTab == MainTab.HOME,
+                    selectedIcon = Icons.Filled.Home,
+                    unselectedIcon = Icons.Outlined.Home,
+                    testTag = "nav_home",
+                    onClick = { onSelectTab(MainTab.HOME) }
+                )
+
+                BottomNavItem(
+                    label = "المفضلة",
+                    selected = activeTab == MainTab.FAVORITES,
+                    selectedIcon = Icons.Filled.Favorite,
+                    unselectedIcon = Icons.Outlined.FavoriteBorder,
+                    testTag = "nav_favorites",
+                    onClick = { onSelectTab(MainTab.FAVORITES) }
+                )
+
+                // Center "+ أضف إعلانك" prominent button
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .offset(y = (-10).dp)
+                        .minimumInteractiveComponentSize()
+                        .clickable(onClick = onAddClick)
+                        .testTag("nav_add_listing")
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(50.dp)
+                            .shadow(6.dp, CircleShape)
+                            .clip(CircleShape)
+                            .background(HarajBlue),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Add,
+                            contentDescription = "أضف إعلانك",
+                            tint = Color.White,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = "أضف إعلانك",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = HarajBlue
+                    )
+                }
+
+                BottomNavItem(
+                    label = "المحادثات",
+                    selected = activeTab == MainTab.CHATS,
+                    selectedIcon = Icons.Filled.Forum,
+                    unselectedIcon = Icons.Outlined.Forum,
+                    testTag = "nav_chats",
+                    onClick = { onSelectTab(MainTab.CHATS) }
+                )
+
+                BottomNavItem(
+                    label = "حسابي",
+                    selected = activeTab == MainTab.PROFILE,
+                    selectedIcon = Icons.Filled.AccountCircle,
+                    unselectedIcon = Icons.Outlined.AccountCircle,
+                    testTag = "nav_profile",
+                    onClick = { onSelectTab(MainTab.PROFILE) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BottomNavItem(
+    label: String,
+    selected: Boolean,
+    selectedIcon: ImageVector,
+    unselectedIcon: ImageVector,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val tint = if (selected) HarajBlue else HarajTextSecondary
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 8.dp, vertical = 4.dp)
+            .testTag(testTag)
+    ) {
+        Icon(
+            imageVector = if (selected) selectedIcon else unselectedIcon,
+            contentDescription = label,
+            tint = tint,
+            modifier = Modifier.size(23.dp)
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            color = tint,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+        )
+    }
+}

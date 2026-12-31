@@ -1,0 +1,6 @@
+{
+  "name": "حراج الأحساء",
+  "description": "تطبيق حراج الأحساء للإعلانات المبوبة في الأحساء بواجهة عربية كاملة مع خرائط جوجل، المحادثات، المحفظة، ومساعد ذكي",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

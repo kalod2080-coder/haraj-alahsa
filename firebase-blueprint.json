@@ -1,0 +1,139 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Private account profile and wallet balance for a Haraj Al-Ahsa user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the owner." },
+        "displayName": { "type": "string", "description": "Display name shown in profile and posts." },
+        "walletPoints": { "type": "integer", "description": "Available Haraj wallet points for pinning listings." },
+        "phone": { "type": "string", "description": "Optional private phone number." },
+        "defaultDistrict": { "type": "string", "description": "Preferred Al-Ahsa district." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "displayName", "walletPoints", "createdAt", "updatedAt"]
+    },
+    "WalletLog": {
+      "title": "WalletLog",
+      "description": "Wallet points credit or debit history entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner UID." },
+        "title": { "type": "string", "description": "Arabic description of the wallet transaction." },
+        "delta": { "type": "integer", "description": "Points change (negative for pin deduction, positive for recharge)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["userId", "title", "delta", "createdAt"]
+    },
+    "Listing": {
+      "title": "Listing",
+      "description": "Classified advertisement in Haraj Al-Ahsa marketplace.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Seller UID." },
+        "sellerName": { "type": "string", "description": "Public seller display name." },
+        "title": { "type": "string", "description": "Listing headline in Arabic." },
+        "description": { "type": "string", "description": "Detailed description of the item." },
+        "price": { "type": "integer", "description": "Asking price in Saudi Riyals (0 if negotiable/auction)." },
+        "category": {
+          "type": "string",
+          "enum": ["سيارات", "عقارات الأحساء", "أجهزة", "مواشي", "أثاث", "خدمات", "نوادر الأحساء"]
+        },
+        "district": {
+          "type": "string",
+          "enum": ["الهفوف", "المبرز", "العيون", "العمران", "الجفر", "القرى"]
+        },
+        "imageKey": { "type": "string", "description": "Bundled drawable key or preset placeholder identifier." },
+        "contactPhone": { "type": "string", "description": "Optional seller contact phone for call/WhatsApp." },
+        "latitude": { "type": "number", "description": "Listing location latitude in Al-Ahsa." },
+        "longitude": { "type": "number", "description": "Listing location longitude in Al-Ahsa." },
+        "pinned": { "type": "boolean", "description": "True if pinned to top of feed using 15 wallet points." },
+        "commissionPledged": { "type": "boolean", "description": "Mandatory seller pledge to pay 5% Haraj commission." },
+        "status": { "type": "string", "enum": ["active", "sold"] },
+        "highestBid": { "type": "integer", "description": "Highest recorded bid amount in SAR." },
+        "repliesCount": { "type": "integer", "description": "Number of replies/bids on this listing." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": [
+        "userId", "sellerName", "title", "description", "price",
+        "category", "district", "imageKey", "latitude", "longitude",
+        "pinned", "commissionPledged", "status", "highestBid", "repliesCount",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "Reply": {
+      "title": "Reply",
+      "description": "Public comment or bid (سوم) on a listing.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string", "description": "Parent listing ID." },
+        "listingOwnerId": { "type": "string", "description": "Denormalized seller UID." },
+        "userId": { "type": "string", "description": "Author UID." },
+        "authorName": { "type": "string", "description": "Author display name." },
+        "text": { "type": "string", "description": "Reply text." },
+        "bidAmount": { "type": "integer", "description": "Optional bid amount in SAR (0 if comment only)." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." }
+      },
+      "required": ["listingId", "listingOwnerId", "userId", "authorName", "text", "bidAmount", "createdAt"]
+    },
+    "Favorite": {
+      "title": "Favorite",
+      "description": "Saved favorite listing reference owned by a user.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string" },
+        "title": { "type": "string" },
+        "price": { "type": "integer" },
+        "district": { "type": "string" },
+        "category": { "type": "string" },
+        "imageKey": { "type": "string" },
+        "pinned": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["listingId", "title", "price", "district", "category", "imageKey", "pinned", "createdAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "Direct buyer-seller chat thread scoped to two participants.",
+      "type": "object",
+      "properties": {
+        "listingId": { "type": "string" },
+        "listingTitle": { "type": "string" },
+        "buyerId": { "type": "string" },
+        "buyerName": { "type": "string" },
+        "sellerId": { "type": "string" },
+        "sellerName": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "lastMessage": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["listingId", "listingTitle", "buyerId", "buyerName", "sellerId", "sellerName", "participantUids", "lastMessage", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Single message inside a conversation.",
+      "type": "object",
+      "properties": {
+        "senderId": { "type": "string" },
+        "senderName": { "type": "string" },
+        "text": { "type": "string" },
+        "participantUids": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["senderId", "senderName", "text", "participantUids", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": "UserProfile", "description": "Private user account and wallet balance." },
+    "/users/{userId}/favorites/{listingId}": { "schema": "Favorite", "description": "User's bookmarked favorite listings." },
+    "/users/{userId}/wallet_logs/{logId}": { "schema": "WalletLog", "description": "User's wallet points history." },
+    "/listings/{listingId}": { "schema": "Listing", "description": "Active and sold Haraj Al-Ahsa classified listings." },
+    "/listings/{listingId}/replies/{replyId}": { "schema": "Reply", "description": "Replies and bids on a listing." },
+    "/conversations/{conversationId}": { "schema": "Conversation", "description": "Direct buyer-seller conversations." },
+    "/conversations/{conversationId}/messages/{messageId}": { "schema": "ChatMessage", "description": "Messages in a conversation." }
+  }
+}
