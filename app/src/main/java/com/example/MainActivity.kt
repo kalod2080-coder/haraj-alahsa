@@ -1371,7 +1371,9 @@ private fun HarajMainShell(
                                         )
                                     }
                                 },
-                                onRejectPaymentRequest = viewModel::rejectPaymentRequest
+                                onRejectPaymentRequest = viewModel::rejectPaymentRequest,
+                                onSeedListings = viewModel::seedRealisticListings,
+                                onDeleteSeedListings = viewModel::deleteSeedListings
                             )
                         } else {
                             overlay = AppOverlay.None

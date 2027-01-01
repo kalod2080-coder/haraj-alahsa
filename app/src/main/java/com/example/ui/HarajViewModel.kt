@@ -1236,4 +1236,41 @@ class HarajViewModel(
             _isBusy.value = false
         }
     }
+
+    fun seedRealisticListings() {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.seedRealisticListings()
+                .onSuccess { count ->
+                    if (count == 0) {
+                        _events.tryEmit("الإعلانات الافتراضية الـ 50 منشورة مسبقاً بالفعل ✅")
+                    } else {
+                        _events.tryEmit("تم نشر $count إعلاناً واقعياً متنوعاً بنجاح (أول 6 مثبتة 👑) ✅")
+                    }
+                }
+                .onFailure { e ->
+                    _events.tryEmit(e.localizedMessage ?: "تعذر نشر الإعلانات الافتراضية.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun deleteSeedListings() {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.deleteSeedListings()
+                .onSuccess { count ->
+                    if (count == 0) {
+                        _events.tryEmit("لا توجد إعلانات افتراضية لحذفها حالياً.")
+                    } else {
+                        _events.tryEmit("تم حذف $count إعلاناً افتراضياً بنجاح 🗑️")
+                    }
+                }
+                .onFailure { e ->
+                    _events.tryEmit(e.localizedMessage ?: "تعذر حذف الإعلانات الافتراضية.")
+                }
+            _isBusy.value = false
+        }
+    }
 }
+

@@ -2238,6 +2238,100 @@ class HarajRepository(
             Result.failure(e)
         }
     }
+
+    // --- Owner Seed & Cleanup Controls (50 Realistic Phone-Free Listings) ---
+
+    suspend fun seedRealisticListings(): Result<Int> {
+        val path = "listings"
+        return try {
+            val uid = requireUserId()
+            val email = auth.currentUser?.email
+            check(HarajAdminConfig.isAdminEmail(email)) { "هذه الصلاحية مخصصة لمالك التطبيق فقط." }
+
+            val existingSeedIds = db.collection("listings")
+                .get()
+                .await()
+                .documents
+                .map { it.id }
+                .filter { it.startsWith(SEED_LISTING_PREFIX) }
+                .toSet()
+
+            val toCreate = SeedCatalog.ITEMS.filter { it.id !in existingSeedIds }
+            if (toCreate.isEmpty()) {
+                return Result.success(0)
+            }
+
+            val batch = db.batch()
+            toCreate.forEach { spec ->
+                val district = HarajConstants.districtByName(spec.district)
+                val payload = mapOf<String, Any>(
+                    "userId" to uid,
+                    "sellerName" to spec.sellerName.take(80),
+                    "title" to spec.title.take(120),
+                    "description" to spec.description.take(2500),
+                    "price" to spec.price,
+                    "category" to spec.category,
+                    "district" to spec.district,
+                    "imageKey" to spec.imageKey,
+                    "contactPhone" to "",
+                    "serialNumber" to spec.serialNumber,
+                    "viewsCount" to spec.viewsCount,
+                    "latitude" to district.latitude,
+                    "longitude" to district.longitude,
+                    "pinned" to spec.pinned,
+                    "commissionPledged" to true,
+                    "verifiedSeller" to spec.verifiedSeller,
+                    "status" to "active",
+                    "highestBid" to 0L,
+                    "repliesCount" to 0L,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                batch.set(db.collection("listings").document(spec.id), payload)
+            }
+            batch.commit().await()
+            Result.success(toCreate.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun deleteSeedListings(): Result<Int> {
+        val path = "listings"
+        return try {
+            requireUserId()
+            val email = auth.currentUser?.email
+            check(HarajAdminConfig.isAdminEmail(email)) { "هذه الصلاحية مخصصة لمالك التطبيق فقط." }
+
+            val docsToDelete = db.collection("listings")
+                .get()
+                .await()
+                .documents
+                .filter { it.id.startsWith(SEED_LISTING_PREFIX) }
+
+            if (docsToDelete.isEmpty()) {
+                return Result.success(0)
+            }
+
+            docsToDelete.chunked(450).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { doc ->
+                    batch.delete(doc.reference)
+                }
+                batch.commit().await()
+            }
+            Result.success(docsToDelete.size)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
 }
+
 
 

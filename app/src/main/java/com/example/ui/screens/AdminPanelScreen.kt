@@ -103,6 +103,7 @@ import com.example.data.Listing
 import com.example.data.ListingReport
 import com.example.data.PaymentRequest
 import com.example.data.PromoBanner
+import com.example.data.SEED_LISTING_PREFIX
 import com.example.data.UserProfile
 import com.example.ui.components.SubscriptionCountdownCompact
 import java.text.NumberFormat
@@ -162,7 +163,9 @@ fun AdminPanelScreen(
     onRestoreCustomerVerification: (UserProfile) -> Unit = {},
     paymentRequests: List<PaymentRequest> = emptyList(),
     onApprovePaymentRequest: (PaymentRequest) -> Unit = {},
-    onRejectPaymentRequest: (PaymentRequest) -> Unit = {}
+    onRejectPaymentRequest: (PaymentRequest) -> Unit = {},
+    onSeedListings: () -> Unit = {},
+    onDeleteSeedListings: () -> Unit = {}
 ) {
     var selectedCustomer by remember { mutableStateOf<UserProfile?>(null) }
 
@@ -334,7 +337,9 @@ fun AdminPanelScreen(
                 isBusy = isBusy,
                 onTogglePin = onTogglePinListing,
                 onDeleteListing = onDeleteListing,
-                onDeleteReport = onDeleteReport
+                onDeleteReport = onDeleteReport,
+                onSeedListings = onSeedListings,
+                onDeleteSeedListings = onDeleteSeedListings
             )
             4 -> AdminRevenueSection(
                 adConfig = adConfig,
@@ -702,11 +707,43 @@ private fun AdminModerationSection(
     isBusy: Boolean,
     onTogglePin: (Listing) -> Unit,
     onDeleteListing: (Listing) -> Unit,
-    onDeleteReport: (String) -> Unit
+    onDeleteReport: (String) -> Unit,
+    onSeedListings: () -> Unit = {},
+    onDeleteSeedListings: () -> Unit = {}
 ) {
     var filterQuery by remember { mutableStateOf("") }
     var showReportsOnly by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<Listing?>(null) }
+    var showDeleteSeedsConfirm by remember { mutableStateOf(false) }
+
+    val seedCount = remember(listings) {
+        listings.count { it.id.startsWith(SEED_LISTING_PREFIX) }
+    }
+
+    if (showDeleteSeedsConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteSeedsConfirm = false },
+            containerColor = Color.White,
+            title = { Text("حذف الإعلانات الافتراضية") },
+            text = {
+                Text("هل أنت متأكد من حذف جميع الإعلانات الافتراضية ($seedCount إعلاناً)؟ لن تتأثر إعلانات العملاء الحقيقية.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteSeedsConfirm = false
+                        onDeleteSeedListings()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) {
+                    Text("تأكيد الحذف", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteSeedsConfirm = false }) { Text("إلغاء") }
+            }
+        )
+    }
 
     val toDelete = pendingDelete
     if (toDelete != null) {
@@ -747,6 +784,99 @@ private fun AdminModerationSection(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier.fillMaxSize()
     ) {
+        item {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = Color.White,
+                border = BorderStroke(1.dp, HarajBlue.copy(alpha = 0.25f)),
+                shadowElevation = 2.dp,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "تعبئة السوق بالإعلانات الافتراضية",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = HarajTextPrimary
+                            )
+                            Text(
+                                text = "50 إعلاناً متنوعاً بدون أرقام جوالات (أول 6 مثبتة 👑)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = HarajTextSecondary
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (seedCount > 0) HarajPriceGreenSoft else HarajBlueSoft
+                        ) {
+                            Text(
+                                text = "$seedCount / 50",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = if (seedCount > 0) HarajPriceGreen else HarajBlue,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    Button(
+                        onClick = onSeedListings,
+                        enabled = !isBusy,
+                        colors = ButtonDefaults.buttonColors(containerColor = HarajBlue),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("admin_seed_listings_button")
+                    ) {
+                        Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "نشر 50 إعلاناً واقعياً متنوعاً 📦",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    OutlinedButton(
+                        onClick = { showDeleteSeedsConfirm = true },
+                        enabled = !isBusy && seedCount > 0,
+                        border = BorderStroke(
+                            1.dp,
+                            if (seedCount > 0) MaterialTheme.colorScheme.error else HarajDivider
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("admin_delete_seed_listings_button")
+                    ) {
+                        Icon(
+                            Icons.Filled.Delete,
+                            contentDescription = null,
+                            tint = if (seedCount > 0) MaterialTheme.colorScheme.error else HarajTextSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "حذف الإعلانات الافتراضية 🗑️",
+                            color = if (seedCount > 0) MaterialTheme.colorScheme.error else HarajTextSecondary,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
