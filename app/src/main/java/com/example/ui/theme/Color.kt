@@ -2,10 +2,10 @@ package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
 
-// Official Haraj Al-Ahsa brand palette
-val HarajBlue = Color(0xFF0077CC)
-val HarajBlueDark = Color(0xFF005AA0)
-val HarajBlueSoft = Color(0xFFE6F2FC)
+// Official Haraj Al-Ahsa brand palette (Royal Dark Green)
+val HarajBlue = Color(0xFF0B4F32)
+val HarajBlueDark = Color(0xFF146C43)
+val HarajBlueSoft = Color(0xFFE8F5E9)
 val HarajTitleTeal = Color(0xFF00695C)
 val HarajTitleTealDark = Color(0xFF4DB6AC)
 val HarajBackground = Color(0xFFF4F6F9)

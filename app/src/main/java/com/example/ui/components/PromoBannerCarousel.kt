@@ -226,8 +226,9 @@ fun PromoBannerCarousel(
 }
 
 private fun bannerGradient(themeKey: String): Pair<Color, Color> = when (themeKey) {
-    "green" -> HarajPriceGreen to Color(0xFF065F46)
-    "amber" -> Color(0xFFB45309) to HarajPinnedAmber
-    "navy" -> Color(0xFF0F172A) to HarajBlueDark
-    else -> HarajBlue to HarajBlueDark
+    "green" -> Color(0xFF064E3B) to Color(0xFF047857) // Dark Emerald Green
+    "amber" -> Color(0xFF92400E) to Color(0xFFD97706) // Deep Gold / Amber
+    "navy" -> Color(0xFF1E3A8A) to Color(0xFF3B82F6)  // Royal Navy Blue
+    "burgundy" -> Color(0xFF7C2D12) to Color(0xFF9A3412) // Rich Burgundy / Red-Brown
+    else -> Color(0xFF0F172A) to Color(0xFF1E293B)     // Dark Slate / Luxury Navy
 }

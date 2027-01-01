@@ -425,12 +425,22 @@ fun SubscriptionsScreen(
                     else -> null
                 }
 
+                val subscriptionActive = isCurrent
+                val cardContainerColor = if (subscriptionActive) Color(0xFFF0FDF4) else MaterialTheme.colorScheme.surface
+                val cardBorderColor = if (subscriptionActive) Color(0xFF0B4F32) else accentColor.copy(alpha = 0.65f)
+                val buttonContainerColor = when {
+                    isPendingThisTier -> HarajPinnedAmber
+                    isPendingAny -> MaterialTheme.colorScheme.surfaceVariant
+                    subscriptionActive -> Color(0xFF0B4F32)
+                    else -> Color(0xFF0066CC) // Vibrant Royal Blue when not subscribed
+                }
+
                 Surface(
                     shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.surface,
+                    color = cardContainerColor,
                     border = BorderStroke(
-                        width = if (tier == SubscriptionTier.GOLD || isCurrent) 2.dp else 1.dp,
-                        color = if (isCurrent) HarajPriceGreen else accentColor.copy(alpha = 0.65f)
+                        width = if (tier == SubscriptionTier.GOLD || subscriptionActive) 2.dp else 1.dp,
+                        color = cardBorderColor
                     ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -553,8 +563,8 @@ fun SubscriptionsScreen(
                                 containerColor = when {
                                     isPendingThisTier -> HarajPinnedAmber
                                     isPendingAny -> MaterialTheme.colorScheme.surfaceVariant
-                                    isCurrent -> HarajBlueDark
-                                    else -> HarajPriceGreen
+                                    subscriptionActive -> Color(0xFF0B4F32)
+                                    else -> Color(0xFF0066CC)
                                 },
                                 contentColor = Color.White,
                                 disabledContainerColor = if (isPendingThisTier) HarajPinnedAmber.copy(alpha = 0.85f) else Color(0xFF94A3B8),
@@ -579,8 +589,8 @@ fun SubscriptionsScreen(
                                     text = when {
                                         isPendingThisTier -> "بانتظار اعتماد الإدارة ⏳"
                                         isPendingAny -> "لديك طلب قيد المراجعة ⏳"
-                                        isCurrent -> "تجديد الباقة (${tier.pointsCost} عملة ذهبية)"
-                                        else -> "طلب التوثيق والاشتراك (${tier.pointsCost} عملة ذهبية)"
+                                        subscriptionActive -> "مشترك ومفعّل ✓ (تجديد الباقة)"
+                                        else -> "اشتراك الآن (${tier.pointsCost} عملة ذهبية)"
                                     },
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
