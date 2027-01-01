@@ -1285,6 +1285,15 @@ class HarajViewModel(
         repository.updatePresence(false)
     }
 
+    suspend fun deleteCurrentAccountData(): Result<List<String>> {
+        _isBusy.value = true
+        return try {
+            repository.deleteCurrentAccountData()
+        } finally {
+            _isBusy.value = false
+        }
+    }
+
     fun adminTogglePinListing(listing: Listing) {
         viewModelScope.launch {
             _isBusy.value = true

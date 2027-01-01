@@ -289,7 +289,7 @@ service cloud.firestore {
                         (!('createdAt' in existing()) || !('createdAt' in incoming()) || incoming().createdAt == existing().createdAt) &&
                         incoming().diff(existing()).affectedKeys().hasOnly(['walletPoints', 'points', 'isVerified', 'isBanned', 'verificationStatus', 'verificationPaidPoints', 'verificationRequestedAt', 'subscriptionTier', 'expiresAt', 'subscriptionExpiresAt', 'updatedAt', 'lastLoginAt']))
                      );
-      allow delete: if false;
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
 
       // Favorites subcollection
       match /favorites/{listingId} {
@@ -311,7 +311,8 @@ service cloud.firestore {
                          incoming().keys().hasAll(['userId', 'title', 'delta', 'createdAt']) &&
                          incoming().keys().hasOnly(['userId', 'title', 'delta', 'createdAt']) &&
                          isValidWalletLog(incoming(), userId);
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if isValidId(logId) && (isOwner(userId) || isAdmin());
       }
 
       // Customer notifications subcollection (payment approvals/rejections & system alerts)
@@ -366,7 +367,7 @@ service cloud.firestore {
                                (!('isVerified' in incoming()) || incoming().isVerified is bool) &&
                                (!('joinedAtMillis' in incoming()) || (incoming().joinedAtMillis is int && incoming().joinedAtMillis >= 0)) &&
                                (!('updatedAt' in incoming()) || isValidFlexibleTimestamp(incoming().updatedAt));
-      allow delete: if false;
+      allow delete: if isValidId(sellerKey) && (isOwner(sellerKey) || isAdmin());
 
       match /followers/{followerUid} {
         allow get: if isValidId(followerUid) && isSignedIn();
@@ -385,7 +386,7 @@ service cloud.firestore {
     // --- /listings/{listingId} (Marketplace feed) ---
     match /listings/{listingId} {
       allow get: if isValidId(listingId) && (existing().status in ['active', 'sold'] || isAdmin());
-      allow list: if resource.data.status in ['active', 'sold'] || isAdmin();
+      allow list: if resource.data.status in ['active', 'sold'] || (isSignedIn() && resource.data.userId == request.auth.uid) || isAdmin();
       allow create: if isValidId(listingId) && isSignedIn() && isNotBanned() &&
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll([

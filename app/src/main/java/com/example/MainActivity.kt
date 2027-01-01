@@ -100,8 +100,10 @@ import com.example.core.SUBSCRIPTION_DURATION_MS
 import com.example.core.SubscriptionNotificationHelper
 import com.example.core.SubscriptionTier
 import com.example.core.configureAppCheck
+import com.example.core.deleteCurrentAuthUserAndClearCredentials
 import com.example.core.getConfiguredFirestore
 import com.example.core.performSignOut
+import com.example.core.reauthenticateGoogleIfNeeded
 import com.example.data.AiChatMessage
 import com.example.data.AppSettings
 import com.example.data.Conversation
@@ -136,6 +138,7 @@ import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.ProfileWalletScreen
 import com.example.ui.screens.PublicSellerProfileScreen
 import com.example.ui.screens.SubscriptionsScreen
+import com.example.ui.screens.TermsPrivacyScreen
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.HarajAlAhsaTheme
 import com.example.ui.theme.HarajBlue
@@ -168,6 +171,7 @@ sealed interface AppOverlay {
     data object Subscriptions : AppOverlay
     data object CommissionPayment : AppOverlay
     data object EditProfile : AppOverlay
+    data object TermsPrivacy : AppOverlay
     data class PublicSeller(
         val sellerKey: String,
         val sellerName: String,
@@ -227,6 +231,7 @@ private fun HarajAppRoot(
     var showAuthOverlay by remember { mutableStateOf(false) }
     var authPromptMessage by remember { mutableStateOf<String?>(null) }
     var bannedNoticeMessage by remember { mutableStateOf<String?>(null) }
+    var accountDeletedMessage by remember { mutableStateOf<String?>(null) }
 
     val rootContext = LocalContext.current
     val startupNotifPermissionLauncher = rememberLauncherForActivityResult(
@@ -285,6 +290,37 @@ private fun HarajAppRoot(
         )
     }
 
+    accountDeletedMessage?.let { deletedMsg ->
+        AlertDialog(
+            onDismissRequest = { accountDeletedMessage = null },
+            title = {
+                Text(
+                    text = "تم حذف الحساب",
+                    fontWeight = FontWeight.Bold,
+                    color = HarajBlue
+                )
+            },
+            text = {
+                Text(
+                    text = deletedMsg,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { accountDeletedMessage = null },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = HarajBlue,
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.testTag("account_deleted_dialog_ok")
+                ) {
+                    Text("حسناً", fontWeight = FontWeight.Bold)
+                }
+            }
+        )
+    }
+
     val user = currentUser
     if (user == null) {
         if (showAuthOverlay) {
@@ -323,6 +359,11 @@ private fun HarajAppRoot(
                 onBannedDetected = { msg ->
                     showAuthOverlay = false
                     bannedNoticeMessage = msg
+                },
+                onAccountDeleted = { msg ->
+                    showAuthOverlay = false
+                    authPromptMessage = null
+                    accountDeletedMessage = msg
                 }
             )
         }
@@ -463,6 +504,10 @@ private fun HarajGuestShell(
                     overlay = AppOverlay.CommissionPayment
                 },
                 onVerifyAccountToggle = {},
+                onOpenTermsPrivacy = {
+                    scope.launch { drawerState.close() }
+                    overlay = AppOverlay.TermsPrivacy
+                },
                 onRequestAuth = { msg ->
                     scope.launch { drawerState.close() }
                     onRequireAuth(msg)
@@ -631,6 +676,12 @@ private fun HarajGuestShell(
                         )
                     }
 
+                    is AppOverlay.TermsPrivacy -> {
+                        TermsPrivacyScreen(
+                            onBack = { overlay = AppOverlay.None }
+                        )
+                    }
+
                     else -> {
                         when (activeGuestTab) {
                             MainTab.NOTIFICATIONS -> NotificationsScreen(
@@ -708,7 +759,8 @@ private fun HarajMainShell(
     themeMode: AppThemeMode,
     onChangeTheme: (AppThemeMode) -> Unit,
     onDraftConsumed: () -> Unit,
-    onBannedDetected: (String) -> Unit
+    onBannedDetected: (String) -> Unit,
+    onAccountDeleted: (String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1345,6 +1397,10 @@ private fun HarajMainShell(
                     scope.launch { drawerState.close() }
                     activeTab = MainTab.PROFILE
                 },
+                onOpenTermsPrivacy = {
+                    scope.launch { drawerState.close() }
+                    overlay = AppOverlay.TermsPrivacy
+                },
                 onRequestAuth = {},
                 onSignOutConfirmed = {
                     scope.launch {
@@ -1806,6 +1862,12 @@ private fun HarajMainShell(
                         )
                     }
 
+                    is AppOverlay.TermsPrivacy -> {
+                        TermsPrivacyScreen(
+                            onBack = { overlay = AppOverlay.None }
+                        )
+                    }
+
                     is AppOverlay.None -> {
                         when (activeTab) {
                             MainTab.HOME -> HomeScreen(
@@ -1989,6 +2051,40 @@ private fun HarajMainShell(
                                     scope.launch {
                                         viewModel.markOfflineNow()
                                         performSignOut(credentialManager, scope)
+                                    }
+                                },
+                                onDeleteAccount = {
+                                    scope.launch {
+                                        val reauthOk = reauthenticateGoogleIfNeeded(context, credentialManager)
+                                        if (!reauthOk) {
+                                            snackbarHostState.showSnackbar("يرجى تأكيد هويتك بحساب Google لإتمام حذف الحساب.")
+                                            return@launch
+                                        }
+                                        val deleteRes = viewModel.deleteCurrentAccountData()
+                                        deleteRes.onSuccess { deletedListingIds ->
+                                            deletedListingIds.forEach { adId ->
+                                                runCatching { ListingMediaStore.deleteMedia(context, adId) }
+                                            }
+                                            context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                                                .edit()
+                                                .remove(KEY_VERIFIED_PREFIX + currentUserId)
+                                                .apply()
+                                            deleteCurrentAuthUserAndClearCredentials(context, credentialManager)
+                                                .onSuccess {
+                                                    val doneMsg = "تم حذف حسابك وجميع بياناتك بنجاح"
+                                                    Toast.makeText(context, doneMsg, Toast.LENGTH_LONG).show()
+                                                    onAccountDeleted(doneMsg)
+                                                }
+                                                .onFailure { authErr ->
+                                                    snackbarHostState.showSnackbar(
+                                                        authErr.localizedMessage ?: "تعذر حذف حساب المصادقة، يرجى إعادة المحاولة."
+                                                    )
+                                                }
+                                        }.onFailure { dbErr ->
+                                            snackbarHostState.showSnackbar(
+                                                dbErr.localizedMessage ?: "تعذر حذف بيانات الحساب من الخادم."
+                                            )
+                                        }
                                     }
                                 }
                             )

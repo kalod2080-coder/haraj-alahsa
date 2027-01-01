@@ -2491,8 +2491,63 @@ class HarajRepository(
             Result.failure(e)
         }
     }
+
+    suspend fun deleteCurrentAccountData(): Result<List<String>> {
+        val uid = auth.currentUser?.uid
+            ?: return Result.failure(IllegalStateException("لا يوجد حساب مسجل حالياً."))
+        val path = "users/$uid"
+        return try {
+            val refsToDelete = mutableListOf<com.google.firebase.firestore.DocumentReference>()
+            val deletedListingIds = mutableListOf<String>()
+
+            // 1. Delete all listings authored by this user
+            val listingsSnap = db.collection("listings")
+                .whereEqualTo("userId", uid)
+                .get()
+                .await()
+            listingsSnap.documents.forEach { doc ->
+                deletedListingIds.add(doc.id)
+                refsToDelete.add(doc.reference)
+            }
+
+            // 2. Delete user's following links (both private and public follower record)
+            val userRef = db.collection("users").document(uid)
+            val followingSnap = runCatching { userRef.collection("following").get().await() }.getOrNull()
+            followingSnap?.documents?.forEach { doc ->
+                val sellerKey = doc.getString("sellerKey").orEmpty().ifBlank { doc.id }
+                if (sellerKey.isNotBlank()) {
+                    refsToDelete.add(
+                        db.collection("seller_profiles").document(sellerKey)
+                            .collection("followers").document(uid)
+                    )
+                }
+                refsToDelete.add(doc.reference)
+            }
+
+            // 3. Delete remaining user subcollections
+            listOf("favorites", "notifications", "wallet_logs").forEach { sub ->
+                val subSnap = runCatching { userRef.collection(sub).get().await() }.getOrNull()
+                subSnap?.documents?.forEach { doc ->
+                    refsToDelete.add(doc.reference)
+                }
+            }
+
+            // 4. Delete public seller profile & main users/{uid} document
+            refsToDelete.add(db.collection("seller_profiles").document(uid))
+            refsToDelete.add(userRef)
+
+            refsToDelete.chunked(400).forEach { chunk ->
+                val batch = db.batch()
+                chunk.forEach { ref -> batch.delete(ref) }
+                batch.commit().await()
+            }
+
+            Result.success(deletedListingIds)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.DELETE, path)
+            Result.failure(e)
+        }
+    }
 }
-
-
-
-

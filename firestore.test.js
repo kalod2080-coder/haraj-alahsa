@@ -492,3 +492,55 @@ test("Admin can ban and unban users; banned users cannot self-unban or publish l
     })
   );
 });
+
+test("Account owner can permanently delete own users profile, wallet logs, seller profile, and listings; others cannot", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com" }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@example.com" }).firestore();
+  const ts = new Date(Date.now() - 2000);
+
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).set({
+      uid: ALICE_UID,
+      userId: ALICE_UID,
+      name: "أحمد",
+      displayName: "أحمد",
+      email: "alice@example.com",
+      walletPoints: 50,
+      points: 50,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("users").doc(ALICE_UID).collection("wallet_logs").doc("log_1").set({
+      userId: ALICE_UID,
+      title: "مكافأة التسجيل",
+      delta: 50,
+      createdAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("seller_profiles").doc(ALICE_UID).set({
+      sellerKey: ALICE_UID,
+      displayName: "أحمد",
+      updatedAt: ts,
+    })
+  );
+  await assertSucceeds(
+    aliceDb.collection("listings").doc("ad_alice_del").set(validListingPayload(ALICE_UID))
+  );
+
+  // Bob cannot delete Alice's account, wallet log, seller profile, or listing
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).delete());
+  await assertFails(bobDb.collection("users").doc(ALICE_UID).collection("wallet_logs").doc("log_1").delete());
+  await assertFails(bobDb.collection("seller_profiles").doc(ALICE_UID).delete());
+  await assertFails(bobDb.collection("listings").doc("ad_alice_del").delete());
+
+  // Alice can query and delete all her own data cleanly
+  await assertSucceeds(aliceDb.collection("listings").where("userId", "==", ALICE_UID).get());
+  await assertSucceeds(aliceDb.collection("listings").doc("ad_alice_del").delete());
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).collection("wallet_logs").doc("log_1").delete());
+  await assertSucceeds(aliceDb.collection("seller_profiles").doc(ALICE_UID).delete());
+  await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).delete());
+});
+

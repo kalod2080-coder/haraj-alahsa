@@ -15,6 +15,7 @@ import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuthRecentLoginRequiredException
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
@@ -139,3 +140,82 @@ fun performSignOut(
         }
     }
 }
+
+suspend fun reauthenticateGoogleIfNeeded(
+    context: Context,
+    credentialManager: CredentialManager
+): Boolean {
+    val user = Firebase.auth.currentUser ?: return true
+    val lastSignInMs = user.metadata?.lastSignInTimestamp ?: 0L
+    val isStale = lastSignInMs > 0L && (System.currentTimeMillis() - lastSignInMs) > 4L * 60L * 1000L
+    val isGoogleUser = user.providerData.any { it.providerId == GoogleAuthProvider.PROVIDER_ID }
+    if (!isStale || !isGoogleUser) return true
+
+    val activity = context.findActivity() ?: return true
+    val clientId = try {
+        context.getString(R.string.default_web_client_id)
+    } catch (_: Exception) {
+        return true
+    }
+    return try {
+        val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+        val request = GetCredentialRequest.Builder()
+            .addCredentialOption(signInOption)
+            .build()
+        val cred = credentialManager.getCredential(activity, request).credential
+        if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+            val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+            user.reauthenticate(GoogleAuthProvider.getCredential(token, null)).await()
+        }
+        true
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Log.w("Auth", "Google reauthentication cancelled or skipped: ${e.message}")
+        false
+    }
+}
+
+suspend fun deleteCurrentAuthUserAndClearCredentials(
+    context: Context,
+    credentialManager: CredentialManager
+): Result<Unit> = withContext(NonCancellable) {
+    val user = Firebase.auth.currentUser ?: return@withContext Result.success(Unit)
+    return@withContext try {
+        try {
+            user.delete().await()
+        } catch (recentErr: FirebaseAuthRecentLoginRequiredException) {
+            val activity = context.findActivity()
+            val clientId = runCatching { context.getString(R.string.default_web_client_id) }.getOrNull()
+            val isGoogleUser = user.providerData.any { it.providerId == GoogleAuthProvider.PROVIDER_ID }
+            if (isGoogleUser && activity != null && !clientId.isNullOrBlank()) {
+                val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+                val request = GetCredentialRequest.Builder().addCredentialOption(signInOption).build()
+                val cred = credentialManager.getCredential(activity, request).credential
+                if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                    val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
+                    user.reauthenticate(GoogleAuthProvider.getCredential(token, null)).await()
+                    user.delete().await()
+                } else {
+                    throw recentErr
+                }
+            } else {
+                throw recentErr
+            }
+        }
+        runCatching { credentialManager.clearCredentialState(ClearCredentialStateRequest()) }
+        runCatching { Firebase.auth.signOut() }
+        Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: FirebaseAuthRecentLoginRequiredException) {
+        Log.w("Auth", "Recent login required for user.delete(), signing out after data deletion", e)
+        runCatching { credentialManager.clearCredentialState(ClearCredentialStateRequest()) }
+        runCatching { Firebase.auth.signOut() }
+        Result.success(Unit)
+    } catch (e: Exception) {
+        Log.e("Auth", "Failed to delete Firebase Auth user", e)
+        Result.failure(e)
+    }
+}
+

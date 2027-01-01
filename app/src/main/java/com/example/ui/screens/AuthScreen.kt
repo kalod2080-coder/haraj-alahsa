@@ -1006,6 +1006,18 @@ fun AuthScreen(
                 color = HarajTextSecondary,
                 textAlign = TextAlign.Center
             )
+            TextButton(
+                onClick = { showTermsScreen = true },
+                modifier = Modifier.testTag("auth_footer_terms_privacy_link")
+            ) {
+                Text(
+                    text = "سياسة الخصوصية وشروط الاستخدام",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = HarajBlue,
+                    fontWeight = FontWeight.Bold,
+                    textDecoration = TextDecoration.Underline
+                )
+            }
             Spacer(Modifier.height(12.dp))
         }
     }

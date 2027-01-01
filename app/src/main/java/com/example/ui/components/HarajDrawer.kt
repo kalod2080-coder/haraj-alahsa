@@ -35,6 +35,7 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SettingsBrightness
 import androidx.compose.material.icons.filled.Verified
@@ -104,6 +105,7 @@ fun HarajDrawerContent(
     onVerifyAccountToggle: () -> Unit = {},
     onRequestVerificationWithPoints: () -> Unit = {},
     onOpenWalletRecharge: () -> Unit = {},
+    onOpenTermsPrivacy: () -> Unit = {},
     onRequestAuth: (String) -> Unit,
     onSignOutConfirmed: () -> Unit
 ) {
@@ -461,7 +463,15 @@ fun HarajDrawerContent(
                 }
             }
 
-            Spacer(Modifier.height(10.dp))
+            DrawerMenuRow(
+                icon = Icons.Filled.PrivacyTip,
+                label = "سياسة الخصوصية وشروط الاستخدام",
+                iconTint = HarajBlue,
+                testTag = "drawer_terms_privacy",
+                onClick = onOpenTermsPrivacy
+            )
+
+            Spacer(Modifier.height(6.dp))
             HorizontalDivider(
                 color = MaterialTheme.colorScheme.outline.copy(alpha = 0.7f),
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)

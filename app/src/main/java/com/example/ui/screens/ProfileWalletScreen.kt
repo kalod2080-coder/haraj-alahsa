@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Person
@@ -144,6 +145,7 @@ fun ProfileWalletScreen(
     onOpenAdminPanel: () -> Unit = {},
     onOpenAiAssistant: () -> Unit,
     onSignOut: () -> Unit,
+    onDeleteAccount: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -165,6 +167,7 @@ fun ProfileWalletScreen(
 
     // Delete confirmation state
     var listingToDelete by remember { mutableStateOf<Listing?>(null) }
+    var showDeleteAccountConfirm by remember { mutableStateOf(false) }
 
     // Dual-option Pin dialog state (15 Gold Coins OR 5 SAR Google Play Card)
     var listingToPin by remember { mutableStateOf<Listing?>(null) }
@@ -835,6 +838,65 @@ fun ProfileWalletScreen(
             },
             dismissButton = {
                 TextButton(onClick = { listingToDelete = null }) {
+                    Text("إلغاء", color = HarajTextSecondary)
+                }
+            }
+        )
+    }
+
+    if (showDeleteAccountConfirm) {
+        AlertDialog(
+            onDismissRequest = { if (!isBusy) showDeleteAccountConfirm = false },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.DeleteForever,
+                        contentDescription = null,
+                        tint = Color(0xFFDC2626),
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Text(
+                        text = "تأكيد حذف الحساب نهائياً 🗑️",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF991B1B)
+                    )
+                }
+            },
+            text = {
+                Text(
+                    text = "هل أنت متأكد من حذف حسابك نهائياً؟ سيتم مسح جميع بياناتك، عملاتك الذهبية، وإعلاناتك من حراج الأحساء ولا يمكن التراجع عن هذا الإجراء.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = HarajTextPrimary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteAccountConfirm = false
+                        onDeleteAccount()
+                    },
+                    enabled = !isBusy,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFDC2626),
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.testTag("confirm_delete_account_button")
+                ) {
+                    Text("حذف الحساب نهائياً", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDeleteAccountConfirm = false },
+                    enabled = !isBusy
+                ) {
                     Text("إلغاء", color = HarajTextSecondary)
                 }
             }
@@ -1614,7 +1676,7 @@ fun ProfileWalletScreen(
                 }
             }
 
-            // Sign out button
+            // Sign out & Delete account buttons
             item {
                 Spacer(Modifier.height(6.dp))
                 OutlinedButton(
@@ -1631,7 +1693,35 @@ fun ProfileWalletScreen(
                     Spacer(Modifier.width(8.dp))
                     Text("تسجيل الخروج", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
-                Spacer(Modifier.height(16.dp))
+
+                Spacer(Modifier.height(10.dp))
+
+                Button(
+                    onClick = { showDeleteAccountConfirm = true },
+                    enabled = !isBusy,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, Color(0xFFFCA5A5)),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFFEF2F2),
+                        contentColor = Color(0xFFB91C1C),
+                        disabledContainerColor = Color(0xFFFEF2F2).copy(alpha = 0.6f),
+                        disabledContentColor = Color(0xFFB91C1C).copy(alpha = 0.6f)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("delete_account_button")
+                ) {
+                    Icon(Icons.Filled.DeleteForever, contentDescription = null, modifier = Modifier.size(19.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (isBusy) "جاري حذف الحساب..." else "حذف الحساب نهائياً 🗑️",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+                Spacer(Modifier.height(18.dp))
             }
         }
     }

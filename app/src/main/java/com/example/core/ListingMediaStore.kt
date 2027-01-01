@@ -46,6 +46,23 @@ object ListingMediaStore {
         }
     }
 
+    fun deleteMedia(context: Context, listingId: String) {
+        if (listingId.isBlank()) return
+        synchronized(memoryCache) {
+            memoryCache.remove(listingId)
+        }
+        runCatching {
+            val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val root = runCatching {
+                JSONObject(prefs.getString(KEY_MEDIA_MAP, null) ?: "{}")
+            }.getOrElse { JSONObject() }
+            if (root.has(listingId)) {
+                root.remove(listingId)
+                prefs.edit().putString(KEY_MEDIA_MAP, root.toString()).apply()
+            }
+        }
+    }
+
     fun getMedia(context: Context, listingId: String): ListingAttachedMedia {
         if (listingId.isBlank()) return ListingAttachedMedia()
         synchronized(memoryCache) {
