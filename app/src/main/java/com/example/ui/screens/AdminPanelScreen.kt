@@ -223,7 +223,7 @@ fun AdminPanelScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(HarajBlueDark)
+                .background(Brush.linearGradient(listOf(HarajBlue, HarajBlueDark)))
                 .statusBarsPadding()
                 .padding(horizontal = 6.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically

@@ -941,13 +941,32 @@ class HarajViewModel(
         }
     }
 
-    fun startChatWithSeller(listing: Listing, onOpened: (String) -> Unit) {
+    fun startChatWithSeller(listing: Listing, onOpened: (Conversation) -> Unit) {
         viewModelScope.launch {
             _isBusy.value = true
             repository.startOrGetConversation(listing)
-                .onSuccess { convId ->
-                    _activeConversationId.value = convId
-                    onOpened(convId)
+                .onSuccess { conv ->
+                    _activeConversationId.value = conv.id
+                    onOpened(conv)
+                }
+                .onFailure { e ->
+                    _events.tryEmit(e.localizedMessage ?: "تعذر بدء المحادثة.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun startDirectChatWithSeller(
+        receiverId: String,
+        receiverName: String,
+        onOpened: (Conversation) -> Unit
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.startDirectChatWithUser(receiverId, receiverName)
+                .onSuccess { conv ->
+                    _activeConversationId.value = conv.id
+                    onOpened(conv)
                 }
                 .onFailure { e ->
                     _events.tryEmit(e.localizedMessage ?: "تعذر بدء المحادثة.")

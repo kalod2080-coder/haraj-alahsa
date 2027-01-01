@@ -1069,12 +1069,12 @@ private fun CustomerAdminCard(
 
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = HarajPriceGreenSoft
+                    color = HarajBlueSoft
                 ) {
                     Text(
                         text = "${customer.effectivePoints()} 🪙",
                         fontSize = 11.5.sp,
-                        color = Color(0xFF0B4F32),
+                        color = HarajBlue,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
@@ -1219,7 +1219,7 @@ private fun CustomerAdminCard(
                             .minimumInteractiveComponentSize()
                             .size(34.dp)
                             .clip(CircleShape)
-                            .background(HarajPriceGreenSoft)
+                            .background(HarajBlueSoft)
                             .clickable { onStartDirectChat() }
                             .testTag("admin_chat_customer_$customerUid"),
                         contentAlignment = Alignment.Center
@@ -1227,7 +1227,7 @@ private fun CustomerAdminCard(
                         Icon(
                             imageVector = Icons.Filled.Forum,
                             contentDescription = "مراسلة",
-                            tint = Color(0xFF0B4F32),
+                            tint = HarajBlue,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -1311,8 +1311,8 @@ private fun CustomerAdminCard(
                     onClick = onTopUpClick,
                     enabled = !isBusy,
                     shape = RoundedCornerShape(9.dp),
-                    border = BorderStroke(0.8.dp, HarajPriceGreen.copy(alpha = 0.7f)),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF0B4F32)),
+                    border = BorderStroke(0.8.dp, HarajBlue.copy(alpha = 0.65f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = HarajBlue),
                     contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
                     modifier = Modifier
                         .weight(1f)

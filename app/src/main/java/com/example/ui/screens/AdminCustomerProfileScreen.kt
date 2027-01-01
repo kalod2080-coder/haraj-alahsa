@@ -140,7 +140,7 @@ fun AdminCustomerProfileScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(HarajBlueDark)
+                .background(Brush.linearGradient(listOf(HarajBlue, HarajBlueDark)))
                 .statusBarsPadding()
                 .padding(horizontal = 6.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -499,7 +499,7 @@ fun AdminCustomerProfileScreen(
                             onClick = { onStartInAppChat(customer) },
                             enabled = !isBusy,
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = HarajPriceGreen,
+                                containerColor = HarajBlue,
                                 contentColor = Color.White
                             ),
                             shape = RoundedCornerShape(12.dp),

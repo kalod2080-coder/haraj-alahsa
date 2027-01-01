@@ -319,7 +319,7 @@ fun EditProfileScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(HarajBlue)
+                .background(Brush.linearGradient(listOf(HarajBlue, HarajBlueDark)))
                 .statusBarsPadding()
                 .padding(horizontal = 6.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically

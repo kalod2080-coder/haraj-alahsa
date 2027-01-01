@@ -108,8 +108,8 @@ fun SubscriptionCountdownBanner(
     val parts = computeCountdownParts(expiresAtMillis, nowMs)
     if (parts.isExpired) return
 
-    val darkGreen = Color(0xFF0B4F32)
-    val midGreen = Color(0xFF15803D)
+    val darkGreen = com.example.ui.theme.HarajBlue
+    val midGreen = com.example.ui.theme.HarajBlueDark
     val goldAccent = Color(0xFFD4AF37)
 
     Surface(

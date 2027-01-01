@@ -594,7 +594,7 @@ fun ProfileWalletScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        PaymentBadgeChip("Google Play", Color(0xFF0B4F32))
+                                        PaymentBadgeChip("Google Play", HarajBlue)
                                         PaymentBadgeChip("مدى", Color(0xFF005B96))
                                         PaymentBadgeChip("Apple Pay", Color(0xFF111827))
                                     }
@@ -912,7 +912,7 @@ fun ProfileWalletScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(HarajBlue)
+                .background(Brush.linearGradient(listOf(HarajBlue, HarajBlueDark)))
                 .statusBarsPadding()
                 .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {

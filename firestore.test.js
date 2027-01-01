@@ -172,6 +172,9 @@ test("Direct conversations restrict access to participants only", async () => {
   const eveDb = testEnv.authenticatedContext("eve_789").firestore();
   const ts = new Date(Date.now() - 2000);
 
+  // Signed-in participant can check non-existent conversation doc prior to idempotent set()
+  await assertSucceeds(bobDb.collection("conversations").doc("conv_1").get());
+
   await assertSucceeds(
     bobDb.collection("conversations").doc("conv_1").set({
       listingId: "ad_1",

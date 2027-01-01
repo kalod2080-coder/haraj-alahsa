@@ -65,6 +65,7 @@ import com.example.ui.components.SaudiRiyalIcon
 import com.example.ui.components.SubscriptionCountdownBanner
 import com.example.ui.theme.HarajBlue
 import com.example.ui.theme.HarajBlueDark
+import com.example.ui.theme.HarajBlueSoft
 import com.example.ui.theme.HarajPinnedAmber
 import com.example.ui.theme.HarajPriceGreen
 import com.example.ui.theme.HarajPriceGreenSoft
@@ -123,30 +124,30 @@ fun SubscriptionsScreen(
                     )
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = HarajPriceGreenSoft,
+                        color = HarajBlueSoft,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = "• الخصم الفوري: ${confirmTier.pointsCost} عملة ذهبية من محفظتك",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF0B4F32),
+                                color = HarajBlue,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
                                 text = "• رصيدك بعد الخصم: ${(walletPoints - confirmTier.pointsCost).coerceAtLeast(0L)} عملة ذهبية",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF0B4F32)
+                                color = HarajBlue
                             )
                             Text(
                                 text = "• تصبح حالتك «قيد المراجعة ⏳» مع إشعار فوري للمالك",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF0B4F32)
+                                color = HarajBlue
                             )
                             Text(
                                 text = "• فور اعتماد المالك: تتفعّل الشارة الخضراء ✓ والعداد التنازلي 30 يوماً",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF0B4F32)
+                                color = HarajBlue
                             )
                         }
                     }
@@ -159,7 +160,7 @@ fun SubscriptionsScreen(
                         onSubscribeWithPoints(confirmTier)
                     },
                     enabled = !isBusy,
-                    colors = ButtonDefaults.buttonColors(containerColor = HarajPriceGreen, contentColor = Color.White),
+                    colors = ButtonDefaults.buttonColors(containerColor = HarajBlue, contentColor = Color.White),
                     modifier = Modifier.testTag("confirm_vip_subscribe_button")
                 ) {
                     Text("خصم ${confirmTier.pointsCost} عملة ذهبية وإرسال الطلب", fontWeight = FontWeight.Bold)
@@ -218,11 +219,11 @@ fun SubscriptionsScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Blue Haraj Header
+        // Royal Navy Haraj Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(HarajBlue)
+                .background(Brush.linearGradient(listOf(HarajBlue, HarajBlueDark)))
                 .statusBarsPadding()
                 .padding(horizontal = 6.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -260,7 +261,7 @@ fun SubscriptionsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
-                        .background(Brush.linearGradient(listOf(Color(0xFF0B4F32), Color(0xFF15803D))))
+                        .background(Brush.linearGradient(listOf(HarajBlue, HarajBlueDark)))
                         .padding(18.dp)
                 ) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -497,7 +498,7 @@ fun SubscriptionsScreen(
                 val isPendingThisTier = isPendingAny && (requestedTier == tier || (requestedTier == SubscriptionTier.NONE && tier == SubscriptionTier.SILVER))
                 val canAfford = !isGuest && walletPoints >= tier.pointsCost
                 val accentColor = when (tier) {
-                    SubscriptionTier.SILVER -> Color(0xFF0B4F32)
+                    SubscriptionTier.SILVER -> HarajBlue
                     SubscriptionTier.GOLD -> HarajPinnedAmber
                     SubscriptionTier.SHOWROOM -> HarajBlueDark
                     SubscriptionTier.NONE -> HarajBlue
@@ -516,12 +517,12 @@ fun SubscriptionsScreen(
 
                 val subscriptionActive = isCurrent
                 val cardContainerColor = if (subscriptionActive) Color(0xFFF0FDF4) else MaterialTheme.colorScheme.surface
-                val cardBorderColor = if (subscriptionActive) Color(0xFF0B4F32) else accentColor.copy(alpha = 0.65f)
+                val cardBorderColor = if (subscriptionActive) HarajPriceGreen else accentColor.copy(alpha = 0.65f)
                 val buttonContainerColor = when {
                     isPendingThisTier -> HarajPinnedAmber
                     isPendingAny -> MaterialTheme.colorScheme.surfaceVariant
-                    subscriptionActive -> Color(0xFF0B4F32)
-                    else -> Color(0xFF0066CC) // Vibrant Royal Blue when not subscribed
+                    subscriptionActive -> HarajBlueDark
+                    else -> HarajBlue
                 }
 
                 Surface(
@@ -664,7 +665,7 @@ fun SubscriptionsScreen(
                                     containerColor = when {
                                         isPendingThisTier -> HarajPinnedAmber
                                         isPendingAny -> MaterialTheme.colorScheme.surfaceVariant
-                                        subscriptionActive -> Color(0xFF0B4F32)
+                                        subscriptionActive -> HarajBlueDark
                                         else -> HarajBlue
                                     },
                                     contentColor = Color.White,

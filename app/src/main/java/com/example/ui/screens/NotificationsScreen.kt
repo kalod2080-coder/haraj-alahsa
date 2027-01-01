@@ -39,6 +39,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -51,6 +52,7 @@ import com.example.data.CustomerNotification
 import com.example.data.HarajConstants
 import com.example.data.WalletLog
 import com.example.ui.theme.HarajBlue
+import com.example.ui.theme.HarajBlueDark
 import com.example.ui.theme.HarajPriceGreen
 
 @Composable
@@ -79,7 +81,7 @@ fun NotificationsScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(HarajBlue)
+                .background(Brush.linearGradient(listOf(HarajBlue, HarajBlueDark)))
                 .statusBarsPadding()
                 .padding(horizontal = 6.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically

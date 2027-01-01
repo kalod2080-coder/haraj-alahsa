@@ -83,6 +83,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -106,6 +107,7 @@ import com.example.data.ChatMessage
 import com.example.data.Conversation
 import com.example.data.HarajConstants
 import com.example.ui.theme.HarajBlue
+import com.example.ui.theme.HarajBlueDark
 import com.example.ui.theme.HarajBlueSoft
 import com.example.ui.theme.HarajPriceGreen
 import com.example.ui.theme.HarajPriceGreenSoft
@@ -133,7 +135,7 @@ fun ChatsScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(HarajBlue)
+                .background(Brush.linearGradient(listOf(HarajBlue, HarajBlueDark)))
                 .statusBarsPadding()
                 .padding(horizontal = 6.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -224,7 +226,8 @@ fun ChatsScreen(
                 modifier = Modifier.fillMaxSize()
             ) {
                 items(conversations, key = { it.id }) { conv ->
-                    val otherName = if (conv.buyerId == currentUserId) conv.sellerName else conv.buyerName
+                    val otherName = (if (conv.buyerId == currentUserId) conv.sellerName else conv.buyerName)
+                        .ifBlank { "عضو حراج الأحساء" }
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = colorScheme.surface,
@@ -444,7 +447,8 @@ fun ChatRoomScreen(
         }
     }
 
-    val otherName = if (conversation.buyerId == currentUserId) conversation.sellerName else conversation.buyerName
+    val otherName = (if (conversation.buyerId == currentUserId) conversation.sellerName else conversation.buyerName)
+        .ifBlank { "محادثة حراج الأحساء" }
 
     Column(
         modifier = Modifier
@@ -454,7 +458,7 @@ fun ChatRoomScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(HarajBlue)
+                .background(Brush.linearGradient(listOf(HarajBlue, HarajBlueDark)))
                 .statusBarsPadding()
                 .padding(horizontal = 6.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically

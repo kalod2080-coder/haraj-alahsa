@@ -112,6 +112,7 @@ import com.example.ui.components.AhsaMapCard
 import com.example.ui.components.LocationPickerDialog
 import com.example.ui.components.SaudiRiyalIcon
 import com.example.ui.theme.HarajBlue
+import com.example.ui.theme.HarajBlueDark
 import com.example.ui.theme.HarajBlueSoft
 import com.example.ui.theme.HarajPinnedAmber
 import com.example.ui.theme.HarajPriceGreen
@@ -402,11 +403,11 @@ fun AddListingScreen(
             .background(MaterialTheme.colorScheme.background)
             .imePadding()
     ) {
-        // Blue Top Bar with step badge
+        // Royal Navy Top Bar with step badge
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(HarajBlue)
+                .background(Brush.linearGradient(listOf(HarajBlue, HarajBlueDark)))
                 .statusBarsPadding()
         ) {
             Row(
@@ -1065,7 +1066,7 @@ fun AddListingScreen(
                                             else -> "اختر طريقة التثبيت لإبراز إعلانك بإطار ذهبي أعلى القائمة"
                                         },
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = if (directPinPaid || pinListing) Color(0xFF0B4F32) else MaterialTheme.colorScheme.onSurfaceVariant
+                                        color = if (directPinPaid || pinListing) HarajBlue else MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
                             }
@@ -1198,9 +1199,9 @@ fun AddListingScreen(
                             }
                         }
 
-                        // Official Haraj Commission Pledge Card (Luxury Dark Green & Gold)
-                        val pledgeDarkGreenTop = Color(0xFF0B4F32)
-                        val pledgeDarkGreenBottom = Color(0xFF1B5E20)
+                        // Official Haraj Commission Pledge Card (Luxury Royal Navy & Gold)
+                        val pledgeDarkGreenTop = HarajBlue
+                        val pledgeDarkGreenBottom = HarajBlueDark
                         val pledgeGold = Color(0xFFD4AF37)
                         val pledgeGoldSoft = Color(0xFFF5DC7A)
 

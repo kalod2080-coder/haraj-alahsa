@@ -499,7 +499,7 @@ service cloud.firestore {
 
     // --- /conversations/{conversationId} (Direct messaging) ---
     match /conversations/{conversationId} {
-      allow get: if isValidId(conversationId) && isSignedIn() && request.auth.uid in existing().participantUids;
+      allow get: if isValidId(conversationId) && isSignedIn() && (resource == null || request.auth.uid in existing().participantUids);
       allow list: if isSignedIn() && request.auth.uid in resource.data.participantUids;
       allow create: if isValidId(conversationId) && isSignedIn() &&
                        incoming().keys().hasAll([
@@ -524,7 +524,7 @@ service cloud.firestore {
       allow delete: if false;
 
       match /messages/{messageId} {
-        allow get: if isValidId(messageId) && isSignedIn() && request.auth.uid in existing().participantUids;
+        allow get: if isValidId(messageId) && isSignedIn() && (resource == null || request.auth.uid in existing().participantUids);
         allow list: if isSignedIn() && request.auth.uid in resource.data.participantUids;
         allow create: if isValidId(messageId) && isSignedIn() &&
                          incoming().keys().hasAll(['senderId', 'senderName', 'text', 'participantUids', 'createdAt']) &&

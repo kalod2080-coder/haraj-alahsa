@@ -65,11 +65,11 @@ fun TermsPrivacyScreen(
             .background(HarajBackground)
             .safeDrawingPadding()
     ) {
-        // Blue Haraj Top Header
+        // Royal Navy Haraj Top Header
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.horizontalGradient(listOf(HarajBlueDark, HarajBlue)))
+                .background(Brush.linearGradient(listOf(HarajBlue, HarajBlueDark)))
                 .padding(horizontal = 6.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {

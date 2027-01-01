@@ -58,6 +58,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -71,6 +72,7 @@ import com.example.data.HarajAdminConfig
 import com.example.ui.components.HarajPriceWithRiyal
 import com.example.ui.components.SaudiRiyalIcon
 import com.example.ui.theme.HarajBlue
+import com.example.ui.theme.HarajBlueDark
 import com.example.ui.theme.HarajPriceGreen
 import com.example.ui.theme.HarajPriceGreenSoft
 import com.example.ui.theme.HarajWhatsApp
@@ -120,7 +122,7 @@ fun CommissionPaymentScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(HarajBlue)
+                .background(Brush.linearGradient(listOf(HarajBlue, HarajBlueDark)))
                 .statusBarsPadding()
                 .padding(horizontal = 6.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically

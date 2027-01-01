@@ -1119,36 +1119,162 @@ class HarajRepository(
 
     // --- Conversations & Direct Messaging ---
 
-    suspend fun startOrGetConversation(listing: Listing): Result<String> {
+    suspend fun startOrGetConversation(listing: Listing): Result<Conversation> {
         var path = "conversations"
         return try {
             val uid = requireUserId()
-            val convId = "conv_${listing.id}_${uid.take(8)}"
+            val receiverId = listing.userId.trim()
+                .ifBlank { HarajConstants.sellerProfileKey(listing) }
+                .take(128)
+            require(receiverId != uid) { "هذا إعلانك الشخصي، لا يمكنك مراسلة نفسك." }
+
+            val safeListingId = listing.id.trim()
+                .replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+                .take(80)
+                .ifBlank { "listing_chat" }
+            val convId = "conv_${safeListingId}_${uid.take(8)}"
             val convRef = db.collection("conversations").document(convId)
             path = convRef.path
-            val snap = convRef.get().await()
-            if (!snap.exists()) {
-                val otherUid = if (listing.userId == uid) uid else listing.userId
-                val participants = listOf(uid, otherUid)
-                val senderName = currentDisplayName()
-                convRef.set(
-                    mapOf(
-                        "listingId" to listing.id,
-                        "listingTitle" to listing.title.take(120),
-                        "buyerId" to uid,
-                        "buyerName" to senderName,
-                        "sellerId" to listing.userId,
-                        "sellerName" to listing.sellerName.take(80),
-                        "participantUids" to participants,
-                        "lastMessage" to "مرحباً، بخصوص إعلان: ${listing.title.take(60)}",
-                        "lastSenderId" to uid,
-                        "lastSenderName" to senderName,
-                        "createdAt" to FieldValue.serverTimestamp(),
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+
+            val senderName = currentDisplayName()
+            val receiverName = listing.sellerName.trim().ifBlank { "معلن حراج الأحساء" }.take(80)
+            val cleanTitle = listing.title.trim().ifBlank { "إعلان في حراج الأحساء" }.take(120)
+            val participants = listOf(uid, receiverId)
+            val welcomeText = "مرحباً، بخصوص إعلان: ${cleanTitle.take(60)}"
+
+            val snap = try {
+                convRef.get().await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (isOfflineOrTransientError(e)) null else throw e
             }
-            Result.success(convId)
+
+            if (snap == null || !snap.exists()) {
+                val payload = mapOf(
+                    "listingId" to safeListingId,
+                    "listingTitle" to cleanTitle,
+                    "buyerId" to uid,
+                    "buyerName" to senderName,
+                    "sellerId" to receiverId,
+                    "sellerName" to receiverName,
+                    "participantUids" to participants,
+                    "lastMessage" to welcomeText,
+                    "lastSenderId" to uid,
+                    "lastSenderName" to senderName,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                try {
+                    convRef.set(payload).await()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (!isOfflineOrTransientError(e)) throw e
+                }
+            }
+
+            val existing = snap?.takeIf { it.exists() }
+                ?.toObject(Conversation::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+
+            Result.success(
+                existing ?: Conversation(
+                    id = convId,
+                    listingId = safeListingId,
+                    listingTitle = cleanTitle,
+                    buyerId = uid,
+                    buyerName = senderName,
+                    sellerId = receiverId,
+                    sellerName = receiverName,
+                    participantUids = participants,
+                    lastMessage = welcomeText,
+                    lastSenderId = uid,
+                    lastSenderName = senderName
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun startDirectChatWithUser(
+        receiverId: String,
+        receiverName: String
+    ): Result<Conversation> {
+        var path = "conversations"
+        return try {
+            val uid = requireUserId()
+            val cleanReceiverId = receiverId.trim().take(128)
+            require(cleanReceiverId.isNotBlank()) { "بيانات المعلن غير مكتملة للمراسلة." }
+            require(cleanReceiverId != uid) { "هذا حسابك الشخصي، لا يمكنك مراسلة نفسك." }
+
+            val safeReceiverPart = cleanReceiverId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(36)
+            val safeSenderPart = uid.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(24)
+            val orderedPair = listOf(safeSenderPart, safeReceiverPart).sorted()
+            val convId = "direct_${orderedPair[0]}_${orderedPair[1]}"
+            val convRef = db.collection("conversations").document(convId)
+            path = convRef.path
+
+            val senderName = currentDisplayName()
+            val cleanReceiverName = receiverName.trim().ifBlank { "عضو حراج الأحساء" }.take(80)
+            val listingIdVal = "profile_$safeReceiverPart".take(128)
+            val listingTitleVal = "محادثة مباشرة مع $cleanReceiverName".take(120)
+            val participants = listOf(uid, cleanReceiverId)
+            val welcomeText = "السلام عليكم $cleanReceiverName"
+
+            val snap = try {
+                convRef.get().await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (isOfflineOrTransientError(e)) null else throw e
+            }
+
+            if (snap == null || !snap.exists()) {
+                val payload = mapOf(
+                    "listingId" to listingIdVal,
+                    "listingTitle" to listingTitleVal,
+                    "buyerId" to uid,
+                    "buyerName" to senderName,
+                    "sellerId" to cleanReceiverId,
+                    "sellerName" to cleanReceiverName,
+                    "participantUids" to participants,
+                    "lastMessage" to welcomeText,
+                    "lastSenderId" to uid,
+                    "lastSenderName" to senderName,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                try {
+                    convRef.set(payload).await()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (!isOfflineOrTransientError(e)) throw e
+                }
+            }
+
+            val existing = snap?.takeIf { it.exists() }
+                ?.toObject(Conversation::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+
+            Result.success(
+                existing ?: Conversation(
+                    id = convId,
+                    listingId = listingIdVal,
+                    listingTitle = listingTitleVal,
+                    buyerId = uid,
+                    buyerName = senderName,
+                    sellerId = cleanReceiverId,
+                    sellerName = cleanReceiverName,
+                    participantUids = participants,
+                    lastMessage = welcomeText,
+                    lastSenderId = uid,
+                    lastSenderName = senderName
+                )
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1161,16 +1287,18 @@ class HarajRepository(
         var path = "conversations"
         return try {
             val adminUid = requireAdmin()
-            val customerUid = customer.effectiveUid()
+            val customerUid = customer.effectiveUid().trim()
             require(customerUid.isNotBlank()) { "بيانات العميل غير مكتملة للمراسلة." }
             require(customerUid != adminUid) { "هذا حسابك الحالي كمدير." }
 
-            val convId = "adm_chat_${customerUid.take(24)}_${adminUid.take(12)}"
+            val safeCustomerPart = customerUid.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(24)
+            val safeAdminPart = adminUid.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(12)
+            val convId = "adm_chat_${safeCustomerPart}_${safeAdminPart}"
             val convRef = db.collection("conversations").document(convId)
             path = convRef.path
-            val customerName = customer.effectiveName().take(80)
+            val customerName = customer.effectiveName().trim().ifBlank { "عميل حراج الأحساء" }.take(80)
             val adminName = "إدارة حراج الأحساء"
-            val listingId = "admin_support_${customerUid.take(24)}"
+            val listingId = "admin_support_$safeCustomerPart".take(128)
             val listingTitle = "رسالة من إدارة حراج الأحساء".take(120)
             val participants = listOf(adminUid, customerUid)
             val welcomeMsg = "مرحباً $customerName، معك إدارة حراج الأحساء."
@@ -1287,6 +1415,7 @@ class HarajRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (isOfflineOrTransientError(e)) return Result.success(Unit)
             handleFirestoreError(e, OperationType.WRITE, msgRef.path)
             Result.failure(e)
         }

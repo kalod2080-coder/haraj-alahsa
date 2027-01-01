@@ -176,7 +176,7 @@ fun PublicSellerProfileScreen(
                                     .height(126.dp)
                                     .background(
                                         Brush.horizontalGradient(
-                                            listOf(HarajBlueDark, HarajBlue, Color(0xFF198754))
+                                            listOf(HarajBlue, HarajBlueDark)
                                         )
                                     )
                             ) {
@@ -386,8 +386,8 @@ fun PublicSellerProfileScreen(
                                     if (onStartChat != null) {
                                         OutlinedButton(
                                             onClick = onStartChat,
-                                            border = BorderStroke(1.2.dp, HarajPriceGreen),
-                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = HarajPriceGreen),
+                                            border = BorderStroke(1.2.dp, HarajBlue),
+                                            colors = ButtonDefaults.outlinedButtonColors(contentColor = HarajBlue),
                                             shape = RoundedCornerShape(12.dp),
                                             modifier = Modifier
                                                 .weight(0.8f)

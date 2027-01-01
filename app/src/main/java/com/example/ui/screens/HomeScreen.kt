@@ -57,6 +57,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -77,6 +78,7 @@ import com.example.ui.components.LocationPickerDialog
 import com.example.ui.components.PromoBannerCarousel
 import com.example.ui.components.SaudiRiyalIcon
 import com.example.ui.theme.HarajBlue
+import com.example.ui.theme.HarajBlueDark
 import com.example.ui.theme.HarajPinnedAmber
 import com.example.ui.theme.HarajPriceGreen
 
@@ -169,11 +171,11 @@ fun HomeScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // Fixed sleek Royal Green top search bar (stable, zero layout jump while scrolling)
+        // Fixed sleek Royal Navy top search bar (stable, zero layout jump while scrolling)
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(HarajBlue)
+                .background(Brush.linearGradient(listOf(HarajBlue, HarajBlueDark)))
                 .statusBarsPadding()
         ) {
             Row(
@@ -638,15 +640,15 @@ fun HomeScreen(
                                 text = "200 🪙 أو 59",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = Color(0xFF0B4F32),
+                                color = HarajBlue,
                                 maxLines = 1
                             )
-                            SaudiRiyalIcon(tint = Color(0xFF0B4F32), size = 13.dp)
+                            SaudiRiyalIcon(tint = HarajBlue, size = 13.dp)
                             Text(
                                 text = "←",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = Color(0xFF0B4F32),
+                                color = HarajBlue,
                                 maxLines = 1
                             )
                         }

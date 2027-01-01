@@ -69,6 +69,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -142,6 +143,7 @@ import com.example.ui.screens.TermsPrivacyScreen
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.HarajAlAhsaTheme
 import com.example.ui.theme.HarajBlue
+import com.example.ui.theme.HarajBlueDark
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
@@ -1734,8 +1736,11 @@ private fun HarajMainShell(
                                 },
                                 onToggleFavorite = { viewModel.toggleFavorite(listing) },
                                 onStartChat = {
-                                    viewModel.startChatWithSeller(listing) { convId ->
-                                        overlay = AppOverlay.ChatRoom(convId)
+                                    viewModel.startChatWithSeller(listing) { conv ->
+                                        overlay = AppOverlay.ChatRoom(
+                                            conversationId = conv.id,
+                                            initialConversation = conv
+                                        )
                                     }
                                 },
                                 onPostReply = { text, bid, onDone ->
@@ -1802,11 +1807,21 @@ private fun HarajMainShell(
                                 viewModel.selectListing(clicked.id)
                                 overlay = AppOverlay.ListingDetail(clicked.id)
                             },
-                            onStartChat = firstListing?.let { refListing ->
-                                {
-                                    viewModel.selectPublicSeller(null)
-                                    viewModel.startChatWithSeller(refListing) { convId ->
-                                        overlay = AppOverlay.ChatRoom(convId)
+                            onStartChat = {
+                                viewModel.selectPublicSeller(null)
+                                if (firstListing != null) {
+                                    viewModel.startChatWithSeller(firstListing) { conv ->
+                                        overlay = AppOverlay.ChatRoom(
+                                            conversationId = conv.id,
+                                            initialConversation = conv
+                                        )
+                                    }
+                                } else {
+                                    viewModel.startDirectChatWithSeller(current.sellerKey, current.sellerName) { conv ->
+                                        overlay = AppOverlay.ChatRoom(
+                                            conversationId = conv.id,
+                                            initialConversation = conv
+                                        )
                                     }
                                 }
                             }
@@ -1979,7 +1994,10 @@ private fun HarajMainShell(
                                 },
                                 onConversationClick = { conv ->
                                     viewModel.selectConversation(conv.id)
-                                    overlay = AppOverlay.ChatRoom(conv.id)
+                                    overlay = AppOverlay.ChatRoom(
+                                        conversationId = conv.id,
+                                        initialConversation = conv
+                                    )
                                 },
                                 onOpenDrawer = { scope.launch { drawerState.open() } }
                             )
@@ -2204,7 +2222,7 @@ private fun HarajBottomBar(
                             .size(44.dp)
                             .shadow(6.dp, CircleShape)
                             .clip(CircleShape)
-                            .background(HarajBlue),
+                            .background(Brush.linearGradient(listOf(HarajBlue, HarajBlueDark))),
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
