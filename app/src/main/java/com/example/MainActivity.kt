@@ -128,6 +128,7 @@ import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.ListingDetailScreen
 import com.example.ui.screens.NotificationsScreen
 import com.example.ui.screens.ProfileWalletScreen
+import com.example.ui.screens.PublicSellerProfileScreen
 import com.example.ui.screens.SubscriptionsScreen
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.HarajAlAhsaTheme
@@ -157,6 +158,13 @@ sealed interface AppOverlay {
     data object Subscriptions : AppOverlay
     data object CommissionPayment : AppOverlay
     data object EditProfile : AppOverlay
+    data class PublicSeller(
+        val sellerKey: String,
+        val sellerName: String,
+        val sellerDistrict: String,
+        val isVerified: Boolean,
+        val returnListingId: String? = null
+    ) : AppOverlay
 }
 
 class MainActivity : ComponentActivity() {
@@ -467,11 +475,55 @@ private fun HarajGuestShell(
                                     }
                                 },
                                 onToggleSold = {},
-                                onDeleteListing = {}
+                                onDeleteListing = {},
+                                onOpenSellerProfile = {
+                                    overlay = AppOverlay.PublicSeller(
+                                        sellerKey = HarajConstants.sellerProfileKey(listing),
+                                        sellerName = listing.sellerName,
+                                        sellerDistrict = listing.district,
+                                        isVerified = listing.verifiedSeller,
+                                        returnListingId = listing.id
+                                    )
+                                }
                             )
                         } else {
                             overlay = AppOverlay.None
                         }
+                    }
+
+                    is AppOverlay.PublicSeller -> {
+                        val sellerListings = HarajConstants.GUEST_CATALOG_LISTINGS.filter {
+                            HarajConstants.sellerProfileKey(it) == current.sellerKey
+                        }
+                        PublicSellerProfileScreen(
+                            sellerKey = current.sellerKey,
+                            sellerName = current.sellerName,
+                            sellerDistrict = current.sellerDistrict,
+                            isVerified = current.isVerified,
+                            publicProfile = null,
+                            followersCount = 0,
+                            isFollowing = false,
+                            isOwnProfile = false,
+                            isGuest = true,
+                            isBusy = false,
+                            sellerListings = sellerListings,
+                            onBack = {
+                                overlay = if (current.returnListingId != null) {
+                                    AppOverlay.ListingDetail(current.returnListingId)
+                                } else {
+                                    AppOverlay.None
+                                }
+                            },
+                            onToggleFollow = {
+                                onRequireAuth("سجّل دخولك لمتابعة ${current.sellerName} والبقاء على اطلاع بعروضه الجديدة.")
+                            },
+                            onListingClick = { clicked ->
+                                overlay = AppOverlay.ListingDetail(clicked.id)
+                            },
+                            onStartChat = {
+                                onRequireAuth("سجّل دخولك لبدء محادثة مباشرة مع البائع.")
+                            }
+                        )
                     }
 
                     is AppOverlay.AiAssistant -> {
@@ -783,6 +835,9 @@ private fun HarajMainShell(
     val bidAdviceText by viewModel.bidAdviceText.collectAsStateWithLifecycle()
     val bidAdviceBusy by viewModel.bidAdviceBusy.collectAsStateWithLifecycle()
     val bidAdviceError by viewModel.bidAdviceError.collectAsStateWithLifecycle()
+    val selectedSellerProfile by viewModel.selectedSellerProfile.collectAsStateWithLifecycle()
+    val selectedSellerFollowersCount by viewModel.selectedSellerFollowersCount.collectAsStateWithLifecycle()
+    val isFollowingSelectedSeller by viewModel.isFollowingSelectedSeller.collectAsStateWithLifecycle()
     val aiMessages by viewModel.aiMessages.collectAsStateWithLifecycle()
     val aiStreamingText by viewModel.aiStreamingText.collectAsStateWithLifecycle()
     val aiBusy by viewModel.aiBusy.collectAsStateWithLifecycle()
@@ -1565,11 +1620,66 @@ private fun HarajMainShell(
                                         viewModel.selectListing(null)
                                         overlay = AppOverlay.None
                                     }
+                                },
+                                onOpenSellerProfile = {
+                                    val key = HarajConstants.sellerProfileKey(listing)
+                                    viewModel.selectPublicSeller(key)
+                                    overlay = AppOverlay.PublicSeller(
+                                        sellerKey = key,
+                                        sellerName = listing.sellerName,
+                                        sellerDistrict = listing.district,
+                                        isVerified = isSellerVerified,
+                                        returnListingId = listing.id
+                                    )
                                 }
                             )
                         } else {
                             overlay = AppOverlay.None
                         }
+                    }
+
+                    is AppOverlay.PublicSeller -> {
+                        val sellerListings = remember(allListings, current.sellerKey) {
+                            allListings.filter { HarajConstants.sellerProfileKey(it) == current.sellerKey }
+                        }
+                        val firstListing = sellerListings.firstOrNull()
+                        PublicSellerProfileScreen(
+                            sellerKey = current.sellerKey,
+                            sellerName = current.sellerName,
+                            sellerDistrict = current.sellerDistrict,
+                            isVerified = current.isVerified,
+                            publicProfile = selectedSellerProfile,
+                            followersCount = selectedSellerFollowersCount,
+                            isFollowing = isFollowingSelectedSeller,
+                            isOwnProfile = current.sellerKey == currentUserId,
+                            isGuest = false,
+                            isBusy = isBusy,
+                            sellerListings = sellerListings,
+                            onBack = {
+                                viewModel.selectPublicSeller(null)
+                                overlay = if (current.returnListingId != null) {
+                                    AppOverlay.ListingDetail(current.returnListingId)
+                                } else {
+                                    AppOverlay.None
+                                }
+                            },
+                            onToggleFollow = {
+                                viewModel.toggleFollowSeller(current.sellerKey, current.sellerName)
+                            },
+                            onListingClick = { clicked ->
+                                viewModel.selectPublicSeller(null)
+                                viewModel.selectListing(clicked.id)
+                                overlay = AppOverlay.ListingDetail(clicked.id)
+                            },
+                            onStartChat = firstListing?.let { refListing ->
+                                {
+                                    viewModel.selectPublicSeller(null)
+                                    viewModel.startChatWithSeller(refListing) { convId ->
+                                        overlay = AppOverlay.ChatRoom(convId)
+                                    }
+                                }
+                            }
+                        )
                     }
 
                     is AppOverlay.ChatRoom -> {

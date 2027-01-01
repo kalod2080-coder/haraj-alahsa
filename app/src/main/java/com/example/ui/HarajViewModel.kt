@@ -23,6 +23,7 @@ import com.example.data.ListingReport
 import com.example.data.PaymentRequest
 import com.example.data.PendingProfileDraft
 import com.example.data.PromoBanner
+import com.example.data.PublicSellerProfile
 import com.example.data.Reply
 import com.example.data.UserProfile
 import com.example.data.WalletLog
@@ -89,6 +90,8 @@ class HarajViewModel(
 
     private val _activeConversationId = MutableStateFlow<String?>(null)
     val activeConversationId: StateFlow<String?> = _activeConversationId.asStateFlow()
+
+    private val _selectedSellerKey = MutableStateFlow<String?>(null)
 
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
@@ -325,6 +328,51 @@ class HarajViewModel(
             emit(emptyList())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val selectedSellerProfile: StateFlow<PublicSellerProfile?> = _selectedSellerKey
+        .flatMapLatest { key ->
+            if (key.isNullOrBlank()) flowOf(null)
+            else repository.observePublicSellerProfile(key)
+        }
+        .catch { error ->
+            val fsError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (fsError == null && error is CancellationException) throw error
+            emit(null)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), null)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val selectedSellerFollowersCount: StateFlow<Int> = _selectedSellerKey
+        .flatMapLatest { key ->
+            if (key.isNullOrBlank()) flowOf(0)
+            else repository.observeSellerFollowersCount(key)
+        }
+        .catch { error ->
+            val fsError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (fsError == null && error is CancellationException) throw error
+            emit(0)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), 0)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val isFollowingSelectedSeller: StateFlow<Boolean> = _selectedSellerKey
+        .flatMapLatest { key ->
+            if (key.isNullOrBlank() || currentUserId.isBlank()) flowOf(false)
+            else repository.observeIsFollowingSeller(currentUserId, key)
+        }
+        .catch { error ->
+            val fsError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (fsError == null && error is CancellationException) throw error
+            emit(false)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
 
     val banners: StateFlow<List<PromoBanner>> = repository.observeBanners()
         .catch { error ->
@@ -1286,6 +1334,29 @@ class HarajViewModel(
                 }
                 .onFailure { e ->
                     _events.tryEmit(e.localizedMessage ?: "تعذر حذف الإعلانات الافتراضية.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun selectPublicSeller(sellerKey: String?) {
+        _selectedSellerKey.value = sellerKey
+    }
+
+    fun toggleFollowSeller(sellerKey: String, sellerName: String) {
+        if (sellerKey.isBlank()) return
+        val currentlyFollowing = isFollowingSelectedSeller.value
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.toggleFollowSeller(sellerKey, sellerName, currentlyFollowing)
+                .onSuccess { nowFollowing ->
+                    _events.tryEmit(
+                        if (nowFollowing) "تمت متابعة $sellerName ✓"
+                        else "تم إلغاء متابعة $sellerName"
+                    )
+                }
+                .onFailure { e ->
+                    _events.tryEmit(e.localizedMessage ?: "تعذر تحديث حالة المتابعة.")
                 }
             _isBusy.value = false
         }

@@ -320,6 +320,54 @@ service cloud.firestore {
                          incoming().isRead is bool;
         allow delete: if isValidId(notifId) && (isOwner(userId) || isAdmin());
       }
+
+      // Following sellers subcollection (private to the user)
+      match /following/{sellerKey} {
+        allow get: if isValidId(sellerKey) && isOwner(userId);
+        allow list: if isOwner(userId);
+        allow create: if isValidId(sellerKey) && isOwner(userId) &&
+                         incoming().keys().hasAll(['sellerKey', 'sellerName', 'createdAt']) &&
+                         incoming().keys().hasOnly(['sellerKey', 'sellerName', 'createdAt']) &&
+                         incoming().sellerKey is string && incoming().sellerKey == sellerKey &&
+                         incoming().sellerName is string && incoming().sellerName.size() >= 1 && incoming().sellerName.size() <= 80 &&
+                         isValidTimestamp(incoming().createdAt);
+        allow update: if false;
+        allow delete: if isValidId(sellerKey) && isOwner(userId);
+      }
+    }
+
+    // --- /seller_profiles/{sellerKey} (Public seller showcase: NO private email/phone/wallet) ---
+    match /seller_profiles/{sellerKey} {
+      allow get: if isValidId(sellerKey);
+      allow list: if false;
+      allow create, update: if isValidId(sellerKey) && isSignedIn() && (isOwner(sellerKey) || isAdmin()) &&
+                               incoming().keys().hasOnly([
+                                 'sellerKey', 'displayName', 'bio', 'avatarData', 'coverData',
+                                 'district', 'isVerified', 'joinedAtMillis', 'updatedAt'
+                               ]) &&
+                               (!('sellerKey' in incoming()) || (incoming().sellerKey is string && incoming().sellerKey == sellerKey)) &&
+                               (!('displayName' in incoming()) || (incoming().displayName is string && incoming().displayName.size() <= 80)) &&
+                               (!('bio' in incoming()) || (incoming().bio is string && incoming().bio.size() <= 400)) &&
+                               (!('avatarData' in incoming()) || (incoming().avatarData is string && incoming().avatarData.size() <= 250000)) &&
+                               (!('coverData' in incoming()) || (incoming().coverData is string && incoming().coverData.size() <= 350000)) &&
+                               (!('district' in incoming()) || (incoming().district is string && incoming().district.size() <= 40)) &&
+                               (!('isVerified' in incoming()) || incoming().isVerified is bool) &&
+                               (!('joinedAtMillis' in incoming()) || (incoming().joinedAtMillis is int && incoming().joinedAtMillis >= 0)) &&
+                               (!('updatedAt' in incoming()) || isValidFlexibleTimestamp(incoming().updatedAt));
+      allow delete: if false;
+
+      match /followers/{followerUid} {
+        allow get: if isValidId(followerUid) && isSignedIn();
+        allow list: if true;
+        allow create: if isValidId(followerUid) && isOwner(followerUid) &&
+                         incoming().keys().hasAll(['followerUid', 'sellerKey', 'createdAt']) &&
+                         incoming().keys().hasOnly(['followerUid', 'sellerKey', 'createdAt']) &&
+                         incoming().followerUid is string && incoming().followerUid == followerUid &&
+                         incoming().sellerKey is string && incoming().sellerKey == sellerKey &&
+                         isValidTimestamp(incoming().createdAt);
+        allow update: if false;
+        allow delete: if isValidId(followerUid) && isOwner(followerUid);
+      }
     }
 
     // --- /listings/{listingId} (Marketplace feed) ---

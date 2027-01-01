@@ -1028,6 +1028,20 @@ class HarajRepository(
             if (avatarData != null) update["avatarData"] = avatarData.take(249000)
             if (coverData != null) update["coverData"] = coverData.take(349000)
             userRef.update(update).await()
+            // Sync public-only seller card (NO email, phone, or walletPoints)
+            val publicUpdate = mutableMapOf<String, Any>(
+                "sellerKey" to uid,
+                "displayName" to cleanName,
+                "district" to defaultDistrict.take(40),
+                "updatedAt" to FieldValue.serverTimestamp()
+            )
+            if (bio != null) publicUpdate["bio"] = bio.trim().take(400)
+            if (avatarData != null) publicUpdate["avatarData"] = avatarData.take(249000)
+            if (coverData != null) publicUpdate["coverData"] = coverData.take(349000)
+            runCatching {
+                db.collection("seller_profiles").document(uid)
+                    .set(publicUpdate, SetOptions.merge()).await()
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -2346,7 +2360,74 @@ class HarajRepository(
             Result.failure(e)
         }
     }
+
+    // --- Public Seller Profile & Follow System ---
+
+    fun observePublicSellerProfile(sellerKey: String): Flow<PublicSellerProfile?> =
+        db.collection("seller_profiles").document(sellerKey)
+            .snapshots()
+            .map { snap ->
+                if (snap.exists()) snap.toObject(PublicSellerProfile::class.java) else null
+            }
+
+    fun observeSellerFollowersCount(sellerKey: String): Flow<Int> =
+        db.collection("seller_profiles").document(sellerKey)
+            .collection("followers")
+            .snapshots()
+            .map { snap -> snap.size() }
+
+    fun observeIsFollowingSeller(currentUid: String, sellerKey: String): Flow<Boolean> =
+        db.collection("seller_profiles").document(sellerKey)
+            .collection("followers").document(currentUid)
+            .snapshots()
+            .map { snap -> snap.exists() }
+
+    suspend fun toggleFollowSeller(
+        sellerKey: String,
+        sellerName: String,
+        currentlyFollowing: Boolean
+    ): Result<Boolean> {
+        val path = "seller_profiles/$sellerKey/followers"
+        return try {
+            val uid = requireUserId()
+            val followerRef = db.collection("seller_profiles").document(sellerKey)
+                .collection("followers").document(uid)
+            val followingRef = db.collection("users").document(uid)
+                .collection("following").document(sellerKey)
+
+            val batch = db.batch()
+            if (currentlyFollowing) {
+                batch.delete(followerRef)
+                batch.delete(followingRef)
+            } else {
+                batch.set(
+                    followerRef,
+                    mapOf(
+                        "followerUid" to uid,
+                        "sellerKey" to sellerKey,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                batch.set(
+                    followingRef,
+                    mapOf(
+                        "sellerKey" to sellerKey,
+                        "sellerName" to sellerName.ifBlank { "عضو حراج الأحساء" }.take(80),
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }
+            batch.commit().await()
+            Result.success(!currentlyFollowing)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
 }
+
 
 
 

@@ -223,9 +223,87 @@ object HarajConstants {
             if (listing.description.isNotBlank()) {
                 append("التفاصيل: ${listing.description.take(160)}\n")
             }
-            append("المشاهدات: ${listing.viewsCount}\n")
+            append("المشاهدات: ${effectiveListingViews(listing)}\n")
             append("━━━━━━━━━━━━")
         }
+    }
+
+    /**
+     * Generates a stable, Firestore-safe profile key for a seller.
+     * Demo sellers get a distinct key per sellerName so their followers remain independent.
+     */
+    fun sellerProfileKey(listing: Listing): String {
+        return if (listing.isDemoListing()) {
+            val hash = abs(listing.sellerName.trim().hashCode().toLong()).toString(16)
+            "demo_$hash"
+        } else {
+            listing.userId.ifBlank { "seller_${abs(listing.sellerName.hashCode().toLong()).toString(16)}" }
+        }
+    }
+
+    /**
+     * Deterministic organic views curve combined with real Firestore views.
+     * - 0..10m: starts at 3..7 and grows irregularly (+2..+5 every 2 minutes).
+     * - 10m..6h: smoothly rises to 450..950 depending on listing ID hash.
+     * - 6h..24h: smoothly rises above 1500 (1520..2200).
+     * - 24h+: gentle continued growth capped at 99,999 organic views.
+     * Strictly monotonic & identical across all users for the same listing ID & age.
+     */
+    fun effectiveListingViews(listing: Listing, nowMillis: Long = System.currentTimeMillis()): Long {
+        val realViews = listing.viewsCount.coerceAtLeast(0L)
+        val createdMs = listing.createdAt?.toDate()?.time
+        val ageSeconds = if (createdMs != null && createdMs > 0L) {
+            ((nowMillis - createdMs) / 1000L).coerceAtLeast(0L)
+        } else {
+            30L
+        }
+        val seed = abs(listing.id.hashCode().toLong())
+        val baseStart = 3L + (seed % 5L) // 3..7 initial views
+        val target6h = 450L + (seed % 501L) // 450..950 at 6h
+        val target24h = 1520L + ((seed / 7L) % 680L) // 1520..2200 at 24h
+
+        val organicViews: Long = when {
+            ageSeconds <= 600L -> {
+                val buckets = ageSeconds / 120L // 0..5 (every 2 minutes)
+                var sum = baseStart
+                for (b in 1L..buckets) {
+                    sum += 2L + ((seed + b * 7L) % 4L) // +2..+5 irregular increment
+                }
+                sum
+            }
+            ageSeconds <= 21600L -> {
+                // Value at 600s boundary
+                var at10m = baseStart
+                for (b in 1L..5L) {
+                    at10m += 2L + ((seed + b * 7L) % 4L)
+                }
+                val totalSteps = (21600L - 600L) / 180L // 116 three-minute steps
+                val elapsedSteps = (ageSeconds - 600L) / 180L
+                val fraction = elapsedSteps.toDouble() / totalSteps.toDouble()
+                // Slightly front-loaded organic curve with tiny deterministic per-step ripple
+                val eased = 1.0 - Math.pow(1.0 - fraction, 1.35)
+                val computed = at10m + ((target6h - at10m) * eased).toLong()
+                computed.coerceIn(at10m, target6h)
+            }
+            ageSeconds <= 86400L -> {
+                val progress = (ageSeconds - 21600L).toDouble() / (86400L - 21600L).toDouble()
+                val eased = Math.pow(progress, 0.92)
+                val computed = target6h + ((target24h - target6h) * eased).toLong()
+                computed.coerceIn(target6h, target24h)
+            }
+            else -> {
+                val extraHours = (ageSeconds - 86400L) / 3600L
+                val hourlyRate = 18L + (seed % 25L)
+                (target24h + extraHours * hourlyRate).coerceAtMost(99_999L)
+            }
+        }
+        return realViews + organicViews
+    }
+
+    fun formatJoinDateArabic(millis: Long): String {
+        if (millis <= 0L) return "عضو جديد"
+        val fmt = java.text.SimpleDateFormat("MMM yyyy", Locale("ar", "SA"))
+        return fmt.format(java.util.Date(millis))
     }
 
     val REPORT_REASONS = listOf(
@@ -521,7 +599,24 @@ data class Listing(
     }
 
     fun isDemoListing(): Boolean = isDemoAd || id.startsWith(SEED_LISTING_PREFIX)
+
+    fun effectiveViewsCount(nowMillis: Long = System.currentTimeMillis()): Long =
+        HarajConstants.effectiveListingViews(this, nowMillis)
 }
+
+@Keep
+@IgnoreExtraProperties
+data class PublicSellerProfile(
+    @DocumentId val id: String = "",
+    val sellerKey: String = "",
+    val displayName: String = "",
+    val bio: String = "",
+    val avatarData: String = "",
+    val coverData: String = "",
+    val district: String = "الهفوف",
+    @get:PropertyName("isVerified") @PropertyName("isVerified") val isVerified: Boolean = false,
+    val joinedAtMillis: Long = 0L
+)
 
 data class PendingProfileDraft(
     val displayName: String = "",

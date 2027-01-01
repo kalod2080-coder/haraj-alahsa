@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -133,7 +134,8 @@ fun ListingDetailScreen(
     onReportListing: (reason: String, details: String, onDone: () -> Unit) -> Unit = { _, _, _ -> },
     onRequestBidAdvice: () -> Unit,
     onToggleSold: () -> Unit,
-    onDeleteListing: () -> Unit
+    onDeleteListing: () -> Unit,
+    onOpenSellerProfile: () -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
@@ -530,7 +532,7 @@ fun ListingDetailScreen(
                                     Icon(Icons.Filled.Visibility, null, tint = HarajBlue, modifier = Modifier.size(14.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text(
-                                        text = "${listing.viewsCount} مشاهدة",
+                                        text = "${java.text.NumberFormat.getNumberInstance(java.util.Locale.US).format(listing.effectiveViewsCount())} مشاهدة",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = HarajBlue,
                                         fontWeight = FontWeight.Bold,
@@ -594,26 +596,59 @@ fun ListingDetailScreen(
 
                         Spacer(Modifier.height(10.dp))
 
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Filled.Person, null, tint = HarajTextSecondary, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(listing.sellerName, style = MaterialTheme.typography.titleSmall, color = HarajTextPrimary, fontWeight = FontWeight.Bold)
-                            val showSellerVerified = isVerifiedSellerOverride ?: listing.verifiedSeller
-                            if (showSellerVerified) {
-                                Spacer(Modifier.width(5.dp))
-                                Icon(
-                                    imageVector = Icons.Filled.Verified,
-                                    contentDescription = "تاجر موثق",
-                                    tint = HarajPriceGreen,
-                                    modifier = Modifier.size(17.dp)
-                                )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = HarajBackground,
+                                border = BorderStroke(0.8.dp, HarajDivider),
+                                modifier = Modifier
+                                    .weight(1f, fill = false)
+                                    .heightIn(min = 48.dp)
+                                    .clickable(onClick = onOpenSellerProfile)
+                                    .testTag("seller_profile_link")
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                ) {
+                                    Icon(Icons.Filled.Person, null, tint = HarajBlue, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = listing.sellerName,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = HarajBlue,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                    )
+                                    val showSellerVerified = isVerifiedSellerOverride ?: listing.verifiedSeller
+                                    if (showSellerVerified) {
+                                        Spacer(Modifier.width(5.dp))
+                                        Icon(
+                                            imageVector = Icons.Filled.Verified,
+                                            contentDescription = "تاجر موثق",
+                                            tint = HarajPriceGreen,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.width(4.dp))
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                        contentDescription = "عرض ملف المعلن",
+                                        tint = HarajBlue,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
                             }
-                            Spacer(Modifier.width(8.dp))
                             if (listing.commissionPledged) {
                                 Surface(shape = RoundedCornerShape(6.dp), color = HarajPriceGreenSoft) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
                                     ) {
                                         Icon(Icons.Filled.VerifiedUser, null, tint = HarajPriceGreen, modifier = Modifier.size(12.dp))
                                         Spacer(Modifier.width(3.dp))
