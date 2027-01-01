@@ -94,6 +94,7 @@ import com.example.data.PIN_PRICE_SAR
 import com.example.data.UserProfile
 import com.example.data.WalletLog
 import com.example.ui.components.HarajListingCard
+import com.example.ui.components.HarajPriceWithRiyal
 import com.example.ui.components.SubscriptionCountdownBanner
 import com.example.ui.theme.HarajBackground
 import com.example.ui.theme.HarajBlue
@@ -1264,11 +1265,13 @@ fun ProfileWalletScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text("العمولة المستحقة (5%):", style = MaterialTheme.typography.bodyMedium, color = HarajTextPrimary)
-                                        Text(
-                                            text = "${numFormat.format(commissionAmount)} ر.س",
+                                        HarajPriceWithRiyal(
+                                            amount = commissionAmount,
                                             style = MaterialTheme.typography.titleMedium,
                                             color = HarajPriceGreen,
                                             fontWeight = FontWeight.Bold,
+                                            iconSize = 15.dp,
+                                            showZeroAsSom = false,
                                             modifier = Modifier.testTag("commission_result_value")
                                         )
                                     }
@@ -1278,11 +1281,13 @@ fun ProfileWalletScreen(
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text("صافي مبلغ البائع:", style = MaterialTheme.typography.bodyMedium, color = HarajTextSecondary)
-                                        Text(
-                                            text = "${numFormat.format(sellerNetAmount)} ر.س",
+                                        HarajPriceWithRiyal(
+                                            amount = sellerNetAmount,
                                             style = MaterialTheme.typography.titleSmall,
                                             color = HarajTextPrimary,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.Bold,
+                                            iconSize = 14.dp,
+                                            showZeroAsSom = false
                                         )
                                     }
                                 }

@@ -306,7 +306,7 @@ fun HarajListingCard(
                                 color = HarajPriceGreen
                             )
                             Spacer(Modifier.width(4.dp))
-                            SaudiRiyalSymbolBadge()
+                            SaudiRiyalIcon(tint = HarajPriceGreen, size = 15.dp)
                         }
                     } else {
                         Text(
@@ -342,62 +342,6 @@ fun HarajListingCard(
         HorizontalDivider(
             thickness = 0.8.dp,
             color = MaterialTheme.colorScheme.outline
-        )
-    }
-}
-
-/**
- * Crisp Canvas-drawn glyph representing the new Saudi Riyal currency symbol beside prices
- * (guaranteed to render sharply on all devices regardless of font glyph coverage).
- */
-@Composable
-private fun SaudiRiyalSymbolBadge() {
-    androidx.compose.foundation.Canvas(
-        modifier = Modifier
-            .size(width = 14.dp, height = 14.dp)
-    ) {
-        val w = size.width
-        val h = size.height
-        val stroke = 1.6.dp.toPx()
-        val cap = androidx.compose.ui.graphics.StrokeCap.Round
-        // Two crisp vertical stems
-        drawLine(
-            color = HarajPriceGreen,
-            start = androidx.compose.ui.geometry.Offset(w * 0.34f, h * 0.14f),
-            end = androidx.compose.ui.geometry.Offset(w * 0.34f, h * 0.80f),
-            strokeWidth = stroke,
-            cap = cap
-        )
-        drawLine(
-            color = HarajPriceGreen,
-            start = androidx.compose.ui.geometry.Offset(w * 0.62f, h * 0.10f),
-            end = androidx.compose.ui.geometry.Offset(w * 0.62f, h * 0.72f),
-            strokeWidth = stroke,
-            cap = cap
-        )
-        // Upper diagonal cross stroke
-        drawLine(
-            color = HarajPriceGreen,
-            start = androidx.compose.ui.geometry.Offset(w * 0.14f, h * 0.48f),
-            end = androidx.compose.ui.geometry.Offset(w * 0.86f, h * 0.34f),
-            strokeWidth = stroke,
-            cap = cap
-        )
-        // Lower diagonal cross stroke
-        drawLine(
-            color = HarajPriceGreen,
-            start = androidx.compose.ui.geometry.Offset(w * 0.14f, h * 0.72f),
-            end = androidx.compose.ui.geometry.Offset(w * 0.86f, h * 0.58f),
-            strokeWidth = stroke,
-            cap = cap
-        )
-        // Bottom right tick
-        drawLine(
-            color = HarajPriceGreen,
-            start = androidx.compose.ui.geometry.Offset(w * 0.62f, h * 0.84f),
-            end = androidx.compose.ui.geometry.Offset(w * 0.88f, h * 0.77f),
-            strokeWidth = stroke,
-            cap = cap
         )
     }
 }

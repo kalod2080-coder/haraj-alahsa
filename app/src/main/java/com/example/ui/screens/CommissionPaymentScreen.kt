@@ -68,6 +68,8 @@ import androidx.compose.ui.unit.sp
 import com.example.core.HarajBankAccounts
 import com.example.data.COMMISSION_POINTS_PER_SAR
 import com.example.data.HarajAdminConfig
+import com.example.ui.components.HarajPriceWithRiyal
+import com.example.ui.components.SaudiRiyalIcon
 import com.example.ui.theme.HarajBlue
 import com.example.ui.theme.HarajPriceGreen
 import com.example.ui.theme.HarajPriceGreenSoft
@@ -221,11 +223,13 @@ fun CommissionPaymentScreen(
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = Color(0xFF065F46)
                                 )
-                                Text(
-                                    text = "${numFormat.format(commissionAmount)} ر.س",
+                                HarajPriceWithRiyal(
+                                    amount = commissionAmount,
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
-                                    color = HarajPriceGreen
+                                    color = HarajPriceGreen,
+                                    iconSize = 16.dp,
+                                    showZeroAsSom = false
                                 )
                             }
 
@@ -360,12 +364,27 @@ fun CommissionPaymentScreen(
                                                     maxLines = 1
                                                 )
                                             }
-                                            Text(
-                                                text = "${numFormat.format(commissionAmount)} ر.س • براءة ذمة فورية",
-                                                fontSize = 9.sp,
-                                                color = Color.White.copy(alpha = 0.92f),
-                                                maxLines = 1
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                Text(
+                                                    text = numFormat.format(commissionAmount),
+                                                    fontSize = 9.sp,
+                                                    color = Color.White.copy(alpha = 0.92f),
+                                                    maxLines = 1
+                                                )
+                                                SaudiRiyalIcon(
+                                                    tint = Color.White.copy(alpha = 0.92f),
+                                                    size = 10.dp
+                                                )
+                                                Text(
+                                                    text = "• براءة ذمة فورية",
+                                                    fontSize = 9.sp,
+                                                    color = Color.White.copy(alpha = 0.92f),
+                                                    maxLines = 1
+                                                )
+                                            }
                                         }
                                     }
                                 }

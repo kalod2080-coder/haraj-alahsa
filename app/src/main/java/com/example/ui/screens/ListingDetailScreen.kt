@@ -99,6 +99,7 @@ import com.example.data.Listing
 import com.example.data.Reply
 import com.example.ui.components.AhsaMapCard
 import com.example.ui.components.HarajBannerAd
+import com.example.ui.components.HarajPriceWithRiyal
 import com.example.ui.theme.HarajBackground
 import com.example.ui.theme.HarajBlue
 import com.example.ui.theme.HarajBlueSoft
@@ -555,21 +556,25 @@ fun ListingDetailScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Text(
-                                text = HarajConstants.formatPriceSar(listing.price),
+                            HarajPriceWithRiyal(
+                                amount = listing.price,
                                 style = MaterialTheme.typography.displaySmall,
-                                color = HarajPriceGreen
+                                color = HarajPriceGreen,
+                                iconSize = 22.dp
                             )
                             if (listing.highestBid > 0L) {
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
                                     color = HarajBlueSoft
                                 ) {
-                                    Text(
-                                        text = "أعلى سوم: ${HarajConstants.formatPriceSar(listing.highestBid)}",
+                                    HarajPriceWithRiyal(
+                                        amount = listing.highestBid,
+                                        prefix = "أعلى سوم:",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = HarajBlue,
                                         fontWeight = FontWeight.Bold,
+                                        iconSize = 13.dp,
+                                        showZeroAsSom = false,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                     )
                                 }
@@ -923,11 +928,14 @@ fun ListingDetailScreen(
                             if (reply.bidAmount > 0L) {
                                 Spacer(Modifier.height(4.dp))
                                 Surface(shape = RoundedCornerShape(6.dp), color = HarajPriceGreenSoft) {
-                                    Text(
-                                        text = "سوم: ${HarajConstants.formatPriceSar(reply.bidAmount)}",
+                                    HarajPriceWithRiyal(
+                                        amount = reply.bidAmount,
+                                        prefix = "سوم:",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = HarajPriceGreen,
                                         fontWeight = FontWeight.Bold,
+                                        iconSize = 13.dp,
+                                        showZeroAsSom = false,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                     )
                                 }
