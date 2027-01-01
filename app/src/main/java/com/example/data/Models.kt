@@ -378,7 +378,9 @@ data class UserProfile(
     val verificationStatus: String = "none", // "none" | "pending" | "approved" | "revoked"
     val verificationPaidPoints: Long = 0L,
     val verificationRequestedAtMillis: Long = 0L,
-    @get:PropertyName("isBanned") @PropertyName("isBanned") val isBanned: Boolean = false
+    @get:PropertyName("isBanned") @PropertyName("isBanned") val isBanned: Boolean = false,
+    @get:PropertyName("isOnline") @PropertyName("isOnline") val isOnline: Boolean = false,
+    val lastActiveAtMillis: Long = 0L
 ) {
     fun effectiveUid(): String = id.ifBlank { uid.ifBlank { userId } }
 
@@ -435,6 +437,12 @@ data class UserProfile(
         return isVerificationApproved() || verified || isVerified || isSubscriptionActive(nowMs)
     }
 
+    fun isCurrentlyOnline(nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (isBanned || !isOnline) return false
+        if (lastActiveAtMillis <= 0L) return true
+        return (nowMs - lastActiveAtMillis) <= 3 * 60 * 1000L
+    }
+
     fun completionPercent(): Int {
         var score = 0
         if (avatarData.isNotBlank()) score += 20
@@ -481,6 +489,8 @@ data class UserProfile(
             val paidPointsVal = (data["verificationPaidPoints"] as? Number)?.toLong() ?: 0L
             val (_, requestedMs) = readMillis(data["verificationRequestedAt"])
             val bannedBool = (data["isBanned"] as? Boolean) ?: (data["banned"] as? Boolean) ?: false
+            val onlineBool = (data["isOnline"] as? Boolean) ?: false
+            val (_, lastActiveMs) = readMillis(data["lastActiveAt"])
             return UserProfile(
                 id = doc.id,
                 userId = (data["userId"] as? String).orEmpty().ifBlank { uidStr },
@@ -507,7 +517,9 @@ data class UserProfile(
                 verificationStatus = verificationStatusStr,
                 verificationPaidPoints = paidPointsVal,
                 verificationRequestedAtMillis = requestedMs,
-                isBanned = bannedBool
+                isBanned = bannedBool,
+                isOnline = onlineBool,
+                lastActiveAtMillis = lastActiveMs
             )
         }
     }

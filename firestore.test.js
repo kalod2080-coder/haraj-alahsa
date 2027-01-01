@@ -477,4 +477,18 @@ test("Admin can ban and unban users; banned users cannot self-unban or publish l
   await assertSucceeds(
     bobDb.collection("listings").doc("ad_bob_unbanned").set(validListingPayload(BOB_UID))
   );
+
+  // Bob can update his live online presence fields
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).update({
+      isOnline: true,
+      lastActiveAt: Date.now(),
+    })
+  );
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).update({
+      isOnline: false,
+      lastActiveAt: Date.now(),
+    })
+  );
 });

@@ -206,7 +206,7 @@ fun AdminPanelScreen(
     val tabs = listOf(
         "العملاء والأعضاء 👥" to Icons.Filled.Group,
         "البنرات" to Icons.Filled.Campaign,
-        "العملات 🪙" to Icons.Filled.AccountBalanceWallet,
+        "العملات" to Icons.Filled.AccountBalanceWallet,
         "الرقابة" to Icons.Filled.Gavel,
         "الأرباح" to Icons.Filled.MonetizationOn,
         "التحديث" to Icons.Filled.SystemUpdate,
@@ -276,12 +276,20 @@ fun AdminPanelScreen(
                         verticalArrangement = Arrangement.Center,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null,
-                            tint = if (isSelected) HarajBlue else HarajTextSecondary,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        if (index == 2) {
+                            Text(
+                                text = "🪙",
+                                fontSize = 17.sp,
+                                lineHeight = 18.sp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = null,
+                                tint = if (isSelected) HarajBlue else HarajTextSecondary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                         Spacer(Modifier.height(3.dp))
                         Text(
                             text = label,

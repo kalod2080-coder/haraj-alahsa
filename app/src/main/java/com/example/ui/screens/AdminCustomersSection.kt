@@ -6,6 +6,7 @@ import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,7 +25,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Forum
@@ -47,7 +48,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -64,6 +67,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
 import com.example.core.AdminCustomerAlert
 import com.example.core.AdminNotificationHelper
 import com.example.core.MerchantSubscription
@@ -82,6 +86,13 @@ import com.example.ui.theme.HarajPriceGreenSoft
 import com.example.ui.theme.HarajTextPrimary
 import com.example.ui.theme.HarajTextSecondary
 import com.example.ui.theme.HarajWhatsApp
+
+private enum class CustomerFilterMode {
+    ALL,
+    NEW_TODAY,
+    ONLINE_FIRST,
+    BANNED_ONLY
+}
 
 @Composable
 fun AdminCustomersSection(
@@ -105,33 +116,64 @@ fun AdminCustomersSection(
 ) {
     val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
+    var filterMode by remember { mutableStateOf(CustomerFilterMode.ALL) }
+    var nowTickMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    val sortedCustomers = remember(customers, subscriptions) {
-        customers.sortedWith(
-            compareByDescending<UserProfile> { customer ->
-                val localSub = subscriptions.firstOrNull { sub ->
-                    (sub.userId.isNotBlank() && sub.userId == customer.effectiveUid()) ||
-                        (customer.email.isNotBlank() && sub.email == customer.email.trim().lowercase())
-                }
-                customer.isVerificationPending() ||
-                    (!customer.isVerificationApproved() && !customer.isVerificationRevoked() && localSub?.isPending() == true)
-            }.thenByDescending { it.effectiveLastLoginMs() }
-        )
-    }
-
-    val totalCustomers = sortedCustomers.size
-    val newTodayCount = remember(sortedCustomers) {
-        val now = System.currentTimeMillis()
-        sortedCustomers.count { u ->
-            val createdMs = u.effectiveCreatedAtMs().takeIf { it > 0L } ?: u.effectiveLastLoginMs()
-            AdminNotificationHelper.isSameLocalDay(createdMs, now)
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000L)
+            nowTickMs = System.currentTimeMillis()
         }
     }
 
-    val filteredCustomers = remember(sortedCustomers, searchQuery) {
+    val sortedCustomers = remember(customers, subscriptions, nowTickMs, filterMode) {
+        val baseComparator = when (filterMode) {
+            CustomerFilterMode.ONLINE_FIRST -> {
+                compareByDescending<UserProfile> { it.isCurrentlyOnline(nowTickMs) }
+                    .thenByDescending { it.lastActiveAtMillis.takeIf { ts -> ts > 0L } ?: it.effectiveLastLoginMs() }
+            }
+            else -> {
+                compareByDescending<UserProfile> { it.isCurrentlyOnline(nowTickMs) }
+                    .thenByDescending { customer ->
+                        val localSub = subscriptions.firstOrNull { sub ->
+                            (sub.userId.isNotBlank() && sub.userId == customer.effectiveUid()) ||
+                                (customer.email.isNotBlank() && sub.email == customer.email.trim().lowercase())
+                        }
+                        customer.isVerificationPending() ||
+                            (!customer.isVerificationApproved() && !customer.isVerificationRevoked() && localSub?.isPending() == true)
+                    }
+                    .thenByDescending { it.effectiveLastLoginMs() }
+            }
+        }
+        customers.sortedWith(baseComparator)
+    }
+
+    val totalCustomers = sortedCustomers.size
+    val newTodayCount = remember(sortedCustomers, nowTickMs) {
+        sortedCustomers.count { u ->
+            val createdMs = u.effectiveCreatedAtMs().takeIf { it > 0L } ?: u.effectiveLastLoginMs()
+            AdminNotificationHelper.isSameLocalDay(createdMs, nowTickMs)
+        }
+    }
+    val onlineCount = remember(sortedCustomers, nowTickMs) {
+        sortedCustomers.count { it.isCurrentlyOnline(nowTickMs) }
+    }
+    val bannedCount = remember(sortedCustomers) {
+        sortedCustomers.count { it.isBanned }
+    }
+
+    val filteredCustomers = remember(sortedCustomers, searchQuery, filterMode, nowTickMs) {
+        val byFilter = when (filterMode) {
+            CustomerFilterMode.ALL, CustomerFilterMode.ONLINE_FIRST -> sortedCustomers
+            CustomerFilterMode.NEW_TODAY -> sortedCustomers.filter { u ->
+                val createdMs = u.effectiveCreatedAtMs().takeIf { it > 0L } ?: u.effectiveLastLoginMs()
+                AdminNotificationHelper.isSameLocalDay(createdMs, nowTickMs)
+            }
+            CustomerFilterMode.BANNED_ONLY -> sortedCustomers.filter { it.isBanned }
+        }
         val q = searchQuery.trim().lowercase()
-        if (q.isEmpty()) sortedCustomers
-        else sortedCustomers.filter { u ->
+        if (q.isEmpty()) byFilter
+        else byFilter.filter { u ->
             u.effectiveName().lowercase().contains(q) ||
                 u.phone.lowercase().contains(q) ||
                 u.email.lowercase().contains(q) ||
@@ -144,16 +186,16 @@ fun AdminCustomersSection(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         modifier = Modifier.fillMaxSize()
     ) {
-        // Big KPI Stats Card
+        // Big KPI Stats Card (2 rows x 2 clickable filter cards)
         item {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(18.dp))
                     .background(Brush.linearGradient(listOf(HarajBlueDark, HarajBlue)))
-                    .padding(18.dp)
+                    .padding(16.dp)
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -165,7 +207,7 @@ fun AdminCustomersSection(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(38.dp)
+                                    .size(36.dp)
                                     .clip(CircleShape)
                                     .background(Color.White.copy(alpha = 0.18f)),
                                 contentAlignment = Alignment.Center
@@ -174,7 +216,7 @@ fun AdminCustomersSection(
                                     imageVector = Icons.Filled.Group,
                                     contentDescription = null,
                                     tint = Color.White,
-                                    modifier = Modifier.size(22.dp)
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
                             Text(
@@ -198,70 +240,199 @@ fun AdminCustomersSection(
                         }
                     }
 
+                    // Row 1: Total Customers + New Today
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = Color.White.copy(alpha = 0.15f),
+                            color = Color.White.copy(alpha = if (filterMode == CustomerFilterMode.ALL) 0.24f else 0.14f),
+                            border = if (filterMode == CustomerFilterMode.ALL) BorderStroke(1.5.dp, Color(0xFFFFD166)) else null,
                             modifier = Modifier
                                 .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { filterMode = CustomerFilterMode.ALL }
                                 .testTag("admin_total_customers_card")
                         ) {
                             Column(
-                                modifier = Modifier.padding(14.dp),
+                                modifier = Modifier.padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Group,
                                     contentDescription = null,
                                     tint = Color(0xFFFFD166),
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(19.dp)
                                 )
                                 Text(
                                     text = "$totalCustomers",
-                                    fontSize = 30.sp,
+                                    fontSize = 26.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = Color.White
                                 )
                                 Text(
-                                    text = "إجمالي عدد العملاء المسجلين",
+                                    text = "إجمالي العملاء المسجلين",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.9f),
-                                    lineHeight = 15.sp
+                                    color = Color.White.copy(alpha = 0.92f),
+                                    lineHeight = 15.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
 
                         Surface(
                             shape = RoundedCornerShape(14.dp),
-                            color = Color.White.copy(alpha = 0.15f),
+                            color = Color.White.copy(alpha = if (filterMode == CustomerFilterMode.NEW_TODAY) 0.24f else 0.14f),
+                            border = if (filterMode == CustomerFilterMode.NEW_TODAY) BorderStroke(1.5.dp, Color(0xFF80ED99)) else null,
                             modifier = Modifier
                                 .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    filterMode = if (filterMode == CustomerFilterMode.NEW_TODAY) {
+                                        CustomerFilterMode.ALL
+                                    } else {
+                                        CustomerFilterMode.NEW_TODAY
+                                    }
+                                }
                                 .testTag("admin_new_today_customers_card")
                         ) {
                             Column(
-                                modifier = Modifier.padding(14.dp),
+                                modifier = Modifier.padding(12.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.PersonAdd,
                                     contentDescription = null,
                                     tint = Color(0xFF80ED99),
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(19.dp)
                                 )
                                 Text(
                                     text = "$newTodayCount",
-                                    fontSize = 30.sp,
+                                    fontSize = 26.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = Color.White
                                 )
                                 Text(
                                     text = "العملاء الجدد اليوم",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White.copy(alpha = 0.9f),
-                                    lineHeight = 15.sp
+                                    color = Color.White.copy(alpha = 0.92f),
+                                    lineHeight = 15.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+
+                    // Row 2: Active Online Accounts + Banned Accounts
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color.White.copy(alpha = if (filterMode == CustomerFilterMode.ONLINE_FIRST) 0.24f else 0.14f),
+                            border = if (filterMode == CustomerFilterMode.ONLINE_FIRST) BorderStroke(1.5.dp, Color(0xFF4ADE80)) else null,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    filterMode = if (filterMode == CustomerFilterMode.ONLINE_FIRST) {
+                                        CustomerFilterMode.ALL
+                                    } else {
+                                        CustomerFilterMode.ONLINE_FIRST
+                                    }
+                                }
+                                .testTag("admin_active_customers_card")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(11.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF4ADE80))
+                                    )
+                                    Text(
+                                        text = "أونلاين الآن",
+                                        fontSize = 10.sp,
+                                        color = Color(0xFFBBF7D0),
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Text(
+                                    text = "$onlineCount",
+                                    fontSize = 26.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = "الحسابات النشطة 🟢",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White.copy(alpha = 0.94f),
+                                    fontWeight = FontWeight.SemiBold,
+                                    lineHeight = 15.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (filterMode == CustomerFilterMode.BANNED_ONLY) {
+                                Color(0xFF991B1B).copy(alpha = 0.55f)
+                            } else {
+                                Color(0xFF7F1D1D).copy(alpha = 0.34f)
+                            },
+                            border = BorderStroke(
+                                width = if (filterMode == CustomerFilterMode.BANNED_ONLY) 1.6.dp else 0.8.dp,
+                                color = if (filterMode == CustomerFilterMode.BANNED_ONLY) Color(0xFFFCA5A5) else Color.White.copy(alpha = 0.2f)
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    filterMode = if (filterMode == CustomerFilterMode.BANNED_ONLY) {
+                                        CustomerFilterMode.ALL
+                                    } else {
+                                        CustomerFilterMode.BANNED_ONLY
+                                    }
+                                }
+                                .testTag("admin_banned_customers_card")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Block,
+                                    contentDescription = null,
+                                    tint = Color(0xFFFCA5A5),
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Text(
+                                    text = "$bannedCount",
+                                    fontSize = 26.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White
+                                )
+                                Text(
+                                    text = "الحسابات المحظورة 🚫",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFFFEE2E2),
+                                    fontWeight = FontWeight.SemiBold,
+                                    lineHeight = 15.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -350,7 +521,7 @@ fun AdminCustomersSection(
                 } else {
                     Icon(Icons.Filled.Refresh, contentDescription = "تحديث يدوي", modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("تحديث يدوي 🔄", fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text("تحديث يدوي", fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }
         }
@@ -503,12 +674,47 @@ fun AdminCustomersSection(
         }
 
         item {
-            Text(
-                text = "قائمة العملاء (${filteredCustomers.size}) — حسب آخر دخول",
-                style = MaterialTheme.typography.titleSmall,
-                color = HarajTextPrimary,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val listHeading = when (filterMode) {
+                    CustomerFilterMode.ALL -> "قائمة العملاء (${filteredCustomers.size}) — المتصلون أولاً"
+                    CustomerFilterMode.NEW_TODAY -> "العملاء الجدد اليوم (${filteredCustomers.size})"
+                    CustomerFilterMode.ONLINE_FIRST -> "الحسابات النشطة (${onlineCount} متصل • ${(totalCustomers - onlineCount).coerceAtLeast(0)} غير متصل)"
+                    CustomerFilterMode.BANNED_ONLY -> "الحسابات المحظورة (${filteredCustomers.size})"
+                }
+                Text(
+                    text = listHeading,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (filterMode == CustomerFilterMode.BANNED_ONLY) Color(0xFFB91C1C) else HarajTextPrimary,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (filterMode != CustomerFilterMode.ALL) {
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(
+                        onClick = { filterMode = CustomerFilterMode.ALL },
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, HarajBlue),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = HarajBlueDark),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier
+                            .height(36.dp)
+                            .testTag("admin_clear_customer_filter_button")
+                    ) {
+                        Text(
+                            text = "عرض الكل",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
         }
 
         if (!isLoaded && filteredCustomers.isEmpty()) {
@@ -544,8 +750,12 @@ fun AdminCustomersSection(
                             modifier = Modifier.size(44.dp)
                         )
                         Text(
-                            text = if (searchQuery.isBlank()) "لا يوجد عملاء مسجلون بعد."
-                            else "لا توجد نتائج مطابقة للبحث.",
+                            text = when {
+                                searchQuery.isNotBlank() -> "لا توجد نتائج مطابقة للبحث."
+                                filterMode == CustomerFilterMode.BANNED_ONLY -> "لا توجد حسابات محظورة حالياً ✅"
+                                filterMode == CustomerFilterMode.NEW_TODAY -> "لا يوجد عملاء جدد اليوم."
+                                else -> "لا يوجد عملاء مسجلون بعد."
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = HarajTextSecondary
                         )
@@ -560,6 +770,7 @@ fun AdminCustomersSection(
                 }
                 CustomerAdminCard(
                     customer = customer,
+                    isOnlineNow = customer.isCurrentlyOnline(nowTickMs),
                     localSubscription = matchedLocalSub,
                     isBusy = isBusy,
                     onCall = { phone ->
@@ -592,6 +803,7 @@ fun AdminCustomersSection(
 @Composable
 private fun CustomerAdminCard(
     customer: UserProfile,
+    isOnlineNow: Boolean = false,
     localSubscription: MerchantSubscription? = null,
     isBusy: Boolean = false,
     onCall: (String) -> Unit,
@@ -648,9 +860,10 @@ private fun CustomerAdminCard(
 
     val cardContainerColor = if (isBanned) Color(0xFFFEF2F2) else Color.White
     val cardBorder = BorderStroke(
-        width = if (isBanned || isPending || isNewToday) 1.2.dp else 0.8.dp,
+        width = if (isBanned || isOnlineNow || isPending || isNewToday) 1.2.dp else 0.8.dp,
         color = when {
             isBanned -> Color(0xFFEF4444)
+            isOnlineNow -> Color(0xFF22C55E).copy(alpha = 0.7f)
             isPending -> HarajPinnedAmber
             isNewToday -> HarajPriceGreen.copy(alpha = 0.65f)
             else -> HarajDivider
@@ -671,46 +884,56 @@ private fun CustomerAdminCard(
             modifier = Modifier.padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Row 1: Customer Identity + Coins Badge + 1-line Phone & Email
+            // Row 1: Customer Identity + Online/Offline Presence Dot + Coins Badge + 1-line Phone & Email
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(
-                            when {
-                                isBanned -> Color(0xFFFEE2E2)
-                                isNewToday -> HarajPriceGreenSoft
-                                else -> HarajBlueSoft
-                            }
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (avatarBitmap != null) {
-                        Image(
-                            bitmap = avatarBitmap.asImageBitmap(),
-                            contentDescription = cleanName,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        Text(
-                            text = cleanName.take(1),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = when {
-                                isBanned -> Color(0xFFB91C1C)
-                                isNewToday -> HarajPriceGreen
-                                else -> HarajBlue
-                            }
-                        )
+                Box(modifier = Modifier.size(40.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(
+                                when {
+                                    isBanned -> Color(0xFFFEE2E2)
+                                    isNewToday -> HarajPriceGreenSoft
+                                    else -> HarajBlueSoft
+                                }
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (avatarBitmap != null) {
+                            Image(
+                                bitmap = avatarBitmap.asImageBitmap(),
+                                contentDescription = cleanName,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            Text(
+                                text = cleanName.take(1),
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = when {
+                                    isBanned -> Color(0xFFB91C1C)
+                                    isNewToday -> HarajPriceGreen
+                                    else -> HarajBlue
+                                }
+                            )
+                        }
                     }
+                    Box(
+                        modifier = Modifier
+                            .size(12.dp)
+                            .align(Alignment.BottomEnd)
+                            .clip(CircleShape)
+                            .background(if (isOnlineNow) Color(0xFF22C55E) else Color(0xFF9CA3AF))
+                            .border(1.5.dp, Color.White, CircleShape)
+                    )
                 }
 
-                Spacer(Modifier.width(9.dp))
+                Spacer(Modifier.width(8.dp))
 
                 Column(
                     modifier = Modifier.weight(1f),
@@ -737,6 +960,19 @@ private fun CustomerAdminCard(
                                 modifier = Modifier.size(15.dp)
                             )
                         }
+                        Surface(
+                            shape = RoundedCornerShape(6.dp),
+                            color = if (isOnlineNow) Color(0xFFDCFCE7) else Color(0xFFF3F4F6)
+                        ) {
+                            Text(
+                                text = if (isOnlineNow) "متصل الآن 🟢" else "غير متصل ⚫",
+                                fontSize = 9.sp,
+                                color = if (isOnlineNow) Color(0xFF15803D) else Color(0xFF6B7280),
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                            )
+                        }
                         if (isBanned) {
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
@@ -744,8 +980,8 @@ private fun CustomerAdminCard(
                                 border = BorderStroke(0.6.dp, Color(0xFFEF4444))
                             ) {
                                 Text(
-                                    text = "حساب محظور 🚫",
-                                    fontSize = 9.5.sp,
+                                    text = "محظور 🚫",
+                                    fontSize = 9.sp,
                                     color = Color(0xFFB91C1C),
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
@@ -758,42 +994,19 @@ private fun CustomerAdminCard(
                                 color = HarajPinnedSoft
                             ) {
                                 Text(
-                                    text = "قيد المراجعة ⏳",
-                                    fontSize = 9.5.sp,
+                                    text = "مراجعة ⏳",
+                                    fontSize = 9.sp,
                                     color = HarajPinnedAmber,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                 )
                             }
-                        } else if (isNewToday) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = HarajPriceGreenSoft
-                            ) {
-                                Text(
-                                    text = "جديد",
-                                    fontSize = 9.5.sp,
-                                    color = HarajPriceGreen,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
-                                )
-                            }
-                        }
-                        if (customer.defaultDistrict.isNotBlank()) {
-                            Text(
-                                text = "• ${customer.defaultDistrict}",
-                                fontSize = 10.sp,
-                                color = HarajTextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
                     }
 
                     Text(
-                        text = contactLine,
+                        text = if (customer.defaultDistrict.isNotBlank()) "$contactLine • ${customer.defaultDistrict}" else contactLine,
                         fontSize = 11.sp,
                         color = HarajTextSecondary,
                         maxLines = 1,
@@ -1070,8 +1283,8 @@ private fun CustomerAdminCard(
                     enabled = !isBusy && !isAdminAccount,
                     shape = RoundedCornerShape(9.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (isBanned) HarajPriceGreenSoft else Color(0xFFFEE2E2),
-                        contentColor = if (isBanned) Color(0xFF0B4F32) else Color(0xFFB91C1C),
+                        containerColor = if (isBanned) HarajPriceGreen else Color(0xFFFEE2E2),
+                        contentColor = if (isBanned) Color.White else Color(0xFFB91C1C),
                         disabledContainerColor = Color(0xFFF1F5F9),
                         disabledContentColor = HarajTextSecondary
                     ),

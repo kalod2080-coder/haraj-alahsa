@@ -1277,6 +1277,14 @@ class HarajViewModel(
         }
     }
 
+    suspend fun updateOnlinePresenceSuspend(online: Boolean) {
+        repository.updatePresence(online)
+    }
+
+    suspend fun markOfflineNow() {
+        repository.updatePresence(false)
+    }
+
     fun adminTogglePinListing(listing: Listing) {
         viewModelScope.launch {
             _isBusy.value = true

@@ -78,8 +78,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.credentials.CredentialManager
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModelProvider.AndroidViewModelFactory.Companion.APPLICATION_KEY
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
@@ -139,8 +142,12 @@ import com.example.ui.theme.HarajBlue
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 private const val PREFS_NAME = "haraj_prefs"
@@ -786,8 +793,25 @@ private fun HarajMainShell(
     var pendingDirectPinCallback by remember { mutableStateOf<(() -> Unit)?>(null) }
     var pendingCommissionClearedCallback by remember { mutableStateOf<(() -> Unit)?>(null) }
 
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(currentUserId, lifecycleOwner) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            try {
+                while (isActive) {
+                    viewModel.updateOnlinePresenceSuspend(true)
+                    delay(60_000L)
+                }
+            } finally {
+                withContext(NonCancellable) {
+                    viewModel.markOfflineNow()
+                }
+            }
+        }
+    }
+
     LaunchedEffect(currentUserId, isAdmin, profile?.isBanned) {
         if (!isAdmin && profile?.isBanned == true) {
+            viewModel.markOfflineNow()
             performSignOut(credentialManager, scope)
             onBannedDetected(HarajRepository.BANNED_ACCOUNT_MESSAGE)
         }
@@ -1323,8 +1347,11 @@ private fun HarajMainShell(
                 },
                 onRequestAuth = {},
                 onSignOutConfirmed = {
-                    scope.launch { drawerState.close() }
-                    performSignOut(credentialManager, scope)
+                    scope.launch {
+                        drawerState.close()
+                        viewModel.markOfflineNow()
+                        performSignOut(credentialManager, scope)
+                    }
                 }
             )
         }
@@ -1959,7 +1986,10 @@ private fun HarajMainShell(
                                 onOpenAdminPanel = { overlay = AppOverlay.AdminPanel },
                                 onOpenAiAssistant = { overlay = AppOverlay.AiAssistant },
                                 onSignOut = {
-                                    performSignOut(credentialManager, scope)
+                                    scope.launch {
+                                        viewModel.markOfflineNow()
+                                        performSignOut(credentialManager, scope)
+                                    }
                                 }
                             )
                         }

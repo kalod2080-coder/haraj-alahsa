@@ -185,6 +185,8 @@ class HarajRepository(
                 "points" to existingPoints,
                 "walletPoints" to existingPoints,
                 "isVerified" to existingIsVerified,
+                "isOnline" to true,
+                "lastActiveAt" to nowMs,
                 "lastLoginAt" to nowMs,
                 "updatedAt" to FieldValue.serverTimestamp()
             )
@@ -995,6 +997,20 @@ class HarajRepository(
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
+        }
+    }
+
+    suspend fun updatePresence(online: Boolean) {
+        val uid = auth.currentUser?.uid ?: return
+        runCatching {
+            db.collection("users").document(uid)
+                .update(
+                    mapOf(
+                        "isOnline" to online,
+                        "lastActiveAt" to System.currentTimeMillis()
+                    )
+                )
+                .await()
         }
     }
 

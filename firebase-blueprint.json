@@ -16,6 +16,8 @@
         "defaultDistrict": { "type": "string", "description": "Preferred Al-Ahsa district." },
         "isVerified": { "type": "boolean", "description": "Whether the customer account is verified by administration." },
         "isBanned": { "type": "boolean", "description": "Whether the customer account is banned by administration." },
+        "isOnline": { "type": "boolean", "description": "Live foreground online presence flag." },
+        "lastActiveAt": { "type": "integer", "description": "Epoch milliseconds of last foreground activity." },
         "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
         "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp set via FieldValue.serverTimestamp()." },
         "lastLoginAt": { "type": "string", "format": "date-time", "description": "Server timestamp of the user's most recent login or signup." }

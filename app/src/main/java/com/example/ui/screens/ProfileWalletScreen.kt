@@ -1150,7 +1150,7 @@ fun ProfileWalletScreen(
                                     )
                                     Spacer(Modifier.width(4.dp))
                                     Text(
-                                        text = "+$pack عملة",
+                                        text = "+$pack 🪙",
                                         color = HarajBlue,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
