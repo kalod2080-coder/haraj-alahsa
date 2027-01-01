@@ -122,6 +122,7 @@ import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ChatRoomScreen
 import com.example.ui.screens.ChatsScreen
 import com.example.ui.screens.CommissionPaymentScreen
+import com.example.ui.screens.EditProfileScreen
 import com.example.ui.screens.FavoritesScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.ListingDetailScreen
@@ -155,6 +156,7 @@ sealed interface AppOverlay {
     data object AdminPanel : AppOverlay
     data object Subscriptions : AppOverlay
     data object CommissionPayment : AppOverlay
+    data object EditProfile : AppOverlay
 }
 
 class MainActivity : ComponentActivity() {
@@ -1404,6 +1406,27 @@ private fun HarajMainShell(
                         )
                     }
 
+                    is AppOverlay.EditProfile -> {
+                        EditProfileScreen(
+                            profile = profile,
+                            fallbackEmail = userEmail,
+                            isBusy = isBusy,
+                            onSave = { name, bio, email, phone, district, avatarData, coverData, onDone ->
+                                viewModel.updateProfile(
+                                    displayName = name,
+                                    phone = phone,
+                                    defaultDistrict = district,
+                                    bio = bio,
+                                    email = email,
+                                    avatarData = avatarData,
+                                    coverData = coverData,
+                                    onDone = onDone
+                                )
+                            },
+                            onBack = { overlay = AppOverlay.None }
+                        )
+                    }
+
                     is AppOverlay.CommissionPayment -> {
                         CommissionPaymentScreen(
                             userDisplayName = profile?.displayName?.ifBlank { "عضو حراج الأحساء" } ?: "عضو حراج الأحساء",
@@ -1726,7 +1749,10 @@ private fun HarajMainShell(
                                         PlayPurchaseTarget.WalletCoins(pack)
                                     )
                                 },
-                                onUpdateProfile = viewModel::updateProfile,
+                                onUpdateProfile = { name, phone, dist ->
+                                    viewModel.updateProfile(name, phone, dist)
+                                },
+                                onOpenEditProfile = { overlay = AppOverlay.EditProfile },
                                 onListingClick = { item ->
                                     viewModel.selectListing(item.id)
                                     overlay = AppOverlay.ListingDetail(item.id)

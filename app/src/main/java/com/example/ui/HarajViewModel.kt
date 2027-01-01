@@ -196,7 +196,13 @@ class HarajViewModel(
             is UiState.Success -> {
                 val q = query.trim().lowercase()
                 val baseFiltered = state.data.filter { item ->
-                    val matchesCat = category == "الكل" || item.category == category
+                    val matchesCat = category == "الكل" || item.category == category ||
+                        (category == "عقارات" && item.category == "عقارات الأحساء") ||
+                        (category == "أجهزة وإلكترونيات" && item.category == "أجهزة") ||
+                        (category == "أثاث ومفروشات" && item.category == "أثاث") ||
+                        (category == "مواشي وطيور وحيوانات" && item.category == "مواشي") ||
+                        (category == "تمر الأحساء ومنتجات زراعية" && item.category == "نوادر الأحساء") ||
+                        (category == "وظائف وخدمات" && item.category == "خدمات")
                     val matchesDist = district == "كل الأحياء" || item.district == district
                     val matchesQuery = q.isEmpty() ||
                         item.title.lowercase().contains(q) ||
@@ -840,16 +846,29 @@ class HarajViewModel(
         }
     }
 
-    fun updateProfile(displayName: String, phone: String, defaultDistrict: String) {
+    fun updateProfile(
+        displayName: String,
+        phone: String,
+        defaultDistrict: String,
+        bio: String? = null,
+        email: String? = null,
+        avatarData: String? = null,
+        coverData: String? = null,
+        onDone: () -> Unit = {}
+    ) {
         viewModelScope.launch {
             _isBusy.value = true
-            repository.updateProfilePreferences(displayName, phone, defaultDistrict)
-                .onSuccess { _events.tryEmit("تم حفظ بيانات حسابك.") }
+            repository.updateProfilePreferences(displayName, phone, defaultDistrict, bio, email, avatarData, coverData)
+                .onSuccess {
+                    _events.tryEmit("تم حفظ تعديلات ملفك الشخصي بنجاح ✅")
+                    onDone()
+                }
                 .onFailure { e ->
                     if (!isOfflineOrTransientError(e)) {
                         _events.tryEmit(e.localizedMessage ?: "تعذر حفظ البيانات.")
                     } else {
                         _events.tryEmit("تم حفظ التعديلات محلياً وستُزامَن عند عودة الاتصال.")
+                        onDone()
                     }
                 }
             _isBusy.value = false

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,7 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.SubscriptionTier
@@ -64,7 +65,7 @@ fun formatCountdownArabic(parts: CountdownParts): String {
     if (parts.isExpired) return "منتهي الصلاحية"
     return String.format(
         Locale.US,
-        "%02d يوم : %02d ساعة : %02d دقيقة : %02d ثانية",
+        "%02dي : %02dس : %02dد : %02dث",
         parts.days,
         parts.hours,
         parts.minutes,
@@ -73,8 +74,8 @@ fun formatCountdownArabic(parts: CountdownParts): String {
 }
 
 /**
- * Full-width live VIP subscription countdown card updating every second:
- * (أيام : ساعات : دقائق : ثوانٍ) with automatic expiration callback.
+ * Sleek 58dp single-line live VIP subscription countdown bar:
+ * (29ي : 14س : 56د : 50ث) with automatic expiration callback.
  */
 @Composable
 fun SubscriptionCountdownBanner(
@@ -115,81 +116,53 @@ fun SubscriptionCountdownBanner(
         shape = RoundedCornerShape(14.dp),
         color = darkGreen,
         border = BorderStroke(1.2.dp, goldAccent.copy(alpha = 0.85f)),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .height(58.dp)
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(Brush.linearGradient(listOf(darkGreen, midGreen)))
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Filled.Verified,
-                        contentDescription = "اشتراك موثق",
-                        tint = Color(0xFF86EFAC),
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = "${tier.titleAr} • شارة التوثيق الخضراء مفعّلة",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Filled.Verified,
+                    contentDescription = "اشتراك موثق",
+                    tint = Color(0xFF86EFAC),
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = tier.titleAr,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = Color.White.copy(alpha = 0.16f),
+                border = BorderStroke(0.8.dp, goldAccent.copy(alpha = 0.6f))
             ) {
-                CountdownUnitTile(value = parts.days, unit = "أيام", modifier = Modifier.weight(1f))
-                CountdownUnitTile(value = parts.hours, unit = "ساعات", modifier = Modifier.weight(1f))
-                CountdownUnitTile(value = parts.minutes, unit = "دقائق", modifier = Modifier.weight(1f))
-                CountdownUnitTile(value = parts.seconds, unit = "ثوانٍ", modifier = Modifier.weight(1f))
+                Text(
+                    text = formatCountdownArabic(parts),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color(0xFFF5DC7A),
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                )
             }
-        }
-    }
-}
-
-@Composable
-private fun CountdownUnitTile(
-    value: Long,
-    unit: String,
-    modifier: Modifier = Modifier
-) {
-    Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = Color.White.copy(alpha = 0.14f),
-        border = BorderStroke(0.8.dp, Color(0xFFD4AF37).copy(alpha = 0.5f)),
-        modifier = modifier
-    ) {
-        Column(
-            modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(1.dp)
-        ) {
-            Text(
-                text = String.format(Locale.US, "%02d", value),
-                fontSize = 16.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color.White,
-                textAlign = TextAlign.Center
-            )
-            Text(
-                text = unit,
-                fontSize = 10.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color(0xFFF5DC7A),
-                textAlign = TextAlign.Center
-            )
         }
     }
 }

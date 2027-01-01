@@ -79,29 +79,102 @@ object HarajConstants {
     val CATEGORIES = listOf(
         "الكل",
         "سيارات",
-        "عقارات الأحساء",
-        "أجهزة",
-        "مواشي",
-        "أثاث",
-        "خدمات",
-        "نوادر الأحساء"
+        "عقارات",
+        "أجهزة وإلكترونيات",
+        "أثاث ومفروشات",
+        "مواشي وطيور وحيوانات",
+        "تمر الأحساء ومنتجات زراعية",
+        "مستلزمات شخصية",
+        "معدات ثقيلة",
+        "وظائف وخدمات",
+        "أطعمة ومشروبات",
+        "أخرى"
     )
 
     val PUBLISH_CATEGORIES = CATEGORIES.filter { it != "الكل" }
 
-    val DISTRICTS = listOf(
+    val EASTERN_CITIES = listOf(
+        AhsaDistrict("الدمام", 26.4207, 50.0888, 0.72f, 0.08f, "مدن الشرقية الرئيسية"),
+        AhsaDistrict("الخبر", 26.2172, 50.1971, 0.80f, 0.14f, "مدن الشرقية الرئيسية"),
+        AhsaDistrict("الظهران", 26.2361, 50.0393, 0.75f, 0.12f, "مدن الشرقية الرئيسية"),
+        AhsaDistrict("القطيف", 26.5196, 50.0115, 0.68f, 0.05f, "مدن الشرقية الرئيسية"),
+        AhsaDistrict("بقيق", 25.9344, 49.6694, 0.56f, 0.18f, "مدن الشرقية الرئيسية")
+    )
+
+    val AHSA_DISTRICTS = listOf(
         AhsaDistrict("الهفوف", 25.3800, 49.5888, 0.44f, 0.54f, "وسط الأحساء التاريخي والجامعي"),
         AhsaDistrict("المبرز", 25.4211, 49.5819, 0.42f, 0.34f, "شمال المدينة والمحاسن"),
+        AhsaDistrict("محاسن", 25.4170, 49.5660, 0.40f, 0.32f, "أحياء المبرز"),
+        AhsaDistrict("السلمانية", 25.3590, 49.5890, 0.44f, 0.60f, "أحياء الهفوف"),
+        AhsaDistrict("الخالدية", 25.3670, 49.5750, 0.42f, 0.57f, "أحياء الهفوف"),
+        AhsaDistrict("المزروع", 25.3740, 49.5710, 0.41f, 0.55f, "أحياء الهفوف"),
+        AhsaDistrict("الرقيقة", 25.3710, 49.5980, 0.46f, 0.56f, "أحياء الهفوف"),
+        AhsaDistrict("الصالحية", 25.3840, 49.5910, 0.45f, 0.52f, "أحياء الهفوف"),
+        AhsaDistrict("النزهة", 25.4250, 49.5720, 0.41f, 0.33f, "أحياء المبرز"),
+        AhsaDistrict("الشهابية", 25.3620, 49.5820, 0.43f, 0.58f, "أحياء الهفوف"),
+        AhsaDistrict("المعلمين", 25.3580, 49.5780, 0.42f, 0.61f, "أحياء الهفوف"),
+        AhsaDistrict("الروضة", 25.3780, 49.5820, 0.43f, 0.54f, "أحياء الهفوف"),
+        AhsaDistrict("البصيرة", 25.4090, 49.5920, 0.45f, 0.38f, "أحياء المبرز"),
+        AhsaDistrict("القادسية", 25.4280, 49.5690, 0.40f, 0.31f, "أحياء المبرز"),
+        AhsaDistrict("الفيصلية", 25.3750, 49.5950, 0.46f, 0.54f, "أحياء الهفوف"),
+        AhsaDistrict("الفتح", 25.4300, 49.5790, 0.42f, 0.30f, "أحياء المبرز"),
+        AhsaDistrict("اليرموك", 25.4330, 49.5740, 0.41f, 0.29f, "أحياء المبرز"),
+        AhsaDistrict("الورود", 25.3640, 49.5690, 0.40f, 0.58f, "أحياء الهفوف"),
+        AhsaDistrict("الراشدية", 25.4150, 49.5980, 0.46f, 0.36f, "أحياء المبرز"),
+        AhsaDistrict("عين موسى", 25.4030, 49.5740, 0.42f, 0.40f, "أحياء الأحساء")
+    )
+
+    val AHSA_VILLAGES = listOf(
         AhsaDistrict("العيون", 25.6050, 49.5750, 0.38f, 0.14f, "بوابة الأحساء الشمالية"),
         AhsaDistrict("العمران", 25.4150, 49.7180, 0.72f, 0.38f, "القطاع الشرقي والواحة"),
-        AhsaDistrict("الجفر", 25.3770, 49.7210, 0.76f, 0.58f, "شرق الأحساء والقرى المجاورة"),
-        AhsaDistrict("القرى", 25.3400, 49.6550, 0.60f, 0.74f, "القرى الشرقية والمزارع")
+        AhsaDistrict("الجفر", 25.3770, 49.7210, 0.76f, 0.58f, "شرق الأحساء"),
+        AhsaDistrict("الطرف", 25.3640, 49.7310, 0.78f, 0.61f, "قرى الأحساء الشرقية"),
+        AhsaDistrict("الحليلة", 25.4320, 49.6690, 0.60f, 0.34f, "قرى الأحساء الشرقية"),
+        AhsaDistrict("القارة", 25.4120, 49.6900, 0.66f, 0.39f, "قرى الأحساء الشرقية"),
+        AhsaDistrict("التويثير", 25.4020, 49.6870, 0.65f, 0.42f, "قرى الأحساء الشرقية"),
+        AhsaDistrict("الجبيل", 25.4080, 49.6540, 0.58f, 0.41f, "قرى الأحساء الشرقية"),
+        AhsaDistrict("الشعبة", 25.4530, 49.6180, 0.50f, 0.28f, "قرى الأحساء الشمالية"),
+        AhsaDistrict("البطالية", 25.4340, 49.6350, 0.53f, 0.33f, "قرى الأحساء الشرقية"),
+        AhsaDistrict("الكلابية", 25.4790, 49.6440, 0.55f, 0.25f, "قرى الأحساء الشمالية"),
+        AhsaDistrict("المقدام", 25.4900, 49.6390, 0.54f, 0.23f, "قرى الأحساء الشمالية"),
+        AhsaDistrict("المراح", 25.5680, 49.5930, 0.43f, 0.17f, "قرى الأحساء الشمالية"),
+        AhsaDistrict("الوزية", 25.5350, 49.6020, 0.45f, 0.20f, "قرى الأحساء الشمالية"),
+        AhsaDistrict("جليجلة", 25.4650, 49.6290, 0.52f, 0.27f, "قرى الأحساء الشمالية"),
+        AhsaDistrict("القرين", 25.4780, 49.6130, 0.49f, 0.26f, "قرى الأحساء الشمالية"),
+        AhsaDistrict("المطيرفي", 25.4680, 49.5890, 0.44f, 0.27f, "قرى الأحساء الشمالية"),
+        AhsaDistrict("فضيلة", 25.4620, 49.6010, 0.47f, 0.28f, "قرى الأحساء الشمالية"),
+        AhsaDistrict("المنصورة", 25.3820, 49.6980, 0.70f, 0.54f, "قرى الأحساء الشرقية"),
+        AhsaDistrict("المركز", 25.3670, 49.6950, 0.69f, 0.58f, "قرى الأحساء الشرقية"),
+        AhsaDistrict("الشهارين", 25.3850, 49.6780, 0.64f, 0.53f, "قرى الأحساء الشرقية"),
+        AhsaDistrict("الدالوة", 25.4010, 49.6750, 0.63f, 0.45f, "قرى الأحساء الشرقية"),
+        AhsaDistrict("الساباط", 25.3740, 49.7080, 0.73f, 0.57f, "قرى الأحساء الشرقية"),
+        AhsaDistrict("بني معن", 25.3980, 49.6600, 0.60f, 0.47f, "قرى الأحساء الشرقية"),
+        AhsaDistrict("الفضول", 25.3590, 49.7110, 0.74f, 0.63f, "قرى الأحساء الشرقية"),
+        AhsaDistrict("المزاوي", 25.3910, 49.7030, 0.71f, 0.50f, "قرى الأحساء الشرقية"),
+        AhsaDistrict("الطريبيل", 25.3710, 49.6820, 0.65f, 0.56f, "قرى الأحساء الشرقية"),
+        AhsaDistrict("العقار", 25.3890, 49.6900, 0.67f, 0.51f, "قرى الأحساء الشرقية"),
+        AhsaDistrict("الحوطة", 25.4240, 49.7290, 0.75f, 0.36f, "قرى الأحساء الشرقية"),
+        AhsaDistrict("الرميلة", 25.4170, 49.7240, 0.74f, 0.37f, "قرى الأحساء الشرقية"),
+        AhsaDistrict("الأسكان", 25.3550, 49.7200, 0.75f, 0.65f, "قرى الأحساء الشرقية"),
+        AhsaDistrict("التهيمية", 25.3960, 49.6950, 0.68f, 0.48f, "قرى الأحساء الشرقية"),
+        AhsaDistrict("سلوى", 24.7495, 50.7931, 0.90f, 0.85f, "جنوب شرق الأحساء"),
+        AhsaDistrict("حرض", 24.1422, 49.0644, 0.25f, 0.90f, "جنوب الأحساء"),
+        AhsaDistrict("يبرين", 23.2747, 48.9531, 0.20f, 0.95f, "جنوب الأحساء")
     )
+
+    val DISTRICT_GROUPS: List<Pair<String, List<AhsaDistrict>>> = listOf(
+        "مدن الشرقية الرئيسية" to EASTERN_CITIES,
+        "مدن وأحياء الأحساء" to AHSA_DISTRICTS,
+        "قرى وبلدات الأحساء الشرقية والشمالية" to AHSA_VILLAGES
+    )
+
+    val DISTRICTS: List<AhsaDistrict> = EASTERN_CITIES + AHSA_DISTRICTS + AHSA_VILLAGES
 
     val DISTRICT_NAMES = listOf("كل الأحياء") + DISTRICTS.map { it.name }
 
     fun districtByName(name: String): AhsaDistrict =
-        DISTRICTS.firstOrNull { it.name == name } ?: DISTRICTS.first()
+        DISTRICTS.firstOrNull { it.name == name }
+            ?: AHSA_DISTRICTS.first()
 
     fun drawableForKey(imageKey: String): Int = when (imageKey) {
         "img_ahsa_car" -> R.drawable.img_ahsa_car
@@ -194,8 +267,8 @@ object HarajConstants {
             title = "فيلا مودرن فاخرة حي المحاسن بالمبرز",
             description = "فيلا دورين وملحق بمساحة 450 متر مربع على شارع 20، تشطيب راقي بحجر الرياض ونوافذ مشربية عصرية، حديقة أمامية ونخيل، قريبة من الخدمات والمدارس.",
             price = 1450000L,
-            category = "عقارات الأحساء",
-            district = "المبرز",
+            category = "عقارات",
+            district = "محاسن",
             imageKey = "img_ahsa_villa",
             contactPhone = "0552345678",
             serialNumber = 1048284L,
@@ -216,7 +289,7 @@ object HarajConstants {
             title = "تمر خلاص الأحساء فاخر حبة كبيرة - إنتاج المزرعة",
             description = "خلاص أحسائي صافي ومفرز يدوياً من مزارع العيون، مضغوط طبيعي بدون أي إضافات. متوفر بالكرتون والسلة التراثية مع توصيل داخل الأحساء.",
             price = 180L,
-            category = "نوادر الأحساء",
+            category = "تمر الأحساء ومنتجات زراعية",
             district = "العيون",
             imageKey = "img_ahsa_dates",
             contactPhone = "0543456789",
@@ -237,7 +310,7 @@ object HarajConstants {
             title = "جوال تيتانيوم ولابتوب ألمنيوم أخو الجديد",
             description = "طقم عمل متكامل استخدام خفيف مع كامل الكراتين والشواحن الأصلية والضمان الساري. التسليم يد بيد في العمران أو الهفوف بعد المعاينة.",
             price = 6400L,
-            category = "أجهزة",
+            category = "أجهزة وإلكترونيات",
             district = "العمران",
             imageKey = "img_ahsa_electronics",
             contactPhone = "0564567890",
@@ -258,7 +331,7 @@ object HarajConstants {
             title = "خدمة تنسيق وتأثيث مجالس أحسائية تراثية",
             description = "تفصيل وتنجيد مجالس شعبية ومودرن بلمسات أحسائية أصيلة، خشب ممتاز وإسفنج ضغط عالي مع سرعة في الإنجاز والتوصيل للجفر والقرى الشرقية.",
             price = 0L,
-            category = "خدمات",
+            category = "أثاث ومفروشات",
             district = "الجفر",
             imageKey = "img_ahsa_villa",
             contactPhone = "0535678901",
@@ -275,12 +348,12 @@ object HarajConstants {
         Listing(
             id = "seed_ahsa_farm_dates",
             userId = "guest_preview_seller_6",
-            sellerName = "نوادر القرى الشرقية",
+            sellerName = "نوادر القارة الشرقية",
             title = "سلال خوص أحسائي تراثية مع تمر خلاص وشيشي",
             description = "صناعة يدوية متقنة من خوص نخيل القرى الشرقية، هدية فاخرة للمناسبات والضيافة مع تعبئة طازجة من خلاص وشيشي الأحساء الفاخر.",
             price = 260L,
-            category = "نوادر الأحساء",
-            district = "القرى",
+            category = "تمر الأحساء ومنتجات زراعية",
+            district = "القارة",
             imageKey = "img_ahsa_dates",
             contactPhone = "0596789012",
             serialNumber = 1048215L,
@@ -311,7 +384,7 @@ object HarajConstants {
             subtitle = "أراضٍ وفلل بأسعار مميزة",
             imageKey = "img_ahsa_villa",
             themeKey = "navy",
-            targetCategory = "عقارات الأحساء",
+            targetCategory = "عقارات",
             active = true
         ),
         PromoBanner(
@@ -320,7 +393,7 @@ object HarajConstants {
             subtitle = "اطلب مباشرة من المزارع",
             imageKey = "img_ahsa_dates",
             themeKey = "green",
-            targetCategory = "نوادر الأحساء",
+            targetCategory = "تمر الأحساء ومنتجات زراعية",
             active = true
         )
     )
@@ -340,6 +413,8 @@ data class UserProfile(
     val phone: String = "",
     val defaultDistrict: String = "الهفوف",
     val bio: String = "",
+    val avatarData: String = "",
+    val coverData: String = "",
     val verified: Boolean = false,
     @get:PropertyName("isVerified") @PropertyName("isVerified") val isVerified: Boolean = false,
     @ServerTimestamp val createdAt: Timestamp? = null,
@@ -408,12 +483,12 @@ data class UserProfile(
     }
 
     fun completionPercent(): Int {
-        var score = 20 // basic account created
-        if (effectiveName().trim().length >= 3) score += 20
-        if (email.contains("@")) score += 20
+        var score = 0
+        if (avatarData.isNotBlank()) score += 20
+        if (coverData.isNotBlank()) score += 20
+        if (bio.trim().length >= 3) score += 20
+        if (displayName.ifBlank { name }.trim().length >= 3) score += 20
         if (phone.trim().length >= 9) score += 20
-        if (defaultDistrict.isNotBlank()) score += 10
-        if (effectiveVerified() || bio.isNotBlank()) score += 10
         return score.coerceIn(0, 100)
     }
 
@@ -464,6 +539,8 @@ data class UserProfile(
                 phone = (data["phone"] as? String).orEmpty(),
                 defaultDistrict = (data["defaultDistrict"] as? String).orEmpty().ifBlank { "الهفوف" },
                 bio = (data["bio"] as? String).orEmpty(),
+                avatarData = (data["avatarData"] as? String).orEmpty(),
+                coverData = (data["coverData"] as? String).orEmpty(),
                 verified = verifiedBool,
                 isVerified = verifiedBool,
                 createdAt = createdTs,

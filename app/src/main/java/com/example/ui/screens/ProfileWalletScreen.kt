@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -58,6 +59,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -75,6 +77,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -118,6 +123,7 @@ fun ProfileWalletScreen(
     onTopUpPoints: (Long) -> Unit,
     onOfficialPlayPurchase: (pack: com.example.data.WalletPackage, onClose: () -> Unit) -> Unit = { _, _ -> },
     onUpdateProfile: (displayName: String, phone: String, defaultDistrict: String) -> Unit = { _, _, _ -> },
+    onOpenEditProfile: () -> Unit = {},
     onListingClick: (Listing) -> Unit,
     onEditListing: (listing: Listing, title: String, description: String, price: Long, district: String, onDone: () -> Unit) -> Unit = { _, _, _, _, _, _ -> },
     onPinListing: (Listing) -> Unit = {},
@@ -821,164 +827,169 @@ fun ProfileWalletScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize()
         ) {
-            // Account Card with Edit Profile button
+            // Account Card (clean customer view: avatar, name, verified badge, completion bar ONLY)
             item {
+                val avatarBitmap = remember(profile?.avatarData) {
+                    decodeBase64Bitmap(profile?.avatarData.orEmpty())
+                }
+                val coverBitmap = remember(profile?.coverData) {
+                    decodeBase64Bitmap(profile?.coverData.orEmpty())
+                }
+                val completionPercent = profile?.completionPercent() ?: 0
+
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = Color.White,
                     border = BorderStroke(0.8.dp, HarajDivider),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        if (coverBitmap != null) {
+                            Image(
+                                bitmap = coverBitmap.asImageBitmap(),
+                                contentDescription = "صورة الحائط",
+                                contentScale = ContentScale.Crop,
                                 modifier = Modifier
-                                    .size(56.dp)
-                                    .clip(CircleShape)
-                                    .background(HarajBlueSoft),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Icon(Icons.Filled.Person, null, tint = HarajBlue, modifier = Modifier.size(32.dp))
-                            }
-                            Spacer(Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Text(displayName, style = MaterialTheme.typography.titleMedium, color = HarajTextPrimary)
-                                    if (isVerifiedMember || isAdmin) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Verified,
-                                            contentDescription = "حساب موثّق",
-                                            tint = HarajPriceGreen,
-                                            modifier = Modifier.size(19.dp)
+                                    .fillMaxWidth()
+                                    .height(78.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(60.dp)
+                                        .clip(CircleShape)
+                                        .background(HarajBlueSoft),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (avatarBitmap != null) {
+                                        Image(
+                                            bitmap = avatarBitmap.asImageBitmap(),
+                                            contentDescription = "الصورة الشخصية",
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier.fillMaxSize().clip(CircleShape)
                                         )
+                                    } else {
+                                        Icon(Icons.Filled.Person, null, tint = HarajBlue, modifier = Modifier.size(34.dp))
                                     }
                                 }
-                                if (verificationStatus == "pending" && !isAdmin) {
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = Color(0xFFFFFBEB),
-                                        border = BorderStroke(1.dp, HarajPinnedAmber),
-                                        modifier = Modifier
-                                            .padding(top = 4.dp)
-                                            .testTag("profile_verification_pending_badge")
-                                    ) {
-                                        Text(
-                                            text = "قيد المراجعة ⏳ — طلب توثيق بانتظار اعتماد الإدارة",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color(0xFFB45309),
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                        )
-                                    }
-                                } else if (verificationStatus == "revoked" && !isAdmin) {
-                                    Surface(
-                                        shape = RoundedCornerShape(8.dp),
-                                        color = MaterialTheme.colorScheme.errorContainer,
-                                        modifier = Modifier
-                                            .padding(top = 4.dp)
-                                            .testTag("profile_verification_revoked_badge")
-                                    ) {
-                                        Text(
-                                            text = "تم إيقاف التوثيق 🚫",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.error,
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                        )
-                                    }
-                                } else if (subscriptionTier != SubscriptionTier.NONE && (isVerifiedMember || isAdmin)) {
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = HarajPriceGreenSoft,
-                                        modifier = Modifier.padding(top = 2.dp)
-                                    ) {
-                                        Text(
-                                            text = subscriptionTier.shortBadge,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF0B4F32),
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                        )
-                                    }
-                                }
-                                if (!userEmail.isNullOrBlank()) {
-                                    Text(userEmail, style = MaterialTheme.typography.bodySmall, color = HarajTextSecondary)
-                                }
-                                if (!profile?.phone.isNullOrBlank()) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
-                                        Icon(Icons.Filled.Phone, null, tint = HarajBlue, modifier = Modifier.size(13.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(profile?.phone ?: "", style = MaterialTheme.typography.labelSmall, color = HarajTextSecondary)
-                                    }
-                                }
-                                Spacer(Modifier.height(3.dp))
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Filled.LocationOn, null, tint = HarajPriceGreen, modifier = Modifier.size(14.dp))
-                                    Spacer(Modifier.width(3.dp))
-                                    Text(
-                                        text = "الأحساء - ${profile?.defaultDistrict ?: "الهفوف"}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = HarajTextSecondary
-                                    )
-                                }
-                                val dateFmt = remember { SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.US) }
-                                val createdText = profile?.createdAt?.toDate()?.let { dateFmt.format(it) }
-                                val updatedText = (profile?.lastLoginAt ?: profile?.updatedAt)?.toDate()?.let { dateFmt.format(it) }
-                                if (createdText != null || updatedText != null) {
-                                    Spacer(Modifier.height(4.dp))
+                                Spacer(Modifier.width(14.dp))
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Row(
-                                        verticalAlignment = Alignment.Top,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Schedule,
-                                            contentDescription = null,
-                                            tint = HarajTextSecondary,
-                                            modifier = Modifier
-                                                .padding(top = 2.dp)
-                                                .size(13.dp)
+                                        Text(
+                                            text = displayName,
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            color = HarajTextPrimary
                                         )
-                                        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
-                                            if (createdText != null) {
-                                                Text(
-                                                    text = "تاريخ التسجيل: $createdText",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = HarajTextSecondary
-                                                )
-                                            }
-                                            if (updatedText != null) {
-                                                Text(
-                                                    text = "آخر دخول: $updatedText",
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = HarajTextSecondary
-                                                )
-                                            }
+                                        if (isVerifiedMember || isAdmin) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Verified,
+                                                contentDescription = "حساب موثّق",
+                                                tint = HarajPriceGreen,
+                                                modifier = Modifier.size(20.dp)
+                                            )
                                         }
                                     }
+                                    if (verificationStatus == "pending" && !isAdmin) {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = Color(0xFFFFFBEB),
+                                            border = BorderStroke(1.dp, HarajPinnedAmber),
+                                            modifier = Modifier.testTag("profile_verification_pending_badge")
+                                        ) {
+                                            Text(
+                                                text = "قيد المراجعة ⏳ — طلب توثيق بانتظار اعتماد الإدارة",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFFB45309),
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    } else if (verificationStatus == "revoked" && !isAdmin) {
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = MaterialTheme.colorScheme.errorContainer,
+                                            modifier = Modifier.testTag("profile_verification_revoked_badge")
+                                        ) {
+                                            Text(
+                                                text = "تم إيقاف التوثيق 🚫",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = MaterialTheme.colorScheme.error,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                            )
+                                        }
+                                    } else if (subscriptionTier != SubscriptionTier.NONE && (isVerifiedMember || isAdmin)) {
+                                        Surface(
+                                            shape = RoundedCornerShape(6.dp),
+                                            color = HarajPriceGreenSoft
+                                        ) {
+                                            Text(
+                                                text = subscriptionTier.shortBadge,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = Color(0xFF0B4F32),
+                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            )
+                                        }
+                                    }
+
+                                    // Profile Completion Progress Bar
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "اكتمال الملف الشخصي",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = HarajTextSecondary
+                                            )
+                                            Text(
+                                                text = "$completionPercent%",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.ExtraBold,
+                                                color = if (completionPercent == 100) HarajPriceGreen else HarajBlue
+                                            )
+                                        }
+                                        LinearProgressIndicator(
+                                            progress = { completionPercent / 100f },
+                                            color = if (completionPercent == 100) HarajPriceGreen else HarajPinnedAmber,
+                                            trackColor = Color(0xFFE2E8F0),
+                                            strokeCap = StrokeCap.Round,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(7.dp)
+                                                .testTag("profile_completion_progress")
+                                        )
+                                    }
                                 }
                             }
-                        }
 
-                        Spacer(Modifier.height(12.dp))
-                        OutlinedButton(
-                            onClick = {
-                                editName = profile?.displayName?.ifBlank { displayName } ?: displayName
-                                editPhone = profile?.phone ?: ""
-                                editDistrict = profile?.defaultDistrict?.ifBlank { "الهفوف" } ?: "الهفوف"
-                                showEditProfileDialog = true
-                            },
-                            shape = RoundedCornerShape(10.dp),
-                            border = BorderStroke(1.dp, HarajBlue),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = HarajBlue),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp)
-                                .testTag("edit_profile_button")
-                        ) {
-                            Icon(Icons.Filled.Edit, null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("تعديل الملف الشخصي", style = MaterialTheme.typography.titleSmall, maxLines = 1)
-                        }
+                            Spacer(Modifier.height(12.dp))
+                            OutlinedButton(
+                                onClick = onOpenEditProfile,
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.dp, HarajBlue),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = HarajBlue),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .testTag("edit_profile_button")
+                            ) {
+                                Icon(Icons.Filled.Edit, null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("تعديل الملف الشخصي", style = MaterialTheme.typography.titleSmall, maxLines = 1)
+                            }
 
                         if (isAdmin) {
                             Spacer(Modifier.height(10.dp))
@@ -1008,6 +1019,7 @@ fun ProfileWalletScreen(
                                 onExpired = onSubscriptionExpired,
                                 modifier = Modifier.testTag("profile_vip_countdown")
                             )
+                        }
                         }
                     }
                 }

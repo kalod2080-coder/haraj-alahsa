@@ -88,6 +88,7 @@ import com.example.data.PromoBanner
 import com.example.ui.UiState
 import com.example.ui.components.HarajBannerAd
 import com.example.ui.components.HarajListingCard
+import com.example.ui.components.LocationPickerDialog
 import com.example.ui.components.PromoBannerCarousel
 import com.example.ui.theme.HarajBlue
 import com.example.ui.theme.HarajPinnedAmber
@@ -517,25 +518,14 @@ fun HomeScreen(
                         }
                     }
 
-                    DropdownMenu(
-                        expanded = showDistrictMenu,
-                        onDismissRequest = { showDistrictMenu = false }
-                    ) {
-                        HarajConstants.DISTRICT_NAMES.forEach { dist ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = dist,
-                                        fontWeight = if (dist == selectedDistrict) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (dist == selectedDistrict) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
-                                    )
-                                },
-                                onClick = {
-                                    onDistrictSelected(dist)
-                                    showDistrictMenu = false
-                                }
-                            )
-                        }
+                    if (showDistrictMenu) {
+                        LocationPickerDialog(
+                            selectedLocation = selectedDistrict,
+                            includeAllOption = true,
+                            title = "مدن الشرقية وأحياء وقرى الأحساء",
+                            onSelect = { onDistrictSelected(it) },
+                            onDismiss = { showDistrictMenu = false }
+                        )
                     }
                 }
 

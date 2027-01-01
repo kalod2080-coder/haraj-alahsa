@@ -109,6 +109,7 @@ import com.example.data.HarajConstants
 import com.example.data.PIN_COST_POINTS
 import com.example.data.PIN_PRICE_SAR
 import com.example.ui.components.AhsaMapCard
+import com.example.ui.components.LocationPickerDialog
 import com.example.ui.theme.HarajBlue
 import com.example.ui.theme.HarajBlueSoft
 import com.example.ui.theme.HarajPinnedAmber
@@ -185,6 +186,22 @@ fun AddListingScreen(
     var directPinPaid by remember { mutableStateOf(false) }
     var aiTip by remember { mutableStateOf<String?>(null) }
     var stepValidationError by remember { mutableStateOf<String?>(null) }
+    var showLocationPicker by remember { mutableStateOf(false) }
+
+    if (showLocationPicker) {
+        LocationPickerDialog(
+            selectedLocation = selectedDistrict,
+            includeAllOption = false,
+            title = "حدد المدينة أو الحي أو القرية",
+            onSelect = { name ->
+                val dist = HarajConstants.districtByName(name)
+                selectedDistrict = dist.name
+                latitude = dist.latitude
+                longitude = dist.longitude
+            },
+            onDismiss = { showLocationPicker = false }
+        )
+    }
 
     // Extract instant video thumbnail & duration whenever video URI changes
     LaunchedEffect(pickedVideoUri) {
@@ -790,9 +807,9 @@ fun AddListingScreen(
                                         .clickable {
                                             selectedCategory = cat
                                             selectedImageKey = when (cat) {
-                                                "سيارات" -> "img_ahsa_car"
-                                                "عقارات الأحساء" -> "img_ahsa_villa"
-                                                "أجهزة" -> "img_ahsa_electronics"
+                                                "سيارات", "معدات ثقيلة" -> "img_ahsa_car"
+                                                "عقارات", "أثاث ومفروشات" -> "img_ahsa_villa"
+                                                "أجهزة وإلكترونيات" -> "img_ahsa_electronics"
                                                 else -> "img_ahsa_dates"
                                             }
                                         }
@@ -809,8 +826,26 @@ fun AddListingScreen(
                         }
                     }
 
-                    // Al-Ahsa Location Card
-                    SectionCard(title = "تحديد موقع السلعة في الأحساء") {
+                    // Eastern Province & Al-Ahsa Full Location Card
+                    SectionCard(title = "تحديد موقع السلعة (مدن الشرقية والأحساء والقرى)") {
+                        OutlinedButton(
+                            onClick = { showLocationPicker = true },
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, HarajBlue),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("add_listing_open_location_picker")
+                        ) {
+                            Text(
+                                text = "الموقع المختار: $selectedDistrict — البحث في كل المواقع (60) ▾",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = HarajBlue,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                        Spacer(Modifier.height(8.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(HarajConstants.DISTRICTS) { dist ->
                                 val sel = dist.name == selectedDistrict

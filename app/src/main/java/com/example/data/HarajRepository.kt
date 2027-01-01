@@ -453,9 +453,9 @@ class HarajRepository(
     }
 
     private fun defaultImageForCategory(category: String): String = when (category) {
-        "سيارات" -> "img_ahsa_car"
-        "عقارات الأحساء" -> "img_ahsa_villa"
-        "أجهزة" -> "img_ahsa_electronics"
+        "سيارات", "معدات ثقيلة" -> "img_ahsa_car"
+        "عقارات", "عقارات الأحساء", "أثاث ومفروشات", "أثاث" -> "img_ahsa_villa"
+        "أجهزة وإلكترونيات", "أجهزة" -> "img_ahsa_electronics"
         else -> "img_ahsa_dates"
     }
 
@@ -1005,7 +1005,15 @@ class HarajRepository(
         }
     }
 
-    suspend fun updateProfilePreferences(displayName: String, phone: String, defaultDistrict: String): Result<Unit> {
+    suspend fun updateProfilePreferences(
+        displayName: String,
+        phone: String,
+        defaultDistrict: String,
+        bio: String? = null,
+        email: String? = null,
+        avatarData: String? = null,
+        coverData: String? = null
+    ): Result<Unit> {
         var path = "users"
         return try {
             val uid = requireUserId()
@@ -1016,12 +1024,14 @@ class HarajRepository(
                 "displayName" to cleanName,
                 "name" to cleanName,
                 "defaultDistrict" to defaultDistrict.take(40),
+                "phone" to phone.trim().take(24),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-            if (phone.isNotBlank()) {
-                update["phone"] = phone.trim().take(20)
-            }
-            userRef.update(update)
+            if (bio != null) update["bio"] = bio.trim().take(400)
+            if (email != null && email.isNotBlank()) update["email"] = email.trim().lowercase().take(160)
+            if (avatarData != null) update["avatarData"] = avatarData.take(249000)
+            if (coverData != null) update["coverData"] = coverData.take(349000)
+            userRef.update(update).await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e

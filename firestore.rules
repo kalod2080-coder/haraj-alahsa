@@ -53,11 +53,31 @@ service cloud.firestore {
     }
 
     function isValidCategory(cat) {
-      return cat in ['سيارات', 'عقارات الأحساء', 'أجهزة', 'مواشي', 'أثاث', 'خدمات', 'نوادر الأحساء'];
+      return cat in [
+        'سيارات', 'عقارات', 'أجهزة وإلكترونيات', 'أثاث ومفروشات',
+        'مواشي وطيور وحيوانات', 'تمر الأحساء ومنتجات زراعية',
+        'مستلزمات شخصية', 'معدات ثقيلة', 'وظائف وخدمات',
+        'أطعمة ومشروبات', 'أخرى',
+        'عقارات الأحساء', 'أجهزة', 'مواشي', 'أثاث', 'خدمات', 'نوادر الأحساء'
+      ];
     }
 
     function isValidDistrict(dist) {
-      return dist in ['الهفوف', 'المبرز', 'العيون', 'العمران', 'الجفر', 'القرى'];
+      return dist in [
+        'الدمام', 'الخبر', 'الظهران', 'القطيف', 'بقيق',
+        'الهفوف', 'المبرز', 'محاسن', 'السلمانية', 'الخالدية',
+        'المزروع', 'الرقيقة', 'الصالحية', 'النزهة', 'الشهابية',
+        'المعلمين', 'الروضة', 'البصيرة', 'القادسية', 'الفيصلية',
+        'الفتح', 'اليرموك', 'الورود', 'الراشدية', 'عين موسى',
+        'العيون', 'العمران', 'الجفر', 'الطرف', 'الحليلة',
+        'القارة', 'التويثير', 'الجبيل', 'الشعبة', 'البطالية',
+        'الكلابية', 'المقدام', 'المراح', 'الوزية', 'جليجلة',
+        'القرين', 'المطيرفي', 'فضيلة', 'المنصورة', 'المركز',
+        'الشهارين', 'الدالوة', 'الساباط', 'بني معن', 'الفضول',
+        'المزاوي', 'الطريبيل', 'العقار', 'الحوطة', 'الرميلة',
+        'الأسكان', 'التهيمية', 'سلوى', 'حرض', 'يبرين',
+        'القرى'
+      ];
     }
 
     // --- Validation Blueprints ---
@@ -70,6 +90,9 @@ service cloud.firestore {
              (!('points' in data) || (data.points is int && data.points >= 0 && data.points <= 1000000)) &&
              (!('email' in data) || (data.email is string && data.email.size() <= 160)) &&
              (!('phone' in data) || (data.phone is string && data.phone.size() <= 24)) &&
+             (!('bio' in data) || (data.bio is string && data.bio.size() <= 400)) &&
+             (!('avatarData' in data) || (data.avatarData is string && data.avatarData.size() <= 250000)) &&
+             (!('coverData' in data) || (data.coverData is string && data.coverData.size() <= 350000)) &&
              (!('defaultDistrict' in data) || (data.defaultDistrict is string && data.defaultDistrict.size() <= 40)) &&
              (!('isVerified' in data) || data.isVerified is bool) &&
              (!('verificationStatus' in data) || data.verificationStatus in ['none', 'pending', 'approved', 'revoked']) &&
@@ -124,8 +147,8 @@ service cloud.firestore {
              (!('contactPhone' in data) || (data.contactPhone is string && data.contactPhone.size() <= 24)) &&
              (!('serialNumber' in data) || (data.serialNumber is int && data.serialNumber >= 0 && data.serialNumber <= 999999999)) &&
              (!('viewsCount' in data) || (data.viewsCount is int && data.viewsCount >= 0 && data.viewsCount <= 100000000)) &&
-             data.latitude is number && data.latitude >= 24.0 && data.latitude <= 27.0 &&
-             data.longitude is number && data.longitude >= 48.0 && data.longitude <= 51.5 &&
+             data.latitude is number && data.latitude >= 22.5 && data.latitude <= 27.5 &&
+             data.longitude is number && data.longitude >= 48.0 && data.longitude <= 52.0 &&
              data.pinned is bool &&
              data.commissionPledged == true &&
              (!('verifiedSeller' in data) || data.verifiedSeller is bool) &&
@@ -212,7 +235,7 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isValidId(userId) && isOwner(userId) &&
                        ('userId' in incoming() || 'uid' in incoming()) &&
-                       incoming().keys().hasOnly(['userId', 'uid', 'displayName', 'name', 'email', 'walletPoints', 'points', 'phone', 'defaultDistrict', 'isVerified', 'verificationStatus', 'verificationPaidPoints', 'verificationRequestedAt', 'subscriptionTier', 'expiresAt', 'subscriptionExpiresAt', 'createdAt', 'updatedAt', 'lastLoginAt']) &&
+                       incoming().keys().hasOnly(['userId', 'uid', 'displayName', 'name', 'email', 'walletPoints', 'points', 'phone', 'bio', 'avatarData', 'coverData', 'defaultDistrict', 'isVerified', 'verificationStatus', 'verificationPaidPoints', 'verificationRequestedAt', 'subscriptionTier', 'expiresAt', 'subscriptionExpiresAt', 'createdAt', 'updatedAt', 'lastLoginAt']) &&
                        isValidUserProfile(incoming(), userId) &&
                        (!('isVerified' in incoming()) || incoming().isVerified == false) &&
                        (!('walletPoints' in incoming()) || incoming().walletPoints == 50) &&
@@ -222,7 +245,7 @@ service cloud.firestore {
                         isValidUserProfile(incoming(), userId) &&
                         (!('userId' in existing()) || !('userId' in incoming()) || incoming().userId == existing().userId) &&
                         (!('createdAt' in existing()) || !('createdAt' in incoming()) || incoming().createdAt == existing().createdAt) &&
-                        incoming().diff(existing()).affectedKeys().hasOnly(['userId', 'uid', 'displayName', 'name', 'email', 'phone', 'defaultDistrict', 'isVerified', 'verificationStatus', 'verificationPaidPoints', 'verificationRequestedAt', 'subscriptionTier', 'expiresAt', 'subscriptionExpiresAt', 'walletPoints', 'points', 'createdAt', 'updatedAt', 'lastLoginAt']) &&
+                        incoming().diff(existing()).affectedKeys().hasOnly(['userId', 'uid', 'displayName', 'name', 'email', 'phone', 'bio', 'avatarData', 'coverData', 'defaultDistrict', 'isVerified', 'verificationStatus', 'verificationPaidPoints', 'verificationRequestedAt', 'subscriptionTier', 'expiresAt', 'subscriptionExpiresAt', 'walletPoints', 'points', 'createdAt', 'updatedAt', 'lastLoginAt']) &&
                         (
                           ((!('isVerified' in existing()) && (!('isVerified' in incoming()) || incoming().isVerified == false)) ||
                            (('isVerified' in existing()) && (!('isVerified' in incoming()) || incoming().isVerified == existing().isVerified))) ||
