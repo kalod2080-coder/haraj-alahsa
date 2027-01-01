@@ -753,10 +753,20 @@ object SeedCatalog {
     )
 
     fun toListingList(ownerUid: String = "demo_catalog_owner"): List<Listing> {
-        val baseSeconds = 1_767_225_600L // Fixed baseline epoch so relative ordering stays stable across launches
+        val nowSeconds = System.currentTimeMillis() / 1000L
         return ITEMS.mapIndexed { index, spec ->
             val district = HarajConstants.districtByName(spec.district)
-            val ts = Timestamp(baseSeconds - (index * 180L), 0)
+            // First few items show "الآن" / "قبل دقائق" / "قبل ساعة", older items spread smoothly across hours
+            val ageSeconds = when (index) {
+                0 -> 20L
+                1 -> 120L
+                2 -> 420L
+                3 -> 900L
+                4 -> 1800L
+                5 -> 3600L
+                else -> 3600L + ((index - 5) * 1500L)
+            }
+            val ts = Timestamp(nowSeconds - ageSeconds, 0)
             Listing(
                 id = spec.id,
                 userId = ownerUid,

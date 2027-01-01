@@ -1881,8 +1881,8 @@ private fun HarajBottomBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(76.dp)
-                    .padding(horizontal = 4.dp),
+                    .height(80.dp)
+                    .padding(horizontal = 4.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceAround
             ) {
@@ -1904,21 +1904,21 @@ private fun HarajBottomBar(
                     onClick = { onSelectTab(MainTab.FAVORITES) }
                 )
 
-                // Prominent center blue "+" button (44dp circle elevated cleanly inside 76dp bar)
+                // Prominent center (+) button lifted cleanly so "أضف عرض" is fully visible without clipping
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center,
                     modifier = Modifier
                         .minimumInteractiveComponentSize()
                         .clickable(onClick = onAddClick)
-                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                        .padding(horizontal = 6.dp)
                         .testTag("nav_add_listing")
                 ) {
                     Box(
                         modifier = Modifier
-                            .offset(y = (-6).dp)
+                            .offset(y = (-8).dp)
                             .size(44.dp)
-                            .shadow(5.dp, CircleShape)
+                            .shadow(6.dp, CircleShape)
                             .clip(CircleShape)
                             .background(HarajBlue),
                         contentAlignment = Alignment.Center
@@ -1930,15 +1930,15 @@ private fun HarajBottomBar(
                             modifier = Modifier.size(26.dp)
                         )
                     }
-                    Spacer(Modifier.height(0.dp))
                     Text(
                         text = "أضف عرض",
                         fontSize = 10.sp,
-                        lineHeight = 12.sp,
+                        lineHeight = 14.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
                         maxLines = 1,
-                        softWrap = false
+                        softWrap = false,
+                        modifier = Modifier.offset(y = (-4).dp)
                     )
                 }
 

@@ -42,6 +42,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import com.example.core.ListingMediaStore
 import com.example.data.HarajConstants
 import com.example.data.Listing
@@ -72,13 +74,21 @@ fun HarajListingCard(
     val context = LocalContext.current
     val isDark = LocalHarajIsDark.current
     val titleColor = if (isDark) HarajTitleTealDark else HarajTitleTeal
-    val drawableRes = HarajConstants.drawableForKey(listing.imageKey)
+    val drawableRes = remember(listing.imageKey) { HarajConstants.drawableForKey(listing.imageKey) }
     val attachedMedia = remember(listing.id) { ListingMediaStore.getMedia(context, listing.id) }
     val thumbModel: Any = attachedMedia.photoUris.firstOrNull() ?: drawableRes
+    val imageRequest = remember(thumbModel, context) {
+        ImageRequest.Builder(context)
+            .data(thumbModel)
+            .crossfade(true)
+            .memoryCachePolicy(CachePolicy.ENABLED)
+            .diskCachePolicy(CachePolicy.ENABLED)
+            .build()
+    }
     val previewPainter = if (LocalInspectionMode.current) painterResource(drawableRes) else null
-    val formattedNumber = if (listing.price > 0L) {
-        NumberFormat.getNumberInstance(Locale.US).format(listing.price)
-    } else null
+    val formattedNumber = remember(listing.price) {
+        if (listing.price > 0L) NumberFormat.getNumberInstance(Locale.US).format(listing.price) else null
+    }
 
     Column(
         modifier = modifier
@@ -110,7 +120,7 @@ fun HarajListingCard(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .height(104.dp),
+                    .height(96.dp),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
                 Column {
@@ -289,14 +299,14 @@ fun HarajListingCard(
 
             Spacer(Modifier.width(12.dp))
 
-            // LEFT side under RTL: Crisp square photo (matching official Haraj)
+            // LEFT side under RTL: Crisp fixed 96.dp square photo for jitter-free 60fps scrolling
             Box(
                 modifier = Modifier
-                    .size(104.dp)
+                    .size(96.dp)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 AsyncImage(
-                    model = thumbModel,
+                    model = imageRequest,
                     contentDescription = listing.title,
                     placeholder = previewPainter,
                     error = previewPainter,

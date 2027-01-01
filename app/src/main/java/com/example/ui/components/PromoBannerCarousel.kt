@@ -41,7 +41,10 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.remember
 import coil.compose.AsyncImage
+import coil.request.CachePolicy
+import coil.request.ImageRequest
 import com.example.data.HarajAdminConfig
 import com.example.data.HarajConstants
 import com.example.data.PromoBanner
@@ -83,7 +86,7 @@ fun PromoBannerCarousel(
             pageSpacing = 10.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(126.dp)
+                .height(122.dp)
         ) { page ->
             val banner = activeBanners[page]
             val gradient = bannerGradient(banner.themeKey)
@@ -92,6 +95,14 @@ fun PromoBannerCarousel(
                 banner.imageUrl.trim()
             } else {
                 HarajConstants.drawableForKey(banner.imageKey)
+            }
+            val imageRequest = remember(imageModel, context) {
+                ImageRequest.Builder(context)
+                    .data(imageModel)
+                    .crossfade(true)
+                    .memoryCachePolicy(CachePolicy.ENABLED)
+                    .diskCachePolicy(CachePolicy.ENABLED)
+                    .build()
             }
             val fallbackRes = HarajConstants.drawableForKey(banner.imageKey)
             val previewPainter = if (LocalInspectionMode.current) painterResource(fallbackRes) else null
@@ -115,7 +126,7 @@ fun PromoBannerCarousel(
                 Box(modifier = Modifier.fillMaxSize()) {
                     // Subtle background image with rich gradient scrim
                     AsyncImage(
-                        model = imageModel,
+                        model = imageRequest,
                         contentDescription = banner.title,
                         placeholder = previewPainter,
                         error = previewPainter,
