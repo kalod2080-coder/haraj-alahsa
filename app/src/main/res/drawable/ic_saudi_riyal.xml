@@ -4,20 +4,29 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- Official New Saudi Riyal Symbol -->
+    <!-- Official SAMA New Saudi Riyal Symbol -->
+    <!-- Left vertical stem (taller, beveled slanted top) -->
     <path
-        android:fillColor="#000000"
-        android:pathData="M14.3,2.5 L14.3,14.8 L16.2,14.4 L16.2,2.1 Z" />
+        android:fillColor="#FFFFFF"
+        android:pathData="M8.1,4.0 L10.3,2.7 L10.3,18.3 L8.1,18.9 Z" />
+    <!-- Right vertical stem (slightly shorter, beveled slanted top) -->
     <path
-        android:fillColor="#000000"
-        android:pathData="M9.0,4.2 L9.0,15.9 L10.9,15.5 L10.9,3.8 Z" />
+        android:fillColor="#FFFFFF"
+        android:pathData="M12.7,5.4 L14.9,4.1 L14.9,17.2 L12.7,17.8 Z" />
+    <!-- Single full-width slanted crossing bar (tilted upward left to right) -->
     <path
-        android:fillColor="#000000"
-        android:pathData="M4.2,13.6 L19.6,10.2 L20.0,12.0 L4.6,15.4 Z" />
+        android:fillColor="#FFFFFF"
+        android:pathData="M2.8,12.98 L21.2,9.02 L21.2,11.07 L2.8,15.03 Z" />
+    <!-- Bottom-left short slanted stroke (left side only, does not cross stems) -->
     <path
-        android:fillColor="#000000"
-        android:pathData="M4.2,18.2 L19.6,14.8 L20.0,16.6 L4.6,20.0 Z" />
+        android:fillColor="#FFFFFF"
+        android:pathData="M2.8,16.38 L7.2,15.43 L7.2,17.38 L2.8,18.33 Z" />
+    <!-- Bottom-right upper short slanted stroke (right side only) -->
     <path
-        android:fillColor="#000000"
-        android:pathData="M13.6,20.4 L19.8,19.0 L20.2,20.8 L14.0,22.2 Z" />
+        android:fillColor="#FFFFFF"
+        android:pathData="M15.8,13.58 L21.2,12.42 L21.2,14.37 L15.8,15.53 Z" />
+    <!-- Bottom-right lower short slanted stroke (right side only, parallel) -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M15.8,16.98 L21.2,15.82 L21.2,17.77 L15.8,18.93 Z" />
 </vector>

@@ -48,6 +48,7 @@ import coil.request.ImageRequest
 import com.example.core.ListingMediaStore
 import com.example.data.HarajConstants
 import com.example.data.Listing
+import com.example.ui.theme.HarajBlue
 import com.example.ui.theme.HarajPinnedAmber
 import com.example.ui.theme.HarajPinnedSoft
 import com.example.ui.theme.HarajPriceGreen
@@ -305,8 +306,13 @@ fun HarajListingCard(
                                 fontWeight = FontWeight.Bold,
                                 color = HarajPriceGreen
                             )
-                            Spacer(Modifier.width(4.dp))
-                            SaudiRiyalIcon(tint = HarajPriceGreen, size = 15.dp)
+                            Spacer(Modifier.width(5.dp))
+                            SaudiRiyalBadge(
+                                iconTint = Color.White,
+                                circleColor = HarajBlue,
+                                badgeSize = 20.dp,
+                                iconSize = 13.dp
+                            )
                         }
                     } else {
                         Text(

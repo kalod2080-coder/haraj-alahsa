@@ -15,9 +15,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -26,80 +26,78 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.ui.theme.HarajBlue
 import com.example.ui.theme.HarajPriceGreen
 import java.text.NumberFormat
 import java.util.Locale
 
+/** Default sleek dark slate color matching the official badge option (#4A4D52). */
+val SaudiRiyalBadgeSlate = Color(0xFF4A4D52)
+
 /**
- * Crisp Compose Canvas implementation of the official new Saudi Riyal symbol:
- * two vertical crossing stems, two slanted horizontal bars, and the bottom-right stroke.
+ * Exact Compose Canvas rendering of the official SAMA new Saudi Riyal symbol on a 24x24 grid:
+ * - Two parallel vertical stems in the center (left slightly taller, beveled slanted tops)
+ * - ONE slanted horizontal bar crossing both vertical stems (tilted upward left-to-right)
+ * - One short slanted horizontal bar at bottom-left ONLY (does not cross stems)
+ * - Two short parallel slanted horizontal bars at bottom-right ONLY (do not cross stems)
  */
 @Composable
 fun SaudiRiyalIcon(
-    tint: Color = HarajPriceGreen,
-    size: Dp = 15.dp,
+    tint: Color = Color.White,
+    size: Dp = 14.dp,
     modifier: Modifier = Modifier
 ) {
+    val path = remember { Path() }
     Canvas(
         modifier = modifier
             .size(size)
             .semantics { contentDescription = "ريال سعودي" }
     ) {
-        val w = this.size.width
-        val h = this.size.height
-        val stroke = (w * 0.115f).coerceAtLeast(1.4.dp.toPx())
-        val cap = StrokeCap.Round
+        val sx = this.size.width / 24f
+        val sy = this.size.height / 24f
 
-        // Left vertical stem
-        drawLine(
-            color = tint,
-            start = Offset(w * 0.36f, h * 0.13f),
-            end = Offset(w * 0.36f, h * 0.78f),
-            strokeWidth = stroke,
-            cap = cap
-        )
-        // Right vertical stem
-        drawLine(
-            color = tint,
-            start = Offset(w * 0.63f, h * 0.08f),
-            end = Offset(w * 0.63f, h * 0.70f),
-            strokeWidth = stroke,
-            cap = cap
-        )
-        // Upper slanted cross bar
-        drawLine(
-            color = tint,
-            start = Offset(w * 0.14f, h * 0.50f),
-            end = Offset(w * 0.86f, h * 0.35f),
-            strokeWidth = stroke,
-            cap = cap
-        )
-        // Lower slanted cross bar
-        drawLine(
-            color = tint,
-            start = Offset(w * 0.14f, h * 0.73f),
-            end = Offset(w * 0.86f, h * 0.58f),
-            strokeWidth = stroke,
-            cap = cap
-        )
-        // Bottom-right tail stroke
-        drawLine(
-            color = tint,
-            start = Offset(w * 0.60f, h * 0.88f),
-            end = Offset(w * 0.88f, h * 0.81f),
-            strokeWidth = stroke,
-            cap = cap
-        )
+        // 1. Left vertical stem (taller, slanted beveled top)
+        drawQuad(path, tint, sx, sy, 8.1f, 4.0f, 10.3f, 2.7f, 10.3f, 18.3f, 8.1f, 18.9f)
+        // 2. Right vertical stem (slightly shorter, slanted beveled top)
+        drawQuad(path, tint, sx, sy, 12.7f, 5.4f, 14.9f, 4.1f, 14.9f, 17.2f, 12.7f, 17.8f)
+        // 3. Single full-width slanted crossing bar (tilted upward left-to-right)
+        drawQuad(path, tint, sx, sy, 2.8f, 12.98f, 21.2f, 9.02f, 21.2f, 11.07f, 2.8f, 15.03f)
+        // 4. Bottom-left short slanted stroke (left side only, does not cross stems)
+        drawQuad(path, tint, sx, sy, 2.8f, 16.38f, 7.2f, 15.43f, 7.2f, 17.38f, 2.8f, 18.33f)
+        // 5. Bottom-right upper short slanted stroke (right side only)
+        drawQuad(path, tint, sx, sy, 15.8f, 13.58f, 21.2f, 12.42f, 21.2f, 14.37f, 15.8f, 15.53f)
+        // 6. Bottom-right lower short slanted stroke (right side only, parallel)
+        drawQuad(path, tint, sx, sy, 15.8f, 16.98f, 21.2f, 15.82f, 21.2f, 17.77f, 15.8f, 18.93f)
     }
 }
 
+private fun DrawScope.drawQuad(
+    path: Path,
+    color: Color,
+    sx: Float,
+    sy: Float,
+    x1: Float, y1: Float,
+    x2: Float, y2: Float,
+    x3: Float, y3: Float,
+    x4: Float, y4: Float
+) {
+    path.reset()
+    path.moveTo(x1 * sx, y1 * sy)
+    path.lineTo(x2 * sx, y2 * sy)
+    path.lineTo(x3 * sx, y3 * sy)
+    path.lineTo(x4 * sx, y4 * sy)
+    path.close()
+    drawPath(path = path, color = color)
+}
+
 /**
- * Optional sleek circular badge wrapping the official new Saudi Riyal symbol.
+ * Sleek circular badge (default 20.dp royal dark green #0B4F32) wrapping the white
+ * official SAMA Saudi Riyal symbol.
  */
 @Composable
 fun SaudiRiyalBadge(
-    iconTint: Color = HarajPriceGreen,
-    circleColor: Color = HarajPriceGreen.copy(alpha = 0.12f),
+    iconTint: Color = Color.White,
+    circleColor: Color = HarajBlue,
     badgeSize: Dp = 20.dp,
     iconSize: Dp = 13.dp,
     modifier: Modifier = Modifier
@@ -116,7 +114,8 @@ fun SaudiRiyalBadge(
 }
 
 /**
- * Displays a numeric SAR price with the official new Saudi Riyal symbol instead of "ر.س" / "ريال".
+ * Displays a numeric SAR price paired with the official SAMA Saudi Riyal symbol
+ * inside a crisp 20.dp circular badge (#0B4F32 with white symbol) by default.
  */
 @Composable
 fun HarajPriceWithRiyal(
@@ -124,12 +123,14 @@ fun HarajPriceWithRiyal(
     color: Color = HarajPriceGreen,
     fontSize: TextUnit = 15.sp,
     fontWeight: FontWeight = FontWeight.Bold,
-    iconSize: Dp = 15.dp,
+    iconSize: Dp = 13.dp,
     style: TextStyle? = null,
     prefix: String = "",
     showZeroAsSom: Boolean = true,
-    useBadge: Boolean = false,
-    badgeColor: Color = color.copy(alpha = 0.12f),
+    useBadge: Boolean = true,
+    badgeSize: Dp = 20.dp,
+    badgeColor: Color = HarajBlue,
+    badgeIconTint: Color = Color.White,
     modifier: Modifier = Modifier
 ) {
     if (amount <= 0L && showZeroAsSom) {
@@ -153,12 +154,12 @@ fun HarajPriceWithRiyal(
         } else {
             Text(text = valueText, fontSize = fontSize, color = color, fontWeight = fontWeight)
         }
-        Spacer(Modifier.width(4.dp))
+        Spacer(Modifier.width(5.dp))
         if (useBadge) {
             SaudiRiyalBadge(
-                iconTint = color,
+                iconTint = badgeIconTint,
                 circleColor = badgeColor,
-                badgeSize = iconSize + 7.dp,
+                badgeSize = badgeSize,
                 iconSize = iconSize
             )
         } else {

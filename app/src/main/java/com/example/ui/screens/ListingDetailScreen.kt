@@ -560,7 +560,8 @@ fun ListingDetailScreen(
                                 amount = listing.price,
                                 style = MaterialTheme.typography.displaySmall,
                                 color = HarajPriceGreen,
-                                iconSize = 22.dp
+                                badgeSize = 20.dp,
+                                iconSize = 13.dp
                             )
                             if (listing.highestBid > 0L) {
                                 Surface(
@@ -573,7 +574,8 @@ fun ListingDetailScreen(
                                         style = MaterialTheme.typography.labelMedium,
                                         color = HarajBlue,
                                         fontWeight = FontWeight.Bold,
-                                        iconSize = 13.dp,
+                                        badgeSize = 20.dp,
+                                        iconSize = 12.5.dp,
                                         showZeroAsSom = false,
                                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                     )
@@ -934,7 +936,8 @@ fun ListingDetailScreen(
                                         style = MaterialTheme.typography.labelMedium,
                                         color = HarajPriceGreen,
                                         fontWeight = FontWeight.Bold,
-                                        iconSize = 13.dp,
+                                        badgeSize = 20.dp,
+                                        iconSize = 12.5.dp,
                                         showZeroAsSom = false,
                                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                     )
