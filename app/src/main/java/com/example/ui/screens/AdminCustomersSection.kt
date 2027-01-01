@@ -4,10 +4,12 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -94,6 +96,7 @@ private enum class CustomerFilterMode {
     BANNED_ONLY
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun AdminCustomersSection(
     customers: List<UserProfile>,
@@ -118,6 +121,8 @@ fun AdminCustomersSection(
     var searchQuery by remember { mutableStateOf("") }
     var filterMode by remember { mutableStateOf(CustomerFilterMode.ALL) }
     var nowTickMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var showActiveAccountsPopup by remember { mutableStateOf(false) }
+    var showBannedAccountsPopup by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -338,18 +343,21 @@ fun AdminCustomersSection(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(14.dp))
-                                .clickable {
-                                    filterMode = if (filterMode == CustomerFilterMode.ONLINE_FIRST) {
-                                        CustomerFilterMode.ALL
-                                    } else {
-                                        CustomerFilterMode.ONLINE_FIRST
-                                    }
-                                }
+                                .combinedClickable(
+                                    onClick = {
+                                        filterMode = if (filterMode == CustomerFilterMode.ONLINE_FIRST) {
+                                            CustomerFilterMode.ALL
+                                        } else {
+                                            CustomerFilterMode.ONLINE_FIRST
+                                        }
+                                    },
+                                    onDoubleClick = { showActiveAccountsPopup = true }
+                                )
                                 .testTag("admin_active_customers_card")
                         ) {
                             Column(
                                 modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -373,6 +381,14 @@ fun AdminCustomersSection(
                                     fontSize = 26.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = Color.White
+                                )
+                                Text(
+                                    text = "اضغط مرتين للعرض",
+                                    fontSize = 9.5.sp,
+                                    color = Color(0xFFDCFCE7).copy(alpha = 0.9f),
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = "الحسابات النشطة 🟢",
@@ -400,18 +416,21 @@ fun AdminCustomersSection(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(14.dp))
-                                .clickable {
-                                    filterMode = if (filterMode == CustomerFilterMode.BANNED_ONLY) {
-                                        CustomerFilterMode.ALL
-                                    } else {
-                                        CustomerFilterMode.BANNED_ONLY
-                                    }
-                                }
+                                .combinedClickable(
+                                    onClick = {
+                                        filterMode = if (filterMode == CustomerFilterMode.BANNED_ONLY) {
+                                            CustomerFilterMode.ALL
+                                        } else {
+                                            CustomerFilterMode.BANNED_ONLY
+                                        }
+                                    },
+                                    onDoubleClick = { showBannedAccountsPopup = true }
+                                )
                                 .testTag("admin_banned_customers_card")
                         ) {
                             Column(
                                 modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Block,
@@ -424,6 +443,14 @@ fun AdminCustomersSection(
                                     fontSize = 26.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     color = Color.White
+                                )
+                                Text(
+                                    text = "اضغط مرتين للعرض",
+                                    fontSize = 9.5.sp,
+                                    color = Color(0xFFFEE2E2).copy(alpha = 0.9f),
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
                                     text = "الحسابات المحظورة 🚫",
@@ -797,6 +824,30 @@ fun AdminCustomersSection(
                 )
             }
         }
+    }
+
+    if (showActiveAccountsPopup) {
+        ActiveAccountsPopupDialog(
+            customers = customers,
+            subscriptions = subscriptions,
+            nowTickMs = nowTickMs,
+            isBusy = isBusy,
+            onToggleBan = onToggleBan,
+            onCustomerClick = onCustomerClick,
+            onDismiss = { showActiveAccountsPopup = false }
+        )
+    }
+
+    if (showBannedAccountsPopup) {
+        BannedAccountsPopupDialog(
+            customers = customers,
+            subscriptions = subscriptions,
+            nowTickMs = nowTickMs,
+            isBusy = isBusy,
+            onToggleBan = onToggleBan,
+            onCustomerClick = onCustomerClick,
+            onDismiss = { showBannedAccountsPopup = false }
+        )
     }
 }
 

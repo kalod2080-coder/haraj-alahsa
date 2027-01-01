@@ -399,6 +399,12 @@ data class UserProfile(
             ?: updatedAt?.toDate()?.time
             ?: effectiveCreatedAtMs()
 
+    fun effectiveLastSeenMs(): Long =
+        lastActiveAtMillis.takeIf { it > 0L } ?: effectiveLastLoginMs()
+
+    fun effectiveBanOrLastSeenMs(): Long =
+        updatedAt?.toDate()?.time?.takeIf { it > 0L } ?: effectiveLastSeenMs()
+
     fun isVerificationPending(): Boolean =
         verificationStatus.equals("pending", ignoreCase = true)
 
