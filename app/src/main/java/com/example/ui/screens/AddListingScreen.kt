@@ -110,6 +110,7 @@ import com.example.data.PIN_COST_POINTS
 import com.example.data.PIN_PRICE_SAR
 import com.example.ui.components.AhsaMapCard
 import com.example.ui.components.LocationPickerDialog
+import com.example.ui.components.SaudiRiyalIcon
 import com.example.ui.theme.HarajBlue
 import com.example.ui.theme.HarajBlueSoft
 import com.example.ui.theme.HarajPinnedAmber
@@ -1126,12 +1127,24 @@ fun AddListingScreen(
                                     ) {
                                         Icon(Icons.Filled.CreditCard, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            text = "تثبيت مباشر ($PIN_PRICE_SAR ريال) 💳",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                        ) {
+                                            Text(
+                                                text = "تثبيت مباشر ($PIN_PRICE_SAR",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1
+                                            )
+                                            SaudiRiyalIcon(tint = Color.White, size = 12.dp)
+                                            Text(
+                                                text = ") 💳",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -1305,12 +1318,18 @@ fun AddListingScreen(
                                         )
                                         if (parsedPrice > 0L) {
                                             val estCommission = (parsedPrice * 0.05).roundToLong()
-                                            Text(
-                                                text = "العمولة المقدّرة (5%) لهذا العرض: ${numFormat.format(estCommission)} ر.س",
-                                                style = MaterialTheme.typography.labelSmall,
-                                                fontWeight = FontWeight.Bold,
-                                                color = pledgeGoldSoft
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                Text(
+                                                    text = "العمولة المقدّرة (5%) لهذا العرض: ${numFormat.format(estCommission)}",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = pledgeGoldSoft
+                                                )
+                                                SaudiRiyalIcon(tint = pledgeGoldSoft, size = 12.dp)
+                                            }
                                         }
                                     }
                                 }

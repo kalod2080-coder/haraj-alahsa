@@ -105,6 +105,8 @@ import com.example.data.PaymentRequest
 import com.example.data.PromoBanner
 import com.example.data.SEED_LISTING_PREFIX
 import com.example.data.UserProfile
+import com.example.ui.components.HarajPriceWithRiyal
+import com.example.ui.components.SaudiRiyalIcon
 import com.example.ui.components.SubscriptionCountdownCompact
 import java.text.NumberFormat
 import java.util.Locale
@@ -1260,11 +1262,16 @@ private fun AdminRevenueSection(
                                 style = MaterialTheme.typography.labelLarge,
                                 color = Color.White.copy(alpha = 0.88f)
                             )
-                            Text(
-                                text = "${formatter.format(summary.totalSar)} ر.س",
+                            HarajPriceWithRiyal(
+                                amount = summary.totalSar,
                                 style = MaterialTheme.typography.headlineMedium,
                                 color = Color.White,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                badgeSize = 16.dp,
+                                iconSize = 16.dp,
+                                badgeColor = Color.White.copy(alpha = 0.25f),
+                                badgeIconTint = Color.White,
+                                showZeroAsSom = false
                             )
                         }
                         Icon(
@@ -1282,17 +1289,17 @@ private fun AdminRevenueSection(
                     ) {
                         OwnerEarningTile(
                             label = "شحن العملات الذهبية 🪙",
-                            amount = "${formatter.format(summary.pointsRechargeSar)} ر.س",
+                            amountText = formatter.format(summary.pointsRechargeSar),
                             modifier = Modifier.weight(1f)
                         )
                         OwnerEarningTile(
                             label = "اشتراكات التوثيق",
-                            amount = "${formatter.format(summary.subscriptionsSar)} ر.س",
+                            amountText = formatter.format(summary.subscriptionsSar),
                             modifier = Modifier.weight(1f)
                         )
                         OwnerEarningTile(
                             label = "عمولات 5%",
-                            amount = "${formatter.format(summary.commissionsSar)} ر.س",
+                            amountText = formatter.format(summary.commissionsSar),
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -1595,12 +1602,24 @@ private fun AdminRevenueSection(
                                 )
                             }
                         }
-                        Text(
-                            text = "المبلغ: ${transfer.amountSar} ريال • إعلان: ${transfer.listingSerial.ifBlank { "غير محدد" }}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = HarajTextPrimary,
-                            fontWeight = FontWeight.Medium
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = "المبلغ: ${transfer.amountSar}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = HarajTextPrimary,
+                                fontWeight = FontWeight.Medium
+                            )
+                            SaudiRiyalIcon(tint = HarajPriceGreen, size = 14.dp)
+                            Text(
+                                text = "• إعلان: ${transfer.listingSerial.ifBlank { "غير محدد" }}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = HarajTextPrimary,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                         if (transfer.userEmail.isNotBlank()) {
                             Text("الحساب: ${transfer.userEmail}", style = MaterialTheme.typography.labelSmall, color = HarajTextSecondary)
                         }
@@ -1642,7 +1661,7 @@ private fun AdminRevenueSection(
 @Composable
 private fun OwnerEarningTile(
     label: String,
-    amount: String,
+    amountText: String,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -1664,15 +1683,20 @@ private fun OwnerEarningTile(
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center
             )
-            Text(
-                text = amount,
-                style = MaterialTheme.typography.labelMedium,
-                color = Color.White,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = amountText,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                SaudiRiyalIcon(tint = Color.White, size = 13.dp)
+            }
         }
     }
 }
@@ -1742,11 +1766,18 @@ private fun AdminPaymentRequestsSection(
                                     color = Color(0xFFFFD166),
                                     fontWeight = FontWeight.Bold
                                 )
-                                Text(
-                                    text = "${nf.format(totalPendingSar)} ر.س",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(
+                                        text = nf.format(totalPendingSar),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    SaudiRiyalIcon(tint = Color.White, size = 13.dp)
+                                }
                             }
                         }
                     }
@@ -1937,11 +1968,16 @@ private fun PaymentRequestAdminCard(
                         shape = RoundedCornerShape(10.dp),
                         color = HarajBlue
                     ) {
-                        Text(
-                            text = "${nf.format(request.priceSar)} ر.س",
+                        HarajPriceWithRiyal(
+                            amount = request.priceSar,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
+                            badgeSize = 16.dp,
+                            iconSize = 16.dp,
+                            badgeColor = Color.White.copy(alpha = 0.22f),
+                            badgeIconTint = Color.White,
+                            showZeroAsSom = false,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                         )
                     }

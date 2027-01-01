@@ -95,6 +95,7 @@ import com.example.data.UserProfile
 import com.example.data.WalletLog
 import com.example.ui.components.HarajListingCard
 import com.example.ui.components.HarajPriceWithRiyal
+import com.example.ui.components.SaudiRiyalIcon
 import com.example.ui.components.SubscriptionCountdownBanner
 import com.example.ui.theme.HarajBackground
 import com.example.ui.theme.HarajBlue
@@ -242,11 +243,22 @@ fun ProfileWalletScreen(
                     ) {
                         Icon(Icons.Filled.CreditCard, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "تثبيت مباشر بالبطاقة ($PIN_PRICE_SAR ريال) 💳",
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = "تثبيت مباشر بالبطاقة ($PIN_PRICE_SAR",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                            SaudiRiyalIcon(tint = Color.White, size = 14.dp)
+                            Text(
+                                text = ") 💳",
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             },
@@ -293,11 +305,30 @@ fun ProfileWalletScreen(
                             color = HarajTextPrimary,
                             fontWeight = FontWeight.Bold
                         )
-                        Text(
-                            text = if (isCheckoutStep) "باقة ${chosenPackage.points} عملة (${chosenPackage.priceSar} ريال)" else "(اضغط على الباقة لتحديدها، واضغط مرة ثانية للدفع الآمن)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = HarajTextSecondary
-                        )
+                        if (isCheckoutStep) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = "باقة ${chosenPackage.points} عملة (${chosenPackage.priceSar}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = HarajTextSecondary
+                                )
+                                SaudiRiyalIcon(tint = HarajTextSecondary, size = 12.dp)
+                                Text(
+                                    text = ")",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = HarajTextSecondary
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = "(اضغط على الباقة لتحديدها، واضغط مرة ثانية للدفع الآمن)",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = HarajTextSecondary
+                            )
+                        }
                     }
                 }
             },
@@ -367,11 +398,16 @@ fun ProfileWalletScreen(
                                         shape = RoundedCornerShape(10.dp),
                                         color = if (isSelected) HarajBlue else HarajBackground
                                     ) {
-                                        Text(
-                                            text = "${pack.priceSar} ريال",
+                                        HarajPriceWithRiyal(
+                                            amount = pack.priceSar.toLong(),
                                             style = MaterialTheme.typography.titleSmall,
                                             fontWeight = FontWeight.Bold,
                                             color = if (isSelected) Color.White else HarajBlue,
+                                            badgeSize = 16.dp,
+                                            iconSize = 16.dp,
+                                            badgeColor = if (isSelected) Color.White.copy(alpha = 0.22f) else HarajBlue,
+                                            badgeIconTint = Color.White,
+                                            showZeroAsSom = false,
                                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                         )
                                     }
@@ -520,11 +556,14 @@ fun ProfileWalletScreen(
                                             fontWeight = FontWeight.ExtraBold,
                                             color = Color(0xFFB45309)
                                         )
-                                        Text(
-                                            text = "${chosenPackage.priceSar} ر.س",
+                                        HarajPriceWithRiyal(
+                                            amount = chosenPackage.priceSar.toLong(),
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.ExtraBold,
-                                            color = HarajBlue
+                                            color = HarajBlue,
+                                            badgeSize = 16.dp,
+                                            iconSize = 16.dp,
+                                            showZeroAsSom = false
                                         )
                                     }
                                 }
@@ -1270,8 +1309,8 @@ fun ProfileWalletScreen(
                                             style = MaterialTheme.typography.titleMedium,
                                             color = HarajPriceGreen,
                                             fontWeight = FontWeight.Bold,
-                                            badgeSize = 24.dp,
-                                            iconSize = 24.dp,
+                                            badgeSize = 16.dp,
+                                            iconSize = 16.dp,
                                             showZeroAsSom = false,
                                             modifier = Modifier.testTag("commission_result_value")
                                         )
@@ -1287,8 +1326,8 @@ fun ProfileWalletScreen(
                                             style = MaterialTheme.typography.titleSmall,
                                             color = HarajTextPrimary,
                                             fontWeight = FontWeight.Bold,
-                                            badgeSize = 24.dp,
-                                            iconSize = 24.dp,
+                                            badgeSize = 16.dp,
+                                            iconSize = 16.dp,
                                             showZeroAsSom = false
                                         )
                                     }

@@ -138,11 +138,22 @@ fun BannerBookingDialog(
                         fontWeight = FontWeight.Bold,
                         color = HarajTextPrimary
                     )
-                    Text(
-                        text = "$BANNER_COST_POINTS عملة ذهبية أو $BANNER_PRICE_SAR ريال مباشرة",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = HarajTextSecondary
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text(
+                            text = "$BANNER_COST_POINTS عملة ذهبية أو $BANNER_PRICE_SAR",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = HarajTextSecondary
+                        )
+                        SaudiRiyalIcon(tint = HarajTextSecondary, size = 12.dp)
+                        Text(
+                            text = "مباشرة",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = HarajTextSecondary
+                        )
+                    }
                 }
             }
         },
@@ -408,13 +419,24 @@ fun BannerBookingDialog(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text(
-                            text = "دفع مباشر بالبطاقة ($BANNER_PRICE_SAR ريال) 💳",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = "دفع مباشر بالبطاقة ($BANNER_PRICE_SAR",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                            SaudiRiyalIcon(tint = Color.White, size = 13.dp)
+                            Text(
+                                text = ") 💳",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }

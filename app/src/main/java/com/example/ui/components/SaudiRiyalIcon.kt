@@ -44,7 +44,7 @@ val SaudiRiyalBadgeSlate = Color(0xFF4A4D52)
 @Composable
 fun SaudiRiyalIcon(
     tint: Color = Color.White,
-    size: Dp = 24.dp,
+    size: Dp = 16.dp,
     modifier: Modifier = Modifier
 ) {
     val path = remember { Path() }
@@ -104,7 +104,7 @@ fun SaudiRiyalIcon(
 fun SaudiRiyalBadge(
     iconTint: Color = Color.White,
     circleColor: Color = HarajBlue,
-    badgeSize: Dp = 24.dp,
+    badgeSize: Dp = 16.dp,
     iconSize: Dp = badgeSize,
     modifier: Modifier = Modifier
 ) {
@@ -129,12 +129,12 @@ fun HarajPriceWithRiyal(
     color: Color = HarajPriceGreen,
     fontSize: TextUnit = 15.sp,
     fontWeight: FontWeight = FontWeight.Bold,
-    iconSize: Dp = 24.dp,
+    iconSize: Dp = 16.dp,
     style: TextStyle? = null,
     prefix: String = "",
     showZeroAsSom: Boolean = true,
     useBadge: Boolean = true,
-    badgeSize: Dp = 24.dp,
+    badgeSize: Dp = 16.dp,
     badgeColor: Color = HarajBlue,
     badgeIconTint: Color = Color.White,
     modifier: Modifier = Modifier
@@ -160,7 +160,7 @@ fun HarajPriceWithRiyal(
         } else {
             Text(text = valueText, fontSize = fontSize, color = color, fontWeight = fontWeight)
         }
-        Spacer(Modifier.width(5.dp))
+        Spacer(Modifier.width(4.dp))
         if (useBadge) {
             SaudiRiyalBadge(
                 iconTint = badgeIconTint,

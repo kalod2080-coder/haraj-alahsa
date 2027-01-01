@@ -75,6 +75,7 @@ import com.example.ui.components.HarajBannerAd
 import com.example.ui.components.HarajListingCard
 import com.example.ui.components.LocationPickerDialog
 import com.example.ui.components.PromoBannerCarousel
+import com.example.ui.components.SaudiRiyalIcon
 import com.example.ui.theme.HarajBlue
 import com.example.ui.theme.HarajPinnedAmber
 import com.example.ui.theme.HarajPriceGreen
@@ -629,13 +630,26 @@ fun HomeScreen(
                             color = Color(0xFF78350F),
                             maxLines = 1
                         )
-                        Text(
-                            text = "200 🪙 أو 59 ر.س ←",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFF0B4F32),
-                            maxLines = 1
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = "200 🪙 أو 59",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFF0B4F32),
+                                maxLines = 1
+                            )
+                            SaudiRiyalIcon(tint = Color(0xFF0B4F32), size = 13.dp)
+                            Text(
+                                text = "←",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFF0B4F32),
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
                 Spacer(Modifier.height(4.dp))

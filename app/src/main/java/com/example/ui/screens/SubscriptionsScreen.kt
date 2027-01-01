@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -55,9 +56,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.SubscriptionTier
+import com.example.ui.components.HarajPriceWithRiyal
+import com.example.ui.components.SaudiRiyalIcon
 import com.example.ui.components.SubscriptionCountdownBanner
 import com.example.ui.theme.HarajBlue
 import com.example.ui.theme.HarajBlueDark
@@ -445,10 +449,23 @@ fun SubscriptionsScreen(
                                 color = Color(0xFF78350F)
                             )
                             Text(
-                                text = "أظهر متجرك أو عرضك في الشريط المتحرك أعلى التطبيق (200 عملة ذهبية أو 59 ر.س)",
+                                text = "أظهر متجرك أو عرضك في الشريط المتحرك أعلى التطبيق (200 عملة ذهبية)",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF92400E)
+                                color = Color(0xFF92400E),
+                                softWrap = true
                             )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                Text(
+                                    text = "أو دفع مباشر: 59",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF78350F)
+                                )
+                                SaudiRiyalIcon(tint = Color(0xFF78350F), size = 13.dp)
+                            }
                         }
                         Button(
                             onClick = {
@@ -522,42 +539,39 @@ fun SubscriptionsScreen(
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(48.dp)
+                                    .size(44.dp)
                                     .clip(CircleShape)
                                     .background(accentColor.copy(alpha = 0.14f)),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(26.dp))
+                                Icon(icon, contentDescription = null, tint = accentColor, modifier = Modifier.size(24.dp))
                             }
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = tier.titleAr,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    if (tagText != null) {
-                                        Surface(
-                                            shape = RoundedCornerShape(6.dp),
-                                            color = accentColor.copy(alpha = 0.16f)
-                                        ) {
-                                            Text(
-                                                text = tagText,
-                                                fontSize = 10.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = accentColor,
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                            )
-                                        }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = tier.titleAr,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    softWrap = true
+                                )
+                                if (tagText != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = accentColor.copy(alpha = 0.16f)
+                                    ) {
+                                        Text(
+                                            text = tagText,
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = accentColor,
+                                            softWrap = true,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
                                     }
                                 }
                                 Row(
@@ -566,10 +580,11 @@ fun SubscriptionsScreen(
                                 ) {
                                     Icon(Icons.Filled.Verified, contentDescription = null, tint = HarajPriceGreen, modifier = Modifier.size(14.dp))
                                     Text(
-                                        text = if (isCurrent) "توثيق أخضر مفعّل ✓ لمدة 30 يوماً" else "توثيق أخضر ✓ لمدة 30 يوماً بعد الاعتماد",
+                                        text = if (isCurrent) "توثيق أخضر مفعّل ✓ لمدة 30 يوماً" else "توثيق أخضر ✓ لمدة 30 يوماً",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = HarajPriceGreen,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontWeight = FontWeight.SemiBold,
+                                        softWrap = true
                                     )
                                 }
                             }
@@ -582,16 +597,24 @@ fun SubscriptionsScreen(
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                 ) {
-                                    Text(
-                                        text = "${tier.pointsCost} عملة ذهبية",
-                                        style = MaterialTheme.typography.titleSmall,
+                                    HarajPriceWithRiyal(
+                                        amount = tier.priceSarPerMonth.toLong(),
+                                        color = accentColor,
+                                        fontSize = 15.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = accentColor
+                                        badgeSize = 16.dp,
+                                        iconSize = 16.dp,
+                                        badgeColor = accentColor,
+                                        badgeIconTint = Color.White,
+                                        showZeroAsSom = false
                                     )
                                     Text(
-                                        text = "لمدة 30 يوماً",
+                                        text = "${tier.pointsCost} عملة",
                                         fontSize = 10.sp,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        softWrap = true,
+                                        textAlign = TextAlign.Center
                                     )
                                 }
                             }
@@ -614,7 +637,9 @@ fun SubscriptionsScreen(
                                     Text(
                                         text = benefit,
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        softWrap = true,
+                                        modifier = Modifier.weight(1f)
                                     )
                                 }
                             }
@@ -648,28 +673,36 @@ fun SubscriptionsScreen(
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(54.dp)
+                                    .heightIn(min = 58.dp)
                                     .testTag("subscribe_tier_${tier.storageKey}")
                             ) {
                                 if (isBusy) {
                                     CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
                                 } else {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
                                         Text(
                                             text = when {
                                                 isPendingThisTier -> "بانتظار الاعتماد ⏳"
-                                                isPendingAny -> "طلب قيد المراجعة"
-                                                else -> "تفعيل بالعملات الذهبية 🪙"
+                                                isPendingAny -> "قيد المراجعة"
+                                                else -> "تفعيل بالعملات 🪙"
                                             },
-                                            fontSize = 11.sp,
+                                            fontSize = 11.5.sp,
+                                            lineHeight = 14.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = Color.White,
-                                            maxLines = 1
+                                            textAlign = TextAlign.Center,
+                                            softWrap = true,
+                                            maxLines = 2
                                         )
                                         Text(
                                             text = "${tier.pointsCost} عملة",
                                             fontSize = 10.sp,
                                             color = Color(0xFFF5DC7A),
+                                            textAlign = TextAlign.Center,
+                                            softWrap = true,
                                             maxLines = 1
                                         )
                                     }
@@ -693,34 +726,45 @@ fun SubscriptionsScreen(
                                 ),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(54.dp)
+                                    .heightIn(min = 58.dp)
                                     .testTag("subscribe_tier_card_${tier.storageKey}")
                             ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Text(
+                                        text = "دفع مباشر بالبطاقة 💳",
+                                        fontSize = 11.5.sp,
+                                        lineHeight = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        textAlign = TextAlign.Center,
+                                        softWrap = true,
+                                        maxLines = 2
+                                    )
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(3.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.CreditCard,
-                                            contentDescription = null,
-                                            tint = Color.White,
-                                            modifier = Modifier.size(13.dp)
-                                        )
                                         Text(
-                                            text = "دفع مباشر بالبطاقة 💳",
-                                            fontSize = 11.sp,
+                                            text = "${tier.priceSarPerMonth}",
+                                            fontSize = 10.5.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = Color.White,
                                             maxLines = 1
                                         )
+                                        SaudiRiyalIcon(
+                                            tint = Color.White,
+                                            size = 13.dp
+                                        )
+                                        Text(
+                                            text = "• فوري",
+                                            fontSize = 10.sp,
+                                            color = Color.White.copy(alpha = 0.92f),
+                                            maxLines = 1
+                                        )
                                     }
-                                    Text(
-                                        text = "${tier.priceSarPerMonth} ريال • تفعيل فوري",
-                                        fontSize = 10.sp,
-                                        color = Color.White.copy(alpha = 0.92f),
-                                        maxLines = 1
-                                    )
                                 }
                             }
                         }

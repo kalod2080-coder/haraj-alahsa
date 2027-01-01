@@ -228,8 +228,8 @@ fun CommissionPaymentScreen(
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = HarajPriceGreen,
-                                    badgeSize = 24.dp,
-                                    iconSize = 24.dp,
+                                    badgeSize = 16.dp,
+                                    iconSize = 16.dp,
                                     showZeroAsSom = false
                                 )
                             }
@@ -377,7 +377,7 @@ fun CommissionPaymentScreen(
                                                 )
                                                 SaudiRiyalIcon(
                                                     tint = Color.White.copy(alpha = 0.92f),
-                                                    size = 14.dp
+                                                    size = 12.dp
                                                 )
                                                 Text(
                                                     text = "• براءة ذمة فورية",
