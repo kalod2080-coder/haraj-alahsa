@@ -1270,8 +1270,8 @@ fun ProfileWalletScreen(
                                             style = MaterialTheme.typography.titleMedium,
                                             color = HarajPriceGreen,
                                             fontWeight = FontWeight.Bold,
-                                            badgeSize = 20.dp,
-                                            iconSize = 13.dp,
+                                            badgeSize = 24.dp,
+                                            iconSize = 24.dp,
                                             showZeroAsSom = false,
                                             modifier = Modifier.testTag("commission_result_value")
                                         )
@@ -1287,8 +1287,8 @@ fun ProfileWalletScreen(
                                             style = MaterialTheme.typography.titleSmall,
                                             color = HarajTextPrimary,
                                             fontWeight = FontWeight.Bold,
-                                            badgeSize = 20.dp,
-                                            iconSize = 13.dp,
+                                            badgeSize = 24.dp,
+                                            iconSize = 24.dp,
                                             showZeroAsSom = false
                                         )
                                     }

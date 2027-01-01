@@ -310,8 +310,8 @@ fun HarajListingCard(
                             SaudiRiyalBadge(
                                 iconTint = Color.White,
                                 circleColor = HarajBlue,
-                                badgeSize = 20.dp,
-                                iconSize = 13.dp
+                                badgeSize = 24.dp,
+                                iconSize = 24.dp
                             )
                         }
                     } else {

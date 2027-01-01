@@ -4,29 +4,41 @@
     android:height="24dp"
     android:viewportWidth="24"
     android:viewportHeight="24">
-    <!-- Official SAMA New Saudi Riyal Symbol -->
-    <!-- Left vertical stem (taller, beveled slanted top) -->
+    <!-- Exact Official Saudi Riyal Symbol Paths (24x24, StrokeWidth 2.2) -->
+    <!-- Left vertical stem -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M8.1,4.0 L10.3,2.7 L10.3,18.3 L8.1,18.9 Z" />
-    <!-- Right vertical stem (slightly shorter, beveled slanted top) -->
+        android:pathData="M10.5,4.5 L10.5,17.5"
+        android:strokeWidth="2.2"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
+    <!-- Right vertical stem -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M12.7,5.4 L14.9,4.1 L14.9,17.2 L12.7,17.8 Z" />
-    <!-- Single full-width slanted crossing bar (tilted upward left to right) -->
+        android:pathData="M14.0,5.5 L14.0,15.0"
+        android:strokeWidth="2.2"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
+    <!-- Bottom-left slanted stroke -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M2.8,12.98 L21.2,9.02 L21.2,11.07 L2.8,15.03 Z" />
-    <!-- Bottom-left short slanted stroke (left side only, does not cross stems) -->
+        android:pathData="M6.5,16.5 L11.0,15.0"
+        android:strokeWidth="2.2"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
+    <!-- Upper crossing slanted bar (right) -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M2.8,16.38 L7.2,15.43 L7.2,17.38 L2.8,18.33 Z" />
-    <!-- Bottom-right upper short slanted stroke (right side only) -->
+        android:pathData="M9.5,12.8 L18.5,10.2"
+        android:strokeWidth="2.2"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
+    <!-- Middle slanted bar (right) -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M15.8,13.58 L21.2,12.42 L21.2,14.37 L15.8,15.53 Z" />
-    <!-- Bottom-right lower short slanted stroke (right side only, parallel) -->
+        android:pathData="M13.5,15.0 L18.5,13.5"
+        android:strokeWidth="2.2"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
+    <!-- Separate bottom-right slanted stroke -->
     <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M15.8,16.98 L21.2,15.82 L21.2,17.77 L15.8,18.93 Z" />
+        android:pathData="M12.5,18.8 L18.0,17.2"
+        android:strokeWidth="2.2"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round" />
 </vector>
