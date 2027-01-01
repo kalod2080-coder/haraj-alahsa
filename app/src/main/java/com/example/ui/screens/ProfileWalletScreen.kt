@@ -114,6 +114,7 @@ fun ProfileWalletScreen(
     myListings: List<Listing>,
     isBusy: Boolean,
     onTopUpPoints: (Long) -> Unit,
+    onSubmitCardPaymentRequest: (pack: com.example.data.WalletPackage, cardHolder: String, cardLast4: String, onDone: () -> Unit) -> Unit = { _, _, _, _ -> },
     onUpdateProfile: (displayName: String, phone: String, defaultDistrict: String) -> Unit = { _, _, _ -> },
     onListingClick: (Listing) -> Unit,
     onEditListing: (listing: Listing, title: String, description: String, price: Long, district: String, onDone: () -> Unit) -> Unit = { _, _, _, _, _, _ -> },
@@ -474,16 +475,32 @@ fun ProfileWalletScreen(
                                 )
                             }
 
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFFFFFBEB),
+                                border = BorderStroke(0.8.dp, Color(0xFFF59E0B)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "لأمانك: لا يتم حفظ رقم البطاقة أو رمز CVV، فقط آخر 4 أرقام للتحقق من طلب الشحن واعتماده من الإدارة.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color(0xFF92400E),
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                )
+                            }
+
                             Button(
                                 onClick = {
-                                    onTopUpPoints(chosenPackage.points)
-                                    showWalletPackagesDialog = false
-                                    isCheckoutStep = false
-                                    Toast.makeText(
-                                        context,
-                                        "تم شحن العملات الذهبية بنجاح (+${chosenPackage.points} عملة) 🎉",
-                                        Toast.LENGTH_LONG
-                                    ).show()
+                                    val last4 = cardNumberInput.filter { it.isDigit() }.takeLast(4)
+                                    val holder = cardHolderInput.trim()
+                                    onSubmitCardPaymentRequest(chosenPackage, holder, last4) {
+                                        cardHolderInput = ""
+                                        cardNumberInput = ""
+                                        cardExpiryInput = ""
+                                        cardCvvInput = ""
+                                        isCheckoutStep = false
+                                        showWalletPackagesDialog = false
+                                    }
                                 },
                                 enabled = !isBusy && cardNumberInput.length >= 15 && cardExpiryInput.length >= 4 && cardCvvInput.length >= 3,
                                 shape = RoundedCornerShape(12.dp),
@@ -498,14 +515,14 @@ fun ProfileWalletScreen(
                                     .testTag("confirm_card_payment_button")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.CheckCircle,
+                                    imageVector = Icons.Filled.Security,
                                     contentDescription = null,
                                     tint = Color.White,
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = "تأكيد الدفع وشحن العملات الآن ✅",
+                                    text = if (isBusy) "جاري إرسال الطلب..." else "تأكيد الدفع وإرسال الطلب ⏳",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White,

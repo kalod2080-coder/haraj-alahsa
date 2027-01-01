@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Flag
 import androidx.compose.material.icons.filled.Gavel
@@ -100,6 +101,7 @@ import com.example.data.AppSettings
 import com.example.data.HarajConstants
 import com.example.data.Listing
 import com.example.data.ListingReport
+import com.example.data.PaymentRequest
 import com.example.data.PromoBanner
 import com.example.data.UserProfile
 import com.example.ui.components.SubscriptionCountdownCompact
@@ -157,7 +159,10 @@ fun AdminPanelScreen(
     onMarkAllAlertsRead: () -> Unit = {},
     onApproveCustomerVerification: (UserProfile) -> Unit = {},
     onRevokeCustomerVerification: (UserProfile) -> Unit = {},
-    onRestoreCustomerVerification: (UserProfile) -> Unit = {}
+    onRestoreCustomerVerification: (UserProfile) -> Unit = {},
+    paymentRequests: List<PaymentRequest> = emptyList(),
+    onApprovePaymentRequest: (PaymentRequest) -> Unit = {},
+    onRejectPaymentRequest: (PaymentRequest) -> Unit = {}
 ) {
     var selectedCustomer by remember { mutableStateOf<UserProfile?>(null) }
 
@@ -190,13 +195,15 @@ fun AdminPanelScreen(
     BackHandler(onBack = onBack)
 
     var selectedTab by remember { mutableIntStateOf(0) }
+    val pendingPaymentsCount = remember(paymentRequests) { paymentRequests.count { it.isPending() } }
     val tabs = listOf(
         "العملاء والأعضاء 👥" to Icons.Filled.Group,
         "البنرات" to Icons.Filled.Campaign,
         "العملات 🪙" to Icons.Filled.AccountBalanceWallet,
         "الرقابة" to Icons.Filled.Gavel,
         "الأرباح" to Icons.Filled.MonetizationOn,
-        "التحديث" to Icons.Filled.SystemUpdate
+        "التحديث" to Icons.Filled.SystemUpdate,
+        (if (pendingPaymentsCount > 0) "طلبات الشحن 💳 ($pendingPaymentsCount)" else "طلبات الشحن 💳") to Icons.Filled.CreditCard
     )
 
     Column(
@@ -345,6 +352,12 @@ fun AdminPanelScreen(
                 currentSettings = appSettings,
                 isBusy = isBusy,
                 onSaveAppSettings = onSaveAppSettings
+            )
+            6 -> AdminPaymentRequestsSection(
+                requests = paymentRequests,
+                isBusy = isBusy,
+                onApprove = onApprovePaymentRequest,
+                onReject = onRejectPaymentRequest
             )
         }
     }
@@ -1533,3 +1546,358 @@ private fun OwnerEarningTile(
         }
     }
 }
+
+@Composable
+private fun AdminPaymentRequestsSection(
+    requests: List<PaymentRequest>,
+    isBusy: Boolean,
+    onApprove: (PaymentRequest) -> Unit,
+    onReject: (PaymentRequest) -> Unit
+) {
+    val pending = remember(requests) { requests.filter { it.isPending() } }
+    val processed = remember(requests) { requests.filterNot { it.isPending() } }
+    val totalPendingSar = remember(pending) { pending.sumOf { it.priceSar } }
+    val nf = remember { NumberFormat.getNumberInstance(Locale.US) }
+
+    LazyColumn(
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("admin_payment_requests_list")
+    ) {
+        item {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color.Transparent,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            Brush.horizontalGradient(listOf(HarajBlue, HarajBlueDark))
+                        )
+                        .padding(16.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "طلبات شحن العملات الذهبية 💳",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "لا تُضاف أي عملات قبل مراجعة واعتماد المدير يدوياً.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color.White.copy(alpha = 0.85f)
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = Color.White.copy(alpha = 0.18f)
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = "${pending.size} معلق",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = Color(0xFFFFD166),
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "${nf.format(totalPendingSar)} ر.س",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (pending.isEmpty() && processed.isEmpty()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color.White,
+                    border = BorderStroke(0.8.dp, HarajDivider),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 36.dp, horizontal = 20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.CreditCard,
+                            contentDescription = null,
+                            tint = HarajTextSecondary.copy(alpha = 0.5f),
+                            modifier = Modifier.size(44.dp)
+                        )
+                        Text(
+                            text = "لا توجد طلبات شحن بالبطاقة حالياً",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = HarajTextPrimary
+                        )
+                        Text(
+                            text = "عند إرسال أي عميل طلب شحن، سيظهر هنا فوراً مع إشعار للمالك.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = HarajTextSecondary,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+        }
+
+        if (pending.isNotEmpty()) {
+            item {
+                Text(
+                    text = "الطلبات المعلقة بانتظار المراجعة (${pending.size})",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFD97706),
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                )
+            }
+            items(pending, key = { it.id }) { req ->
+                PaymentRequestAdminCard(
+                    request = req,
+                    isBusy = isBusy,
+                    onApprove = { onApprove(req) },
+                    onReject = { onReject(req) }
+                )
+            }
+        }
+
+        if (processed.isNotEmpty()) {
+            item {
+                Text(
+                    text = "السجل السابق (${processed.size})",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = HarajTextSecondary,
+                    modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp)
+                )
+            }
+            items(processed, key = { it.id }) { req ->
+                PaymentRequestAdminCard(
+                    request = req,
+                    isBusy = isBusy,
+                    onApprove = {},
+                    onReject = {}
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PaymentRequestAdminCard(
+    request: PaymentRequest,
+    isBusy: Boolean,
+    onApprove: () -> Unit,
+    onReject: () -> Unit
+) {
+    val nf = remember { NumberFormat.getNumberInstance(Locale.US) }
+    val statusBg = when {
+        request.isApproved() -> HarajPriceGreenSoft
+        request.isRejected() -> Color(0xFFFEF2F2)
+        else -> Color(0xFFFFFBEB)
+    }
+    val statusFg = when {
+        request.isApproved() -> HarajPriceGreen
+        request.isRejected() -> Color(0xFFDC2626)
+        else -> Color(0xFFB45309)
+    }
+    val statusLabel = when {
+        request.isApproved() -> "مكتمل ✅"
+        request.isRejected() -> "مرفوض ❌"
+        else -> "معلق ⏳"
+    }
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Color.White,
+        border = BorderStroke(
+            width = if (request.isPending()) 1.5.dp else 0.8.dp,
+            color = if (request.isPending()) HarajPinnedAmber else HarajDivider
+        ),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("payment_request_card_${request.id}")
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = request.userName.ifBlank { "عميل حراج الأحساء" },
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = HarajTextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = HarajConstants.formatRelativeTimeArabic(request.createdAt),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = HarajTextSecondary
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = statusBg
+                ) {
+                    Text(
+                        text = statusLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = statusFg,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = HarajBlueSoft,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = request.packageLabel.ifBlank { "باقة عملات ذهبية" },
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = HarajBlue
+                        )
+                        Text(
+                            text = "+${nf.format(request.points)} عملة ذهبية 🪙",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = HarajBlueDark,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = HarajBlue
+                    ) {
+                        Text(
+                            text = "${nf.format(request.priceSar)} ر.س",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                        )
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                if (request.email.isNotBlank()) {
+                    Text(
+                        text = "البريد: ${request.email}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = HarajTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (request.phone.isNotBlank()) {
+                    Text(
+                        text = "الجوال: ${request.phone}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = HarajTextSecondary
+                    )
+                }
+                Text(
+                    text = "البطاقة: •••• •••• •••• ${request.cardLast4.ifBlank { "----" }}",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = HarajTextPrimary
+                )
+            }
+
+            if (request.isPending()) {
+                Spacer(Modifier.height(2.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Button(
+                        onClick = onApprove,
+                        enabled = !isBusy,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = HarajBlue,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .weight(1.25f)
+                            .height(48.dp)
+                            .testTag("approve_payment_${request.id}")
+                    ) {
+                        Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "اعتماد وإضافة العملات ✅",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = onReject,
+                        enabled = !isBusy,
+                        border = BorderStroke(1.dp, Color(0xFFDC2626)),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFDC2626)),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .weight(0.85f)
+                            .height(48.dp)
+                            .testTag("reject_payment_${request.id}")
+                    ) {
+                        Icon(Icons.Filled.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "رفض الطلب ❌",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+

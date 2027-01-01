@@ -101,6 +101,20 @@ object SubscriptionNotificationHelper {
         )
     }
 
+    fun showPaymentNotification(
+        context: Context,
+        notifId: String,
+        title: String,
+        body: String
+    ) {
+        postNotification(
+            context = context,
+            notifId = ("pay_$notifId").hashCode(),
+            title = title,
+            body = body
+        )
+    }
+
     private fun postNotification(
         context: Context,
         notifId: Int,

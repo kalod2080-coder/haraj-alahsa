@@ -11,6 +11,7 @@ import com.example.data.AiListingDraft
 import com.example.data.AppSettings
 import com.example.data.ChatMessage
 import com.example.data.Conversation
+import com.example.data.CustomerNotification
 import com.example.data.FavoriteItem
 import com.example.data.HarajAdminConfig
 import com.example.data.HarajAiRepository
@@ -18,11 +19,13 @@ import com.example.data.HarajConstants
 import com.example.data.HarajRepository
 import com.example.data.Listing
 import com.example.data.ListingReport
+import com.example.data.PaymentRequest
 import com.example.data.PendingProfileDraft
 import com.example.data.PromoBanner
 import com.example.data.Reply
 import com.example.data.UserProfile
 import com.example.data.WalletLog
+import com.example.data.WalletPackage
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -399,6 +402,33 @@ class HarajViewModel(
         manual ?: live
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
+    val paymentRequests: StateFlow<List<PaymentRequest>> = if (isAdmin) {
+        repository.observePaymentRequests()
+            .catch { error ->
+                val fsError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (fsError == null && error is CancellationException) throw error
+                Log.w(TAG, "Error observing payment requests", fsError ?: error)
+                emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+    } else {
+        MutableStateFlow<List<PaymentRequest>>(emptyList()).asStateFlow()
+    }
+
+    val customerNotifications: StateFlow<List<CustomerNotification>> =
+        repository.observeCustomerNotifications(currentUserId)
+            .catch { error ->
+                val fsError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (fsError == null && error is CancellationException) throw error
+                Log.w(TAG, "Error observing customer notifications", fsError ?: error)
+                emit(emptyList())
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
+
     // --- Admin User Search State ---
     private val _searchedUser = MutableStateFlow<UserProfile?>(null)
     val searchedUser: StateFlow<UserProfile?> = _searchedUser.asStateFlow()
@@ -627,6 +657,77 @@ class HarajViewModel(
                     _events.tryEmit(e.localizedMessage ?: "تعذر شحن المحفظة.")
                 }
             _isBusy.value = false
+        }
+    }
+
+    fun submitCardPaymentRequest(
+        pack: WalletPackage,
+        cardHolder: String,
+        cardLast4: String,
+        userPhone: String,
+        onSubmitted: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.submitPaymentRequest(pack, cardHolder, cardLast4, userPhone)
+                .onSuccess {
+                    onSubmitted()
+                    _events.tryEmit("تم استلام طلبك بنجاح ⏳ جاري التحقق من العملية وإضافة العملات لحسابك خلال دقائق")
+                }
+                .onFailure { e ->
+                    _events.tryEmit(e.localizedMessage ?: "تعذر إرسال طلب الشحن. تحقق من الاتصال وحاول مجدداً.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun approvePaymentRequest(
+        request: PaymentRequest,
+        onApproved: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.approvePaymentRequest(request)
+                .onSuccess { newBalance ->
+                    onApproved()
+                    _events.tryEmit("تم اعتماد طلب ${request.userName} وشحن ${request.points} عملة ذهبية ✅ (الرصيد الجديد: $newBalance)")
+                }
+                .onFailure { e ->
+                    _events.tryEmit(e.localizedMessage ?: "تعذر اعتماد طلب الشحن.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun rejectPaymentRequest(request: PaymentRequest) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.rejectPaymentRequest(request)
+                .onSuccess {
+                    _events.tryEmit("تم رفض طلب شحن ${request.userName} وإشعار العميل ❌")
+                }
+                .onFailure { e ->
+                    _events.tryEmit(e.localizedMessage ?: "تعذر رفض طلب الشحن.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun markCustomerNotificationRead(notifId: String) {
+        if (notifId.isBlank()) return
+        viewModelScope.launch {
+            repository.markCustomerNotificationRead(currentUserId, notifId)
+        }
+    }
+
+    fun markAllCustomerNotificationsRead(notifIds: List<String>) {
+        if (notifIds.isEmpty()) return
+        viewModelScope.launch {
+            notifIds.distinct().forEach { id ->
+                if (id.isNotBlank()) {
+                    repository.markCustomerNotificationRead(currentUserId, id)
+                }
+            }
         }
     }
 

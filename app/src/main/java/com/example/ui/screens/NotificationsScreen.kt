@@ -23,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Campaign
+import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PersonAdd
@@ -45,6 +47,7 @@ import androidx.compose.ui.unit.sp
 import com.example.core.AdminCustomerAlert
 import com.example.core.AdminNotificationHelper
 import com.example.core.CustomerWelcomeNotificationHelper
+import com.example.data.CustomerNotification
 import com.example.data.HarajConstants
 import com.example.data.WalletLog
 import com.example.ui.theme.HarajBlue
@@ -61,6 +64,9 @@ fun NotificationsScreen(
     onMarkAllAlertsRead: () -> Unit = {},
     unreadWelcomeCount: Int = 0,
     onMarkWelcomeRead: () -> Unit = {},
+    customerNotifications: List<CustomerNotification> = emptyList(),
+    onMarkCustomerNotifRead: (String) -> Unit = {},
+    onMarkAllCustomerNotifsRead: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val filteredWalletLogs = walletLogs.filterNot { it.id.startsWith("welcome_") }
@@ -153,6 +159,62 @@ fun NotificationsScreen(
                         isUnread = alert.isUnread,
                         onClick = if (alert.isUnread) {
                             { onMarkAlertRead(alert.id) }
+                        } else null
+                    )
+                }
+            }
+
+            if (!isGuest && customerNotifications.isNotEmpty()) {
+                val unreadCustomerCount = customerNotifications.count { !it.isRead }
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp, start = 4.dp, end = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "إشعارات طلبات الشحن والإدارة (${customerNotifications.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = HarajBlue
+                        )
+                        if (unreadCustomerCount > 0) {
+                            TextButton(
+                                onClick = onMarkAllCustomerNotifsRead,
+                                modifier = Modifier.testTag("mark_all_customer_notifs_read_button")
+                            ) {
+                                Text(
+                                    text = "تحديد كمقروء ($unreadCustomerCount)",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = HarajBlue
+                                )
+                            }
+                        }
+                    }
+                }
+                items(customerNotifications, key = { "cn_${it.id}" }) { notif ->
+                    val isRejected = notif.type == "payment_rejected"
+                    val isApproved = notif.type == "payment_approved"
+                    NotificationItemCard(
+                        icon = when {
+                            isRejected -> Icons.Filled.Cancel
+                            isApproved -> Icons.Filled.CheckCircle
+                            else -> Icons.Filled.Notifications
+                        },
+                        iconTint = when {
+                            isRejected -> Color(0xFFDC2626)
+                            isApproved -> HarajPriceGreen
+                            else -> HarajBlue
+                        },
+                        title = notif.title.ifBlank { "إشعار من الإدارة" },
+                        body = notif.body,
+                        time = HarajConstants.formatRelativeTimeArabic(notif.createdAt),
+                        isUnread = !notif.isRead,
+                        onClick = if (!notif.isRead) {
+                            { onMarkCustomerNotifRead(notif.id) }
                         } else null
                     )
                 }

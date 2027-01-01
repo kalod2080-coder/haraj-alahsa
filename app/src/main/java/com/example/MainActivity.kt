@@ -675,6 +675,8 @@ private fun HarajMainShell(
     val adminUsersLoaded by viewModel.adminUsersLoaded.collectAsStateWithLifecycle()
     val isRefreshingUsers by viewModel.isRefreshingUsers.collectAsStateWithLifecycle()
     val adminNotifications by viewModel.adminNotifications.collectAsStateWithLifecycle()
+    val paymentRequests by viewModel.paymentRequests.collectAsStateWithLifecycle()
+    val customerNotifications by viewModel.customerNotifications.collectAsStateWithLifecycle()
     val searchedUser by viewModel.searchedUser.collectAsStateWithLifecycle()
     val searchUserMessage by viewModel.searchUserMessage.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
@@ -910,7 +912,11 @@ private fun HarajMainShell(
     val unreadAdminAlertsCount = remember(adminAlerts, isAdmin) {
         if (isAdmin) adminAlerts.count { it.isUnread } else 0
     }
-    val totalBellBadgeCount = if (isAdmin) unreadAdminAlertsCount else unreadWelcomeCount
+    val unreadCustomerNotifsCount = remember(customerNotifications) {
+        customerNotifications.count { !it.isRead }
+    }
+    val totalBellBadgeCount = if (isAdmin) unreadAdminAlertsCount else (unreadWelcomeCount + unreadCustomerNotifsCount)
+    val handledCustomerNotifIds = remember(currentUserId) { mutableSetOf<String>() }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
@@ -1020,6 +1026,26 @@ private fun HarajMainShell(
                     AdminNotificationHelper.markHeadsUpTriggered(context, currentUserId, notif.id)
                     snackbarHostState.showSnackbar("$titleText\n$bodyText\nالوقت: $timeText")
                 }
+            }
+        }
+    }
+
+    // Live listener for customer notifications (e.g., card payment approved or rejected)
+    LaunchedEffect(currentUserId, customerNotifications) {
+        val unread = customerNotifications
+            .filter { !it.isRead && it.id.isNotBlank() && handledCustomerNotifIds.add(it.id) }
+            .sortedBy { it.effectiveCreatedAtMs() }
+        unread.forEach { notif ->
+            val key = "cust_${notif.id}"
+            if (AdminNotificationHelper.shouldTriggerHeadsUp(context, currentUserId, key)) {
+                SubscriptionNotificationHelper.showPaymentNotification(
+                    context = context,
+                    notifId = notif.id,
+                    title = notif.title.ifBlank { "إشعار من إدارة حراج الأحساء" },
+                    body = notif.body
+                )
+                AdminNotificationHelper.markHeadsUpTriggered(context, currentUserId, key)
+                snackbarHostState.showSnackbar(notif.body.ifBlank { notif.title })
             }
         }
     }
@@ -1236,7 +1262,17 @@ private fun HarajMainShell(
                                         expiresAtMillis = exp
                                     )
                                     viewModel.adminRestoreVerification(customer, chosenTier)
-                                }
+                                },
+                                paymentRequests = paymentRequests,
+                                onApprovePaymentRequest = { req ->
+                                    viewModel.approvePaymentRequest(req) {
+                                        monetization.addManualEarnings(
+                                            OwnerEarningCategory.POINTS,
+                                            req.priceSar
+                                        )
+                                    }
+                                },
+                                onRejectPaymentRequest = viewModel::rejectPaymentRequest
                             )
                         } else {
                             overlay = AppOverlay.None
@@ -1451,10 +1487,16 @@ private fun HarajMainShell(
                                 val latestUnreadIds by rememberUpdatedState(
                                     adminAlerts.filter { it.isUnread }.map { it.id }
                                 )
+                                val latestUnreadCustomerIds by rememberUpdatedState(
+                                    customerNotifications.filter { !it.isRead }.map { it.id }
+                                )
                                 DisposableEffect(isAdmin, currentUserId) {
                                     onDispose {
                                         if (isAdmin && latestUnreadIds.isNotEmpty()) {
                                             viewModel.markAllAdminNotificationsRead(latestUnreadIds)
+                                        }
+                                        if (!isAdmin && latestUnreadCustomerIds.isNotEmpty()) {
+                                            viewModel.markAllCustomerNotificationsRead(latestUnreadCustomerIds)
                                         }
                                         if (!isAdmin && unreadWelcomeCount > 0) {
                                             unreadWelcomeCount = CustomerWelcomeNotificationHelper.markWelcomeAlertsRead(
@@ -1480,6 +1522,13 @@ private fun HarajMainShell(
                                         unreadWelcomeCount = CustomerWelcomeNotificationHelper.markWelcomeAlertsRead(
                                             context,
                                             currentUserId
+                                        )
+                                    },
+                                    customerNotifications = customerNotifications,
+                                    onMarkCustomerNotifRead = { id -> viewModel.markCustomerNotificationRead(id) },
+                                    onMarkAllCustomerNotifsRead = {
+                                        viewModel.markAllCustomerNotificationsRead(
+                                            customerNotifications.filter { !it.isRead }.map { it.id }
                                         )
                                     },
                                     onOpenDrawer = { scope.launch { drawerState.open() } }
@@ -1511,6 +1560,15 @@ private fun HarajMainShell(
                                 myListings = allListings.filter { it.userId == currentUserId },
                                 isBusy = isBusy,
                                 onTopUpPoints = viewModel::topUpWallet,
+                                onSubmitCardPaymentRequest = { pack, cardHolder, cardLast4, onDone ->
+                                    viewModel.submitCardPaymentRequest(
+                                        pack = pack,
+                                        cardHolder = cardHolder,
+                                        cardLast4 = cardLast4,
+                                        userPhone = profile?.phone.orEmpty(),
+                                        onSubmitted = onDone
+                                    )
+                                },
                                 onUpdateProfile = viewModel::updateProfile,
                                 onListingClick = { item ->
                                     viewModel.selectListing(item.id)

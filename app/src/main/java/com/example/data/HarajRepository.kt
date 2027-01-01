@@ -699,13 +699,13 @@ class HarajRepository(
         }
     }
 
-    // --- Wallet Top-Up ---
+    // --- Wallet Top-Up (Rewarded Ads Only; Card payments use pending payment_requests) ---
 
     suspend fun topUpWalletPoints(amount: Long): Result<Unit> {
         var path = "users"
         return try {
             val uid = requireUserId()
-            require(amount in 1L..3000L) { "قيمة الشحن غير صالحة." }
+            require(amount in 1L..5L) { "شحن العملات عبر البطاقة يخضع لمراجعة الإدارة." }
             val userRef = db.collection("users").document(uid)
             path = userRef.path
             db.runTransaction { tx ->
@@ -1594,6 +1594,273 @@ class HarajRepository(
             throw e
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- Pending Card Payment Requests (Zero Fake Auto-Crediting) ---
+
+    suspend fun submitPaymentRequest(
+        pack: WalletPackage,
+        cardHolder: String,
+        cardLast4: String,
+        userPhone: String
+    ): Result<String> {
+        val requestId = "pay_${System.currentTimeMillis()}_${UUID.randomUUID().toString().replace("-", "").take(8)}"
+        val path = "payment_requests/$requestId"
+        return try {
+            val uid = requireUserId()
+            val cleanLast4 = cardLast4.filter { it.isDigit() }.takeLast(4)
+            require(cleanLast4.length == 4) { "رقم البطاقة غير مكتمل." }
+            require(pack.points in 1L..100000L && pack.priceSar in 1..100000) { "بيانات الباقة غير صالحة." }
+
+            val userSnap = runCatching { db.collection("users").document(uid).get().await() }.getOrNull()
+            val safeName = userSnap?.getString("name")?.takeIf { it.isNotBlank() }
+                ?: userSnap?.getString("displayName")?.takeIf { it.isNotBlank() }
+                ?: cardHolder.trim().takeIf { it.isNotBlank() }
+                ?: currentDisplayName()
+            val safeEmail = (userSnap?.getString("email")?.takeIf { it.isNotBlank() }
+                ?: auth.currentUser?.email.orEmpty()).trim().lowercase().take(160)
+            val safePhone = (userPhone.trim().ifBlank { userSnap?.getString("phone").orEmpty().trim() }).take(24)
+            val finalName = safeName.trim().take(80).ifBlank { "عضو حراج الأحساء" }
+            val safePackageLabel = pack.label.trim().take(80).ifBlank { "باقة عملات ذهبية" }
+            val nowMs = System.currentTimeMillis()
+
+            // IMPORTANT: Only last 4 digits are ever persisted — never full card number, expiry, or CVV.
+            val payload = mapOf(
+                "uid" to uid,
+                "userName" to finalName,
+                "email" to safeEmail,
+                "phone" to safePhone,
+                "packageLabel" to safePackageLabel,
+                "points" to pack.points,
+                "priceSar" to pack.priceSar.toLong(),
+                "cardLast4" to cleanLast4,
+                "status" to "pending",
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("payment_requests").document(requestId).set(payload).await()
+
+            emitPaymentRequestAdminNotification(
+                uid = uid,
+                customerName = finalName,
+                customerPhone = safePhone,
+                customerEmail = safeEmail,
+                packageLabel = safePackageLabel,
+                points = pack.points,
+                priceSar = pack.priceSar.toLong(),
+                cardLast4 = cleanLast4,
+                nowMs = nowMs
+            )
+            Result.success(requestId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun emitPaymentRequestAdminNotification(
+        uid: String,
+        customerName: String,
+        customerPhone: String,
+        customerEmail: String,
+        packageLabel: String,
+        points: Long,
+        priceSar: Long,
+        cardLast4: String,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        val notifId = "payreq_${nowMs}_${UUID.randomUUID().toString().replace("-", "").take(8)}"
+        val safeName = customerName.trim().ifBlank { customerEmail.ifBlank { "عميل" } }.take(80)
+        val safePhone = customerPhone.trim().take(24)
+        val safeEmail = customerEmail.trim().lowercase().take(160)
+        val body = "طلب شحن معلق من $safeName - $packageLabel ($points عملة ذهبية / $priceSar ر.س) - بطاقة •••• $cardLast4".take(500)
+        val payload = mapOf(
+            "userId" to uid,
+            "title" to "طلب شحن عملات ذهبية جديد 💳",
+            "body" to body,
+            "userName" to safeName,
+            "userPhone" to safePhone,
+            "userEmail" to safeEmail,
+            "timestamp" to nowMs,
+            "isRead" to false
+        )
+        try {
+            db.collection("admin_notifications").document(notifId).set(payload).await()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isOfflineOrTransientError(e)) {
+                handleFirestoreError(e, OperationType.CREATE, "admin_notifications/$notifId")
+            }
+        }
+    }
+
+    fun observePaymentRequests(): Flow<List<PaymentRequest>> =
+        db.collection("payment_requests")
+            .snapshots()
+            .map { snap ->
+                snap.documents.mapNotNull { doc ->
+                    runCatching { PaymentRequest.fromSnapshot(doc) }.getOrNull()
+                }.sortedWith(
+                    compareByDescending<PaymentRequest> { it.isPending() }
+                        .thenByDescending { it.effectiveCreatedAtMs() }
+                )
+            }
+
+    suspend fun approvePaymentRequest(request: PaymentRequest): Result<Long> {
+        val path = "payment_requests/${request.id}"
+        return try {
+            val adminUid = requireAdmin()
+            require(request.id.isNotBlank() && request.uid.isNotBlank()) { "بيانات الطلب غير مكتملة." }
+            require(request.points > 0L) { "عدد العملات غير صالح." }
+            val reqRef = db.collection("payment_requests").document(request.id)
+            val userRef = db.collection("users").document(request.uid)
+            val logRef = userRef.collection("wallet_logs")
+                .document("payok_${UUID.randomUUID().toString().replace("-", "").take(12)}")
+            val notifRef = userRef.collection("notifications")
+                .document("payok_${UUID.randomUUID().toString().replace("-", "").take(12)}")
+
+            val newBalance = db.runTransaction { tx ->
+                val reqSnap = tx.get(reqRef)
+                if (!reqSnap.exists()) {
+                    throw IllegalStateException("الطلب غير موجود.")
+                }
+                val currentStatus = reqSnap.getString("status").orEmpty()
+                if (currentStatus != "pending") {
+                    throw IllegalStateException("تمت معالجة هذا الطلب مسبقاً.")
+                }
+                val userSnap = tx.get(userRef)
+                if (!userSnap.exists()) {
+                    throw IllegalStateException("حساب العميل غير موجود.")
+                }
+                val currentPoints = userSnap.getLong("walletPoints") ?: userSnap.getLong("points") ?: 0L
+                val updatedPoints = (currentPoints + request.points).coerceAtMost(1000000L)
+
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "walletPoints" to updatedPoints,
+                        "points" to updatedPoints,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.set(
+                    logRef,
+                    mapOf(
+                        "userId" to request.uid,
+                        "title" to "اعتماد شحن ${request.packageLabel.ifBlank { "باقة عملات" }} (+${request.points} عملة ذهبية 🪙)".take(140),
+                        "delta" to request.points,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.update(
+                    reqRef,
+                    mapOf(
+                        "status" to "approved",
+                        "processedAt" to FieldValue.serverTimestamp(),
+                        "processedBy" to adminUid
+                    )
+                )
+                tx.set(
+                    notifRef,
+                    mapOf(
+                        "userId" to request.uid,
+                        "title" to "تم اعتماد طلب الشحن بنجاح 🎉",
+                        "body" to "تم اعتماد طلبك وشحن ${request.points} عملة ذهبية في محفظتك 🎉".take(500),
+                        "type" to "payment_approved",
+                        "isRead" to false,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                updatedPoints
+            }.await()
+            Result.success(newBalance)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun rejectPaymentRequest(request: PaymentRequest): Result<Unit> {
+        val path = "payment_requests/${request.id}"
+        return try {
+            val adminUid = requireAdmin()
+            require(request.id.isNotBlank() && request.uid.isNotBlank()) { "بيانات الطلب غير مكتملة." }
+            val reqRef = db.collection("payment_requests").document(request.id)
+            val userRef = db.collection("users").document(request.uid)
+            val notifRef = userRef.collection("notifications")
+                .document("payrej_${UUID.randomUUID().toString().replace("-", "").take(12)}")
+
+            db.runTransaction { tx ->
+                val reqSnap = tx.get(reqRef)
+                if (!reqSnap.exists()) {
+                    throw IllegalStateException("الطلب غير موجود.")
+                }
+                val currentStatus = reqSnap.getString("status").orEmpty()
+                if (currentStatus != "pending") {
+                    throw IllegalStateException("تمت معالجة هذا الطلب مسبقاً.")
+                }
+                tx.update(
+                    reqRef,
+                    mapOf(
+                        "status" to "rejected",
+                        "processedAt" to FieldValue.serverTimestamp(),
+                        "processedBy" to adminUid
+                    )
+                )
+                tx.set(
+                    notifRef,
+                    mapOf(
+                        "userId" to request.uid,
+                        "title" to "تعذر اعتماد طلب الشحن ❌",
+                        "body" to "تم رفض طلب شحن ${request.packageLabel.ifBlank { "باقة العملات" }} (${request.points} عملة ذهبية / ${request.priceSar} ر.س). يمكنك التواصل معنا عبر واتساب للمساعدة.".take(500),
+                        "type" to "payment_rejected",
+                        "isRead" to false,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+            }.await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- Customer Notifications ---
+
+    fun observeCustomerNotifications(userId: String): Flow<List<CustomerNotification>> =
+        db.collection("users").document(userId)
+            .collection("notifications")
+            .snapshots()
+            .map { snap ->
+                snap.documents.mapNotNull { doc ->
+                    runCatching { CustomerNotification.fromSnapshot(doc) }.getOrNull()
+                }.sortedByDescending { it.effectiveCreatedAtMs() }
+            }
+
+    suspend fun markCustomerNotificationRead(userId: String, notifId: String): Result<Unit> {
+        val path = "users/$userId/notifications/$notifId"
+        return try {
+            val uid = requireUserId()
+            if (uid != userId || notifId.isBlank()) return Result.success(Unit)
+            db.collection("users").document(userId)
+                .collection("notifications").document(notifId)
+                .update("isRead", true)
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (isOfflineOrTransientError(e)) return Result.success(Unit)
+            handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
         }
     }

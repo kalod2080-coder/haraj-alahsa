@@ -245,8 +245,8 @@ service cloud.firestore {
                            (!('subscriptionTier' in incoming()) || incoming().subscriptionTier == 'none') &&
                            (!('expiresAt' in incoming()) || incoming().expiresAt == 0))
                         ) &&
-                        (!('walletPoints' in existing()) || !('walletPoints' in incoming()) || incoming().walletPoints <= existing().walletPoints + 5000) &&
-                        (!('walletPoints' in existing()) || !('points' in incoming()) || incoming().points <= existing().walletPoints + 5000)) ||
+                        (!('walletPoints' in existing()) || !('walletPoints' in incoming()) || incoming().walletPoints <= existing().walletPoints + 5) &&
+                        (!('walletPoints' in existing()) || !('points' in incoming()) || incoming().points <= existing().walletPoints + 5)) ||
                        (isAdmin() &&
                         isValidUserProfile(incoming(), userId) &&
                         (!('userId' in existing()) || !('userId' in incoming()) || incoming().userId == existing().userId) &&
@@ -276,6 +276,25 @@ service cloud.firestore {
                          incoming().keys().hasOnly(['userId', 'title', 'delta', 'createdAt']) &&
                          isValidWalletLog(incoming(), userId);
         allow update, delete: if false;
+      }
+
+      // Customer notifications subcollection (payment approvals/rejections & system alerts)
+      match /notifications/{notifId} {
+        allow get: if isValidId(notifId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(notifId) && isAdmin() &&
+                         incoming().keys().hasAll(['userId', 'title', 'body', 'type', 'isRead', 'createdAt']) &&
+                         incoming().keys().hasOnly(['userId', 'title', 'body', 'type', 'isRead', 'createdAt']) &&
+                         incoming().userId is string && incoming().userId == userId &&
+                         incoming().title is string && incoming().title.size() >= 1 && incoming().title.size() <= 140 &&
+                         incoming().body is string && incoming().body.size() >= 1 && incoming().body.size() <= 500 &&
+                         incoming().type in ['payment_approved', 'payment_rejected', 'system'] &&
+                         incoming().isRead == false &&
+                         isValidFlexibleTimestamp(incoming().createdAt);
+        allow update: if isValidId(notifId) && isOwner(userId) &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['isRead']) &&
+                         incoming().isRead is bool;
+        allow delete: if isValidId(notifId) && (isOwner(userId) || isAdmin());
       }
     }
 
@@ -431,6 +450,37 @@ service cloud.firestore {
                          request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantUids;
         allow update, delete: if false;
       }
+    }
+
+    // --- /payment_requests/{requestId} (Pending card top-up requests approved by admin only) ---
+    match /payment_requests/{requestId} {
+      allow get: if isValidId(requestId) && (isAdmin() || (isSignedIn() && existing().uid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(requestId) && isSignedIn() &&
+                       incoming().uid is string && incoming().uid == request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       incoming().keys().hasAll(['uid', 'userName', 'email', 'phone', 'packageLabel', 'points', 'priceSar', 'cardLast4', 'status', 'createdAt']) &&
+                       incoming().keys().hasOnly(['uid', 'userName', 'email', 'phone', 'packageLabel', 'points', 'priceSar', 'cardLast4', 'status', 'createdAt']) &&
+                       incoming().userName is string && incoming().userName.size() >= 1 && incoming().userName.size() <= 80 &&
+                       incoming().email is string && incoming().email.size() <= 160 &&
+                       incoming().phone is string && incoming().phone.size() <= 24 &&
+                       incoming().packageLabel is string && incoming().packageLabel.size() >= 1 && incoming().packageLabel.size() <= 80 &&
+                       incoming().points is int && incoming().points >= 1 && incoming().points <= 100000 &&
+                       incoming().priceSar is int && incoming().priceSar >= 1 && incoming().priceSar <= 100000 &&
+                       incoming().cardLast4 is string && incoming().cardLast4.matches('^[0-9]{4}$') &&
+                       isValidFlexibleTimestamp(incoming().createdAt);
+      allow update: if isValidId(requestId) && isAdmin() &&
+                       existing().status == 'pending' &&
+                       incoming().status in ['approved', 'rejected'] &&
+                       incoming().uid == existing().uid &&
+                       incoming().points == existing().points &&
+                       incoming().priceSar == existing().priceSar &&
+                       incoming().cardLast4 == existing().cardLast4 &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'processedAt', 'processedBy']) &&
+                       (!('processedAt' in incoming()) || isValidFlexibleTimestamp(incoming().processedAt)) &&
+                       (!('processedBy' in incoming()) || (incoming().processedBy is string && incoming().processedBy == request.auth.uid));
+      allow delete: if isValidId(requestId) && isAdmin();
     }
 
     // --- /admin_notifications/{notifId} (Owner real-time alerts for customer signups/logins) ---

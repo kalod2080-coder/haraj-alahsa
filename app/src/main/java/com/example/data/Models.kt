@@ -674,3 +674,103 @@ data class ListingReport(
     val details: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null
 )
+
+@Keep
+@IgnoreExtraProperties
+data class PaymentRequest(
+    @DocumentId val id: String = "",
+    val uid: String = "",
+    val userName: String = "",
+    val email: String = "",
+    val phone: String = "",
+    val packageLabel: String = "",
+    val points: Long = 0L,
+    val priceSar: Long = 0L,
+    val cardLast4: String = "",
+    val status: String = "pending", // pending | approved | rejected
+    val processedBy: String = "",
+    val createdAt: Timestamp? = null,
+    val createdAtMillis: Long = 0L,
+    val processedAt: Timestamp? = null
+) {
+    fun isPending(): Boolean = status == "pending"
+    fun isApproved(): Boolean = status == "approved"
+    fun isRejected(): Boolean = status == "rejected"
+
+    fun effectiveCreatedAtMs(): Long {
+        if (createdAtMillis > 0L) return createdAtMillis
+        return createdAt?.toDate()?.time ?: 0L
+    }
+
+    companion object {
+        fun fromSnapshot(doc: DocumentSnapshot): PaymentRequest {
+            val data = doc.data.orEmpty()
+            val rawCreated = data["createdAt"]
+            val createdTs = rawCreated as? Timestamp
+            val createdMs = when (rawCreated) {
+                is Timestamp -> rawCreated.toDate().time
+                is Number -> rawCreated.toLong()
+                else -> 0L
+            }
+            val processedTs = data["processedAt"] as? Timestamp
+            return PaymentRequest(
+                id = doc.id,
+                uid = (data["uid"] as? String).orEmpty(),
+                userName = (data["userName"] as? String).orEmpty(),
+                email = (data["email"] as? String).orEmpty(),
+                phone = (data["phone"] as? String).orEmpty(),
+                packageLabel = (data["packageLabel"] as? String).orEmpty(),
+                points = (data["points"] as? Number)?.toLong() ?: 0L,
+                priceSar = (data["priceSar"] as? Number)?.toLong() ?: 0L,
+                cardLast4 = (data["cardLast4"] as? String).orEmpty(),
+                status = (data["status"] as? String)?.ifBlank { "pending" } ?: "pending",
+                processedBy = (data["processedBy"] as? String).orEmpty(),
+                createdAt = createdTs,
+                createdAtMillis = createdMs,
+                processedAt = processedTs
+            )
+        }
+    }
+}
+
+@Keep
+@IgnoreExtraProperties
+data class CustomerNotification(
+    @DocumentId val id: String = "",
+    val userId: String = "",
+    val title: String = "",
+    val body: String = "",
+    val type: String = "system", // payment_approved | payment_rejected | system
+    @get:PropertyName("isRead") @PropertyName("isRead") val isRead: Boolean = false,
+    val createdAt: Timestamp? = null,
+    val createdAtMillis: Long = 0L
+) {
+    fun effectiveCreatedAtMs(): Long {
+        if (createdAtMillis > 0L) return createdAtMillis
+        return createdAt?.toDate()?.time ?: 0L
+    }
+
+    companion object {
+        fun fromSnapshot(doc: DocumentSnapshot): CustomerNotification {
+            val data = doc.data.orEmpty()
+            val rawCreated = data["createdAt"]
+            val createdTs = rawCreated as? Timestamp
+            val createdMs = when (rawCreated) {
+                is Timestamp -> rawCreated.toDate().time
+                is Number -> rawCreated.toLong()
+                else -> 0L
+            }
+            return CustomerNotification(
+                id = doc.id,
+                userId = (data["userId"] as? String).orEmpty(),
+                title = (data["title"] as? String).orEmpty(),
+                body = (data["body"] as? String).orEmpty(),
+                type = (data["type"] as? String)?.ifBlank { "system" } ?: "system",
+                isRead = (data["isRead"] as? Boolean) ?: false,
+                createdAt = createdTs,
+                createdAtMillis = createdMs
+            )
+        }
+    }
+}
+
