@@ -29,6 +29,7 @@ class HarajRepository(
     private val auth: FirebaseAuth = Firebase.auth
 ) {
     companion object {
+        const val BANNED_ACCOUNT_MESSAGE = "تم حظر حسابك لمخالفة شروط استخدام حراج الأحساء"
         private const val ADMIN_NOTIF_DEDUPE_MS = 5_000L
         private val lastNotifiedByUid = mutableMapOf<String, Long>()
 
@@ -159,6 +160,13 @@ class HarajRepository(
                 (it.data?.get("isVerified") as? Boolean)
                     ?: (it.data?.get("verified") as? Boolean)
             } ?: false
+            val existingIsBanned = userSnap?.let {
+                (it.data?.get("isBanned") as? Boolean)
+                    ?: (it.data?.get("banned") as? Boolean)
+            } ?: false
+            if (existingIsBanned && !HarajAdminConfig.isAdminEmail(userEmail)) {
+                return Result.failure(IllegalStateException(BANNED_ACCOUNT_MESSAGE))
+            }
 
             val chosenName = pendingDraft.displayName.trim()
                 .ifBlank { existingName }
@@ -242,6 +250,9 @@ class HarajRepository(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            if (e.message == BANNED_ACCOUNT_MESSAGE) {
+                return Result.failure(e)
+            }
             if (isOfflineOrTransientError(e)) {
                 return Result.success(false)
             }
@@ -321,6 +332,18 @@ class HarajRepository(
             val listingRef = db.collection("listings").document(listingId)
             val userRef = db.collection("users").document(uid)
             path = listingRef.path
+
+            val callerEmail = auth.currentUser?.email?.trim()?.lowercase().orEmpty()
+            if (!HarajAdminConfig.isAdminEmail(callerEmail)) {
+                val callerSnap = runCatching { userRef.get().await() }.getOrNull()
+                val isBanned = callerSnap?.let {
+                    (it.data?.get("isBanned") as? Boolean)
+                        ?: (it.data?.get("banned") as? Boolean)
+                } ?: false
+                if (isBanned) {
+                    return Result.failure(IllegalStateException(BANNED_ACCOUNT_MESSAGE))
+                }
+            }
 
             val shouldPin = pinListing || pinPaidViaCard
             val shouldDeductPointsForPin = pinListing && !pinPaidViaCard
@@ -948,6 +971,32 @@ class HarajRepository(
         customer: UserProfile,
         tierOverride: SubscriptionTier? = null
     ): Result<Long> = adminApproveVerification(customer = customer, tierOverride = tierOverride)
+
+    suspend fun adminSetUserBanned(customer: UserProfile, banned: Boolean): Result<Unit> {
+        val targetUid = customer.effectiveUid()
+        val path = "users/$targetUid"
+        return try {
+            requireAdmin()
+            require(targetUid.isNotBlank()) { "معرّف العميل غير محدد." }
+            check(!HarajAdminConfig.isAdminEmail(customer.email)) {
+                "لا يمكن حظر حساب مالك التطبيق."
+            }
+            db.collection("users").document(targetUid)
+                .update(
+                    mapOf(
+                        "isBanned" to banned,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                .await()
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
 
     suspend fun expireSubscriptionIfNeeded(uid: String) {
         if (uid.isBlank()) return

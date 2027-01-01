@@ -38,6 +38,14 @@ service cloud.firestore {
              ];
     }
 
+    function isNotBanned() {
+      return isSignedIn() && (
+        !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+        !('isBanned' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isBanned != true
+      );
+    }
+
     function isValidTimestamp(ts) {
       return ts is timestamp && ts <= request.time;
     }
@@ -95,6 +103,7 @@ service cloud.firestore {
              (!('coverData' in data) || (data.coverData is string && data.coverData.size() <= 350000)) &&
              (!('defaultDistrict' in data) || (data.defaultDistrict is string && data.defaultDistrict.size() <= 40)) &&
              (!('isVerified' in data) || data.isVerified is bool) &&
+             (!('isBanned' in data) || data.isBanned is bool) &&
              (!('verificationStatus' in data) || data.verificationStatus in ['none', 'pending', 'approved', 'revoked']) &&
              (!('verificationPaidPoints' in data) || (data.verificationPaidPoints is int && data.verificationPaidPoints >= 0 && data.verificationPaidPoints <= 100000)) &&
              (!('verificationRequestedAt' in data) || (data.verificationRequestedAt is int && data.verificationRequestedAt >= 0)) &&
@@ -236,9 +245,10 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isValidId(userId) && isOwner(userId) &&
                        ('userId' in incoming() || 'uid' in incoming()) &&
-                       incoming().keys().hasOnly(['userId', 'uid', 'displayName', 'name', 'email', 'walletPoints', 'points', 'phone', 'bio', 'avatarData', 'coverData', 'defaultDistrict', 'isVerified', 'verificationStatus', 'verificationPaidPoints', 'verificationRequestedAt', 'subscriptionTier', 'expiresAt', 'subscriptionExpiresAt', 'createdAt', 'updatedAt', 'lastLoginAt']) &&
+                       incoming().keys().hasOnly(['userId', 'uid', 'displayName', 'name', 'email', 'walletPoints', 'points', 'phone', 'bio', 'avatarData', 'coverData', 'defaultDistrict', 'isVerified', 'isBanned', 'verificationStatus', 'verificationPaidPoints', 'verificationRequestedAt', 'subscriptionTier', 'expiresAt', 'subscriptionExpiresAt', 'createdAt', 'updatedAt', 'lastLoginAt']) &&
                        isValidUserProfile(incoming(), userId) &&
                        (!('isVerified' in incoming()) || incoming().isVerified == false) &&
+                       (!('isBanned' in incoming()) || incoming().isBanned == false) &&
                        (!('walletPoints' in incoming()) || incoming().walletPoints == 50) &&
                        (!('points' in incoming()) || incoming().points == 50);
       allow update: if isValidId(userId) && (
@@ -275,7 +285,7 @@ service cloud.firestore {
                         isValidUserProfile(incoming(), userId) &&
                         (!('userId' in existing()) || !('userId' in incoming()) || incoming().userId == existing().userId) &&
                         (!('createdAt' in existing()) || !('createdAt' in incoming()) || incoming().createdAt == existing().createdAt) &&
-                        incoming().diff(existing()).affectedKeys().hasOnly(['walletPoints', 'points', 'isVerified', 'verificationStatus', 'verificationPaidPoints', 'verificationRequestedAt', 'subscriptionTier', 'expiresAt', 'subscriptionExpiresAt', 'updatedAt', 'lastLoginAt']))
+                        incoming().diff(existing()).affectedKeys().hasOnly(['walletPoints', 'points', 'isVerified', 'isBanned', 'verificationStatus', 'verificationPaidPoints', 'verificationRequestedAt', 'subscriptionTier', 'expiresAt', 'subscriptionExpiresAt', 'updatedAt', 'lastLoginAt']))
                      );
       allow delete: if false;
 
@@ -374,7 +384,7 @@ service cloud.firestore {
     match /listings/{listingId} {
       allow get: if isValidId(listingId) && (existing().status in ['active', 'sold'] || isAdmin());
       allow list: if resource.data.status in ['active', 'sold'] || isAdmin();
-      allow create: if isValidId(listingId) && isSignedIn() &&
+      allow create: if isValidId(listingId) && isSignedIn() && isNotBanned() &&
                        incoming().userId == request.auth.uid &&
                        incoming().keys().hasAll([
                          'userId', 'sellerName', 'title', 'description', 'price',
@@ -394,7 +404,7 @@ service cloud.firestore {
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt && (
                          // Owner edits listing / status / pin state / verification sync
-                         (existing().userId == request.auth.uid &&
+                         (existing().userId == request.auth.uid && isNotBanned() &&
                           incoming().diff(existing()).affectedKeys().hasOnly([
                             'title', 'description', 'price', 'category', 'district',
                             'contactPhone', 'latitude', 'longitude', 'pinned', 'verifiedSeller', 'status',
@@ -406,7 +416,8 @@ service cloud.firestore {
                             'pinned', 'verifiedSeller', 'status', 'updatedAt'
                           ])) ||
                          // Buyer posts a reply/bid updating aggregate stats only
-                         (incoming().diff(existing()).affectedKeys().hasOnly([
+                         (isNotBanned() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
                             'highestBid', 'repliesCount', 'updatedAt'
                           ]) &&
                           incoming().highestBid >= existing().highestBid &&
@@ -423,7 +434,7 @@ service cloud.firestore {
       match /replies/{replyId} {
         allow get: if isValidId(replyId) && isSignedIn() && existing().listingId == listingId;
         allow list: if isSignedIn() && resource.data.listingId == listingId;
-        allow create: if isValidId(replyId) && isSignedIn() &&
+        allow create: if isValidId(replyId) && isSignedIn() && isNotBanned() &&
                          incoming().keys().hasAll(['listingId', 'listingOwnerId', 'userId', 'authorName', 'text', 'bidAmount', 'createdAt']) &&
                          incoming().keys().hasOnly(['listingId', 'listingOwnerId', 'userId', 'authorName', 'text', 'bidAmount', 'createdAt']) &&
                          isValidReply(incoming(), listingId) &&

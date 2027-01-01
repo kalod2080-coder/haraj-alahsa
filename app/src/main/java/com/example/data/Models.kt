@@ -377,7 +377,8 @@ data class UserProfile(
     val expiresAtMillis: Long = 0L,
     val verificationStatus: String = "none", // "none" | "pending" | "approved" | "revoked"
     val verificationPaidPoints: Long = 0L,
-    val verificationRequestedAtMillis: Long = 0L
+    val verificationRequestedAtMillis: Long = 0L,
+    @get:PropertyName("isBanned") @PropertyName("isBanned") val isBanned: Boolean = false
 ) {
     fun effectiveUid(): String = id.ifBlank { uid.ifBlank { userId } }
 
@@ -428,6 +429,7 @@ data class UserProfile(
         expiresAtMillis > 0L && nowMs >= expiresAtMillis
 
     fun effectiveVerified(nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (isBanned) return false
         if (isVerificationPending() || isVerificationRevoked()) return false
         if (isSubscriptionExpired(nowMs)) return false
         return isVerificationApproved() || verified || isVerified || isSubscriptionActive(nowMs)
@@ -478,6 +480,7 @@ data class UserProfile(
             }
             val paidPointsVal = (data["verificationPaidPoints"] as? Number)?.toLong() ?: 0L
             val (_, requestedMs) = readMillis(data["verificationRequestedAt"])
+            val bannedBool = (data["isBanned"] as? Boolean) ?: (data["banned"] as? Boolean) ?: false
             return UserProfile(
                 id = doc.id,
                 userId = (data["userId"] as? String).orEmpty().ifBlank { uidStr },
@@ -503,7 +506,8 @@ data class UserProfile(
                 expiresAtMillis = expiresMs,
                 verificationStatus = verificationStatusStr,
                 verificationPaidPoints = paidPointsVal,
-                verificationRequestedAtMillis = requestedMs
+                verificationRequestedAtMillis = requestedMs,
+                isBanned = bannedBool
             )
         }
     }

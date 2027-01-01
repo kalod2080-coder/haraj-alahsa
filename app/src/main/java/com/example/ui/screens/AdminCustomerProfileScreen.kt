@@ -69,6 +69,7 @@ import coil.compose.AsyncImage
 import com.example.core.AdminNotificationHelper
 import com.example.core.MerchantSubscription
 import com.example.core.SubscriptionTier
+import com.example.data.HarajAdminConfig
 import com.example.data.HarajConstants
 import com.example.data.Listing
 import com.example.data.UserProfile
@@ -96,7 +97,8 @@ fun AdminCustomerProfileScreen(
     onTopUpCustomer: (UserProfile) -> Unit,
     onApproveVerification: (UserProfile) -> Unit = {},
     onRevokeVerification: (UserProfile) -> Unit = {},
-    onRestoreVerification: (UserProfile) -> Unit = {}
+    onRestoreVerification: (UserProfile) -> Unit = {},
+    onToggleBan: (UserProfile) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
 
@@ -241,6 +243,20 @@ fun AdminCustomerProfileScreen(
                                     fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                                 )
+                            }
+                            if (customer.isBanned) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = Color(0xFFFEE2E2)
+                                ) {
+                                    Text(
+                                        text = "حساب محظور 🚫",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color(0xFFB91C1C),
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -575,6 +591,28 @@ fun AdminCustomerProfileScreen(
                             Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text("شحن أو تعديل العملات الذهبية للمحفظة 🪙", fontWeight = FontWeight.Bold)
+                        }
+
+                        if (!HarajAdminConfig.isAdminEmail(customer.email)) {
+                            Button(
+                                onClick = { onToggleBan(customer) },
+                                enabled = !isBusy,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (customer.isBanned) HarajPriceGreenSoft else Color(0xFFFEE2E2),
+                                    contentColor = if (customer.isBanned) Color(0xFF0B4F32) else Color(0xFFB91C1C)
+                                ),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("admin_profile_ban_button")
+                            ) {
+                                Text(
+                                    text = if (customer.isBanned) "فك حظر الحساب وإعادته للخدمة ✅" else "حظر الحساب ومنعه من الدخول والنشر 🚫",
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }

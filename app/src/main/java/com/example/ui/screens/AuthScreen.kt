@@ -80,6 +80,7 @@ import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
 import com.example.core.CustomerWelcomeNotificationHelper
+import com.example.core.getConfiguredFirestore
 import com.example.core.onGoogleSignInClicked
 import com.example.data.HarajRepository
 import com.example.data.PendingProfileDraft
@@ -99,7 +100,6 @@ import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.auth.UserProfileChangeRequest
 import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -200,14 +200,20 @@ fun AuthScreen(
                 scope.launch {
                     try {
                         Firebase.auth.signInWithEmailAndPassword(email, loginPassword).await()
-                        val db = FirebaseFirestore.getInstance()
-                        withTimeoutOrNull(8000L) {
+                        val db = getConfiguredFirestore(context)
+                        val ensureRes = withTimeoutOrNull(8000L) {
                             HarajRepository(db).ensureProfileAndSeedMarketplace(
                                 PendingProfileDraft(
                                     displayName = Firebase.auth.currentUser?.displayName.orEmpty(),
                                     phone = ""
                                 )
                             )
+                        }
+                        if (ensureRes?.exceptionOrNull()?.message == HarajRepository.BANNED_ACCOUNT_MESSAGE) {
+                            runCatching { Firebase.auth.signOut() }
+                            isLoading = false
+                            errorMessage = HarajRepository.BANNED_ACCOUNT_MESSAGE
+                            return@launch
                         }
                         isLoading = false
                         onAuthSuccess()
@@ -265,7 +271,7 @@ fun AuthScreen(
                                 ).await()
                             }
                         }
-                        val db = FirebaseFirestore.getInstance()
+                        val db = getConfiguredFirestore(context)
                         withTimeoutOrNull(8000L) {
                             HarajRepository(db).ensureProfileAndSeedMarketplace(draft)
                         }
@@ -319,11 +325,17 @@ fun AuthScreen(
             credentialManager = credentialManager,
             onAuthSuccess = {
                 scope.launch {
-                    withTimeoutOrNull(8000L) {
+                    val ensureRes = withTimeoutOrNull(8000L) {
                         runCatching {
-                            val db = FirebaseFirestore.getInstance()
+                            val db = getConfiguredFirestore(context)
                             HarajRepository(db).ensureProfileAndSeedMarketplace(draft)
-                        }
+                        }.getOrNull()
+                    }
+                    if (ensureRes?.exceptionOrNull()?.message == HarajRepository.BANNED_ACCOUNT_MESSAGE) {
+                        runCatching { Firebase.auth.signOut() }
+                        isLoading = false
+                        errorMessage = HarajRepository.BANNED_ACCOUNT_MESSAGE
+                        return@launch
                     }
                     isLoading = false
                     onAuthSuccess()

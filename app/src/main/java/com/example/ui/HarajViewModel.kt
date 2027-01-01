@@ -1254,6 +1254,29 @@ class HarajViewModel(
         }
     }
 
+    fun adminToggleUserBan(customer: UserProfile, onDone: (Boolean) -> Unit = {}) {
+        val nextBanned = !customer.isBanned
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.adminSetUserBanned(customer, nextBanned)
+                .onSuccess {
+                    _manualUsers.value = _manualUsers.value?.map { u ->
+                        if (u.effectiveUid() == customer.effectiveUid()) u.copy(isBanned = nextBanned) else u
+                    }
+                    _events.tryEmit(
+                        if (nextBanned) "تم حظر حساب ${customer.effectiveName()} 🚫"
+                        else "تم فك الحظر عن حساب ${customer.effectiveName()} ✅"
+                    )
+                    onDone(true)
+                }
+                .onFailure { e ->
+                    _events.tryEmit(e.localizedMessage ?: "تعذر تحديث حالة حظر الحساب.")
+                    onDone(false)
+                }
+            _isBusy.value = false
+        }
+    }
+
     fun adminTogglePinListing(listing: Listing) {
         viewModelScope.launch {
             _isBusy.value = true

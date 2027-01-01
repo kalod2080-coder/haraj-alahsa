@@ -39,6 +39,9 @@ import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Forum
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Notifications
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -216,6 +219,7 @@ private fun HarajAppRoot(
     var pendingDraft by remember { mutableStateOf(PendingProfileDraft()) }
     var showAuthOverlay by remember { mutableStateOf(false) }
     var authPromptMessage by remember { mutableStateOf<String?>(null) }
+    var bannedNoticeMessage by remember { mutableStateOf<String?>(null) }
 
     val rootContext = LocalContext.current
     val startupNotifPermissionLauncher = rememberLauncherForActivityResult(
@@ -241,6 +245,37 @@ private fun HarajAppRoot(
         }
         Firebase.auth.addAuthStateListener(listener)
         onDispose { Firebase.auth.removeAuthStateListener(listener) }
+    }
+
+    bannedNoticeMessage?.let { banMsg ->
+        AlertDialog(
+            onDismissRequest = { bannedNoticeMessage = null },
+            title = {
+                Text(
+                    text = "تم حظر الحساب 🚫",
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFB91C1C)
+                )
+            },
+            text = {
+                Text(
+                    text = banMsg,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = { bannedNoticeMessage = null },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFFB91C1C),
+                        contentColor = Color.White
+                    ),
+                    modifier = Modifier.testTag("banned_account_dialog_ok")
+                ) {
+                    Text("حسناً", fontWeight = FontWeight.Bold)
+                }
+            }
+        )
     }
 
     val user = currentUser
@@ -277,7 +312,11 @@ private fun HarajAppRoot(
                 initialDraft = pendingDraft,
                 themeMode = themeMode,
                 onChangeTheme = onChangeTheme,
-                onDraftConsumed = { pendingDraft = PendingProfileDraft() }
+                onDraftConsumed = { pendingDraft = PendingProfileDraft() },
+                onBannedDetected = { msg ->
+                    showAuthOverlay = false
+                    bannedNoticeMessage = msg
+                }
             )
         }
     }
@@ -661,7 +700,8 @@ private fun HarajMainShell(
     initialDraft: PendingProfileDraft,
     themeMode: AppThemeMode,
     onChangeTheme: (AppThemeMode) -> Unit,
-    onDraftConsumed: () -> Unit
+    onDraftConsumed: () -> Unit,
+    onBannedDetected: (String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -745,6 +785,13 @@ private fun HarajMainShell(
     var showBannerBookingDialog by remember { mutableStateOf(false) }
     var pendingDirectPinCallback by remember { mutableStateOf<(() -> Unit)?>(null) }
     var pendingCommissionClearedCallback by remember { mutableStateOf<(() -> Unit)?>(null) }
+
+    LaunchedEffect(currentUserId, isAdmin, profile?.isBanned) {
+        if (!isAdmin && profile?.isBanned == true) {
+            performSignOut(credentialManager, scope)
+            onBannedDetected(HarajRepository.BANNED_ACCOUNT_MESSAGE)
+        }
+    }
 
     val billingManager = remember(context, currentUserId) {
         GooglePlayBillingManager(
@@ -1417,6 +1464,7 @@ private fun HarajMainShell(
                                     )
                                     viewModel.adminRestoreVerification(customer, chosenTier)
                                 },
+                                onToggleUserBan = viewModel::adminToggleUserBan,
                                 paymentRequests = paymentRequests,
                                 onApprovePaymentRequest = { req ->
                                     viewModel.approvePaymentRequest(req) {

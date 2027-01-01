@@ -163,6 +163,7 @@ fun AdminPanelScreen(
     onApproveCustomerVerification: (UserProfile) -> Unit = {},
     onRevokeCustomerVerification: (UserProfile) -> Unit = {},
     onRestoreCustomerVerification: (UserProfile) -> Unit = {},
+    onToggleUserBan: (UserProfile) -> Unit = {},
     paymentRequests: List<PaymentRequest> = emptyList(),
     onApprovePaymentRequest: (PaymentRequest) -> Unit = {},
     onRejectPaymentRequest: (PaymentRequest) -> Unit = {},
@@ -192,7 +193,8 @@ fun AdminPanelScreen(
             },
             onApproveVerification = onApproveCustomerVerification,
             onRevokeVerification = onRevokeCustomerVerification,
-            onRestoreVerification = onRestoreCustomerVerification
+            onRestoreVerification = onRestoreCustomerVerification,
+            onToggleBan = onToggleUserBan
         )
         return
     }
@@ -317,7 +319,9 @@ fun AdminPanelScreen(
                 isBusy = isBusy,
                 onApproveVerification = onApproveCustomerVerification,
                 onRevokeVerification = onRevokeCustomerVerification,
-                onRestoreVerification = onRestoreCustomerVerification
+                onRestoreVerification = onRestoreCustomerVerification,
+                onStartDirectChat = onStartDirectChatWithCustomer,
+                onToggleBan = onToggleUserBan
             )
             1 -> AdminBannersSection(
                 banners = banners,

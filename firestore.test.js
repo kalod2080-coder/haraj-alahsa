@@ -422,3 +422,59 @@ test("Unified users profile fields and admin_notifications real-time rules", asy
     })
   );
 });
+
+test("Admin can ban and unban users; banned users cannot self-unban or publish listings", async () => {
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@example.com" }).firestore();
+  const adminDb = testEnv.authenticatedContext("admin_1", { email: "kalod2080@gmail.com" }).firestore();
+  const ts = new Date(Date.now() - 2000);
+
+  await assertSucceeds(
+    bobDb.collection("users").doc(BOB_UID).set({
+      uid: BOB_UID,
+      userId: BOB_UID,
+      name: "سالم",
+      displayName: "سالم",
+      email: "bob@example.com",
+      walletPoints: 50,
+      points: 50,
+      isVerified: false,
+      isBanned: false,
+      createdAt: ts,
+      updatedAt: ts,
+    })
+  );
+
+  // Admin bans Bob
+  await assertSucceeds(
+    adminDb.collection("users").doc(BOB_UID).update({
+      isBanned: true,
+      updatedAt: new Date(Date.now() - 1000),
+    })
+  );
+
+  // Bob cannot unban himself
+  await assertFails(
+    bobDb.collection("users").doc(BOB_UID).update({
+      isBanned: false,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Banned Bob cannot create a new listing
+  await assertFails(
+    bobDb.collection("listings").doc("ad_bob_banned").set(validListingPayload(BOB_UID))
+  );
+
+  // Admin unbans Bob
+  await assertSucceeds(
+    adminDb.collection("users").doc(BOB_UID).update({
+      isBanned: false,
+      updatedAt: new Date(Date.now() - 500),
+    })
+  );
+
+  // Unbanned Bob can create a listing again
+  await assertSucceeds(
+    bobDb.collection("listings").doc("ad_bob_unbanned").set(validListingPayload(BOB_UID))
+  );
+});

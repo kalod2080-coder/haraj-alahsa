@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -26,19 +27,16 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Chat
-import androidx.compose.material.icons.filled.Email
+import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -47,6 +45,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +56,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -67,6 +68,7 @@ import com.example.core.AdminCustomerAlert
 import com.example.core.AdminNotificationHelper
 import com.example.core.MerchantSubscription
 import com.example.core.SubscriptionTier
+import com.example.data.HarajAdminConfig
 import com.example.data.UserProfile
 import com.example.ui.components.SubscriptionCountdownCompact
 import com.example.ui.theme.HarajBlue
@@ -97,7 +99,9 @@ fun AdminCustomersSection(
     isBusy: Boolean = false,
     onApproveVerification: (UserProfile) -> Unit = {},
     onRevokeVerification: (UserProfile) -> Unit = {},
-    onRestoreVerification: (UserProfile) -> Unit = {}
+    onRestoreVerification: (UserProfile) -> Unit = {},
+    onStartDirectChat: (UserProfile) -> Unit = {},
+    onToggleBan: (UserProfile) -> Unit = {}
 ) {
     val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
@@ -572,10 +576,12 @@ fun AdminCustomersSection(
                             Toast.makeText(context, "تعذر فتح واتساب.", Toast.LENGTH_SHORT).show()
                         }
                     },
+                    onStartDirectChat = { onStartDirectChat(customer) },
                     onTopUpClick = { onTopUpCustomerClick(customer) },
                     onApproveVerification = { onApproveVerification(customer) },
                     onRevokeVerification = { onRevokeVerification(customer) },
                     onRestoreVerification = { onRestoreVerification(customer) },
+                    onToggleBan = { onToggleBan(customer) },
                     onCardClick = { onCustomerClick(customer) }
                 )
             }
@@ -590,30 +596,32 @@ private fun CustomerAdminCard(
     isBusy: Boolean = false,
     onCall: (String) -> Unit,
     onWhatsApp: (String, String) -> Unit,
+    onStartDirectChat: () -> Unit,
     onTopUpClick: () -> Unit,
     onApproveVerification: () -> Unit = {},
     onRevokeVerification: () -> Unit = {},
     onRestoreVerification: () -> Unit = {},
+    onToggleBan: () -> Unit = {},
     onCardClick: () -> Unit
 ) {
     val cleanName = customer.effectiveName()
     val cleanPhone = customer.phone.trim()
     val customerUid = customer.effectiveUid()
     val createdMs = customer.effectiveCreatedAtMs().takeIf { it > 0L } ?: customer.effectiveLastLoginMs()
-    val lastLoginMs = customer.effectiveLastLoginMs()
     val isNewToday = AdminNotificationHelper.isSameLocalDay(createdMs)
-    val lastLoginText = if (lastLoginMs > 0L) {
-        AdminNotificationHelper.formatDateTime(lastLoginMs)
-    } else {
-        "غير متوفر"
-    }
+    val isAdminAccount = HarajAdminConfig.isAdminEmail(customer.email)
+    val isBanned = customer.isBanned
 
     val nowMs = System.currentTimeMillis()
-    val isPending = customer.isVerificationPending() ||
-        (!customer.isVerificationApproved() && !customer.isVerificationRevoked() && localSubscription?.isPending() == true)
-    val isRevoked = customer.isVerificationRevoked() ||
-        (!customer.isVerificationApproved() && !customer.isVerificationPending() && localSubscription?.isRevoked() == true)
-    val isVerifiedCustomer = !isPending && !isRevoked &&
+    val isPending = !isBanned && (
+        customer.isVerificationPending() ||
+            (!customer.isVerificationApproved() && !customer.isVerificationRevoked() && localSubscription?.isPending() == true)
+        )
+    val isRevoked = !isBanned && (
+        customer.isVerificationRevoked() ||
+            (!customer.isVerificationApproved() && !customer.isVerificationPending() && localSubscription?.isRevoked() == true)
+        )
+    val isVerifiedCustomer = !isBanned && !isPending && !isRevoked &&
         (customer.effectiveVerified(nowMs) || localSubscription?.isActive(nowMs) == true)
     val requestedTier = customer.requestedSubscriptionTier()
         .takeIf { it != SubscriptionTier.NONE }
@@ -623,17 +631,36 @@ private fun CustomerAdminCard(
         ?: localSubscription?.paidPoints?.takeIf { it > 0L }
         ?: requestedTier.pointsCost
 
+    val cardTier = customer.effectiveSubscriptionTier(nowMs)
+        .takeIf { it != SubscriptionTier.NONE }
+        ?: localSubscription?.takeIf { it.isActive(nowMs) }?.tier
+        ?: SubscriptionTier.NONE
+    val cardExpiresAt = maxOf(
+        customer.expiresAtMillis.takeIf { it > nowMs } ?: 0L,
+        localSubscription?.takeIf { it.isActive(nowMs) }?.expiresAtMillis ?: 0L
+    )
+
+    val avatarBitmap = remember(customer.avatarData) {
+        if (customer.avatarData.isNotBlank()) decodeBase64Bitmap(customer.avatarData) else null
+    }
+
+    val contactLine = "${cleanPhone.ifBlank { "بدون جوال" }} • ${customer.email.ifBlank { "بدون بريد" }}"
+
+    val cardContainerColor = if (isBanned) Color(0xFFFEF2F2) else Color.White
+    val cardBorder = BorderStroke(
+        width = if (isBanned || isPending || isNewToday) 1.2.dp else 0.8.dp,
+        color = when {
+            isBanned -> Color(0xFFEF4444)
+            isPending -> HarajPinnedAmber
+            isNewToday -> HarajPriceGreen.copy(alpha = 0.65f)
+            else -> HarajDivider
+        }
+    )
+
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = Color.White,
-        border = BorderStroke(
-            width = if (isPending || isNewToday) 1.4.dp else 0.8.dp,
-            color = when {
-                isPending -> HarajPinnedAmber
-                isNewToday -> HarajPriceGreen.copy(alpha = 0.65f)
-                else -> HarajDivider
-            }
-        ),
+        color = cardContainerColor,
+        border = cardBorder,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
@@ -641,38 +668,62 @@ private fun CustomerAdminCard(
             .testTag("admin_customer_card_$customerUid")
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            // Top Row: Avatar + Name + Points pill
+            // Row 1: Customer Identity + Coins Badge + 1-line Phone & Email
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
-                        .background(if (isNewToday) HarajPriceGreenSoft else HarajBlueSoft),
+                        .background(
+                            when {
+                                isBanned -> Color(0xFFFEE2E2)
+                                isNewToday -> HarajPriceGreenSoft
+                                else -> HarajBlueSoft
+                            }
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = cleanName.take(1),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isNewToday) HarajPriceGreen else HarajBlue
-                    )
+                    if (avatarBitmap != null) {
+                        Image(
+                            bitmap = avatarBitmap.asImageBitmap(),
+                            contentDescription = cleanName,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    } else {
+                        Text(
+                            text = cleanName.take(1),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = when {
+                                isBanned -> Color(0xFFB91C1C)
+                                isNewToday -> HarajPriceGreen
+                                else -> HarajBlue
+                            }
+                        )
+                    }
                 }
-                Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
+
+                Spacer(Modifier.width(9.dp))
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             text = cleanName,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = HarajTextPrimary,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (isBanned) Color(0xFF991B1B) else HarajTextPrimary,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -683,319 +734,361 @@ private fun CustomerAdminCard(
                                 imageVector = Icons.Filled.Verified,
                                 contentDescription = "عضو موثق",
                                 tint = HarajPriceGreen,
-                                modifier = Modifier.size(17.dp)
+                                modifier = Modifier.size(15.dp)
                             )
                         }
-                        if (isPending) {
+                        if (isBanned) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = Color(0xFFFEE2E2),
+                                border = BorderStroke(0.6.dp, Color(0xFFEF4444))
+                            ) {
+                                Text(
+                                    text = "حساب محظور 🚫",
+                                    fontSize = 9.5.sp,
+                                    color = Color(0xFFB91C1C),
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
+                                )
+                            }
+                        } else if (isPending) {
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
                                 color = HarajPinnedSoft
                             ) {
                                 Text(
                                     text = "قيد المراجعة ⏳",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    fontSize = 9.5.sp,
                                     color = HarajPinnedAmber,
                                     fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                 )
                             }
-                        } else if (isRevoked) {
-                            Surface(
-                                shape = RoundedCornerShape(6.dp),
-                                color = MaterialTheme.colorScheme.errorContainer
-                            ) {
-                                Text(
-                                    text = "موقوف 🚫",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.error,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                )
-                            }
-                        }
-                        if (isNewToday) {
+                        } else if (isNewToday) {
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
                                 color = HarajPriceGreenSoft
                             ) {
                                 Text(
-                                    text = "جديد اليوم",
-                                    style = MaterialTheme.typography.labelSmall,
+                                    text = "جديد",
+                                    fontSize = 9.5.sp,
                                     color = HarajPriceGreen,
                                     fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp)
                                 )
                             }
                         }
+                        if (customer.defaultDistrict.isNotBlank()) {
+                            Text(
+                                text = "• ${customer.defaultDistrict}",
+                                fontSize = 10.sp,
+                                color = HarajTextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                    if (customer.defaultDistrict.isNotBlank()) {
-                        Text(
-                            text = "الأحساء - ${customer.defaultDistrict}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = HarajTextSecondary
-                        )
-                    }
-                }
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = HarajPriceGreenSoft
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.AccountBalanceWallet,
-                            contentDescription = null,
-                            tint = HarajPriceGreen,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            text = "${customer.effectivePoints()} عملة 🪙",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = HarajPriceGreen,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
 
-            HorizontalDivider(color = HarajDivider, thickness = 0.6.dp)
-
-            // Contact & Timestamp Details
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(Icons.Filled.Phone, contentDescription = null, tint = HarajBlue, modifier = Modifier.size(15.dp))
                     Text(
-                        text = if (cleanPhone.isNotBlank()) cleanPhone else "رقم الجوال غير مسجل",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = if (cleanPhone.isNotBlank()) HarajTextPrimary else HarajTextSecondary,
-                        fontWeight = if (cleanPhone.isNotBlank()) FontWeight.SemiBold else FontWeight.Normal
-                    )
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Icon(Icons.Filled.Email, contentDescription = null, tint = HarajTextSecondary, modifier = Modifier.size(15.dp))
-                    Text(
-                        text = customer.email.ifBlank { "بدون بريد إلكتروني" },
-                        style = MaterialTheme.typography.bodySmall,
+                        text = contactLine,
+                        fontSize = 11.sp,
                         color = HarajTextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                Spacer(Modifier.width(6.dp))
+
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = HarajPriceGreenSoft
                 ) {
-                    Icon(Icons.Filled.Schedule, contentDescription = null, tint = HarajPinnedAmber, modifier = Modifier.size(15.dp))
                     Text(
-                        text = "آخر دخول: $lastLoginText • اضغط لفتح الملف والمراسلة",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = HarajTextSecondary,
-                        fontWeight = FontWeight.Medium
+                        text = "${customer.effectivePoints()} 🪙",
+                        fontSize = 11.5.sp,
+                        color = Color(0xFF0B4F32),
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
                     )
                 }
             }
 
-            val nowBannerMs = System.currentTimeMillis()
-            val cardTier = customer.effectiveSubscriptionTier(nowBannerMs)
-                .takeIf { it != SubscriptionTier.NONE }
-                ?: localSubscription?.takeIf { it.isActive(nowBannerMs) }?.tier
-                ?: SubscriptionTier.NONE
-            val cardExpiresAt = maxOf(
-                customer.expiresAtMillis.takeIf { it > nowBannerMs } ?: 0L,
-                localSubscription?.takeIf { it.isActive(nowBannerMs) }?.expiresAtMillis ?: 0L
-            )
-            if (isPending) {
-                Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = HarajPinnedSoft,
-                    border = BorderStroke(1.dp, HarajPinnedAmber),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "طلب توثيق واشتراك جديد • ${requestedTier.titleAr}",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = HarajTextPrimary,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "تم خصم وسداد $paidPoints عملة ذهبية من محفظة العميل ✅ بانتظار اعتمادك.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color(0xFF0B4F32),
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Button(
-                                onClick = onApproveVerification,
-                                enabled = !isBusy,
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = HarajPriceGreen,
-                                    contentColor = Color.White
-                                ),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .weight(1.3f)
-                                    .height(48.dp)
-                                    .testTag("admin_approve_verif_$customerUid")
+            // Row 2: Compact Subscription Status/Countdown + 3 Circular Quick-Contact Icons
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Box(modifier = Modifier.weight(1f)) {
+                    when {
+                        isBanned -> {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color(0xFFFEE2E2)
                             ) {
-                                Text("اعتماد وتفعيل التوثيق ✅", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                                Text(
+                                    text = "ممنوع من الدخول والنشر 🚫",
+                                    fontSize = 10.5.sp,
+                                    color = Color(0xFFB91C1C),
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
                             }
-                            OutlinedButton(
-                                onClick = onRevokeVerification,
-                                enabled = !isBusy,
-                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier
-                                    .weight(0.9f)
-                                    .height(48.dp)
-                                    .testTag("admin_reject_verif_$customerUid")
+                        }
+                        isPending -> {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = HarajPinnedSoft
                             ) {
-                                Text("استبعاد 🚫", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                                Text(
+                                    text = "طلب ${requestedTier.titleAr} • $paidPoints 🪙",
+                                    fontSize = 10.5.sp,
+                                    color = Color(0xFF92400E),
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        isVerifiedCustomer && cardTier != SubscriptionTier.NONE && cardExpiresAt > nowMs -> {
+                            SubscriptionCountdownCompact(
+                                tier = cardTier,
+                                expiresAtMillis = cardExpiresAt
+                            )
+                        }
+                        isVerifiedCustomer -> {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = HarajPriceGreenSoft
+                            ) {
+                                Text(
+                                    text = "موثق ✓",
+                                    fontSize = 10.5.sp,
+                                    color = Color(0xFF0B4F32),
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        isRevoked -> {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color(0xFFF1F5F9)
+                            ) {
+                                Text(
+                                    text = "التوثيق موقوف",
+                                    fontSize = 10.5.sp,
+                                    color = HarajTextSecondary,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                        else -> {
+                            Surface(
+                                shape = RoundedCornerShape(8.dp),
+                                color = Color(0xFFF8FAFC)
+                            ) {
+                                Text(
+                                    text = "عضو غير مشترك",
+                                    fontSize = 10.5.sp,
+                                    color = HarajTextSecondary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
                             }
                         }
                     }
                 }
-            } else if (isVerifiedCustomer) {
-                if (cardTier != SubscriptionTier.NONE && cardExpiresAt > nowBannerMs) {
-                    SubscriptionCountdownCompact(
-                        tier = cardTier,
-                        expiresAtMillis = cardExpiresAt
-                    )
-                }
+
+                // 3 Small Circular Quick-Contact Icons (Call, WhatsApp, Chat)
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    OutlinedButton(
-                        onClick = onRevokeVerification,
-                        enabled = !isBusy,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                        shape = RoundedCornerShape(10.dp),
+                    val hasPhone = cleanPhone.isNotBlank()
+                    Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("admin_revoke_verif_$customerUid")
+                            .minimumInteractiveComponentSize()
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(if (hasPhone) HarajBlueSoft else Color(0xFFF1F5F9))
+                            .clickable(enabled = hasPhone) { onCall(cleanPhone) }
+                            .testTag("admin_call_customer_$customerUid"),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text("استبعاد / إيقاف التوثيق 🚫", fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
+                        Icon(
+                            imageVector = Icons.Filled.Call,
+                            contentDescription = "اتصال",
+                            tint = if (hasPhone) HarajBlue else HarajTextSecondary.copy(alpha = 0.4f),
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
-                    OutlinedButton(
-                        onClick = onRestoreVerification,
-                        enabled = !isBusy,
-                        border = BorderStroke(1.dp, HarajPriceGreen),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = HarajPriceGreen),
-                        shape = RoundedCornerShape(10.dp),
+
+                    Box(
                         modifier = Modifier
-                            .weight(0.85f)
-                            .height(48.dp)
-                            .testTag("admin_renew_verif_$customerUid")
+                            .minimumInteractiveComponentSize()
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(if (hasPhone) Color(0xFFE6F9ED) else Color(0xFFF1F5F9))
+                            .clickable(enabled = hasPhone) { onWhatsApp(cleanPhone, cleanName) }
+                            .testTag("admin_wa_customer_$customerUid"),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text("تجديد 30 ي 🔄", fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
+                        Icon(
+                            imageVector = Icons.Filled.Chat,
+                            contentDescription = "واتساب",
+                            tint = if (hasPhone) HarajWhatsApp else HarajTextSecondary.copy(alpha = 0.4f),
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
-                }
-            } else {
-                OutlinedButton(
-                    onClick = onRestoreVerification,
-                    enabled = !isBusy,
-                    border = BorderStroke(1.dp, HarajPriceGreen),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = HarajPriceGreenSoft.copy(alpha = 0.45f),
-                        contentColor = Color(0xFF0B4F32)
-                    ),
-                    shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("admin_restore_verif_$customerUid")
-                ) {
-                    Text(
-                        text = if (isRevoked) "إرجاع / تجديد التوثيق 🔄" else "تفعيل التوثيق 30 يوماً ✅",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp,
-                        maxLines = 1
-                    )
+
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(HarajPriceGreenSoft)
+                            .clickable { onStartDirectChat() }
+                            .testTag("admin_chat_customer_$customerUid"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Forum,
+                            contentDescription = "مراسلة",
+                            tint = Color(0xFF0B4F32),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
 
-            // Quick Call, WhatsApp & Top-Up Actions
+            // Row 3: Unified 36dp Admin Action Buttons Row
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                val verifyActionLabel = when {
+                    isPending -> "اعتماد ✅"
+                    isVerifiedCustomer -> "إيقاف ✓"
+                    else -> "توثيق ✓"
+                }
+                val verifyActionTag = when {
+                    isPending -> "admin_approve_verif_$customerUid"
+                    isVerifiedCustomer -> "admin_revoke_verif_$customerUid"
+                    else -> "admin_restore_verif_$customerUid"
+                }
                 Button(
-                    onClick = { onCall(cleanPhone) },
-                    enabled = cleanPhone.isNotBlank(),
+                    onClick = {
+                        when {
+                            isPending -> onApproveVerification()
+                            isVerifiedCustomer -> onRevokeVerification()
+                            else -> onRestoreVerification()
+                        }
+                    },
+                    enabled = !isBusy && !isBanned,
+                    shape = RoundedCornerShape(9.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = HarajBlue,
-                        contentColor = Color.White,
-                        disabledContainerColor = HarajDivider,
+                        containerColor = if (isVerifiedCustomer) HarajBlueSoft else HarajPriceGreenSoft,
+                        contentColor = if (isVerifiedCustomer) HarajBlueDark else Color(0xFF0B4F32),
+                        disabledContainerColor = Color(0xFFF1F5F9),
                         disabledContentColor = HarajTextSecondary
                     ),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
-                        .testTag("admin_call_customer_$customerUid")
+                        .height(36.dp)
+                        .testTag(verifyActionTag)
                 ) {
-                    Icon(Icons.Filled.Call, contentDescription = "اتصال", modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("اتصال", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(
+                        text = verifyActionLabel,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
-                Button(
-                    onClick = { onWhatsApp(cleanPhone, cleanName) },
-                    enabled = cleanPhone.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = HarajWhatsApp,
-                        contentColor = Color.White,
-                        disabledContainerColor = HarajDivider,
+                OutlinedButton(
+                    onClick = onRestoreVerification,
+                    enabled = !isBusy && !isBanned,
+                    shape = RoundedCornerShape(9.dp),
+                    border = BorderStroke(0.8.dp, if (isBanned) HarajDivider else HarajBlue.copy(alpha = 0.6f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = HarajBlueDark,
                         disabledContentColor = HarajTextSecondary
                     ),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
-                        .testTag("admin_wa_customer_$customerUid")
+                        .height(36.dp)
+                        .testTag("admin_renew_verif_$customerUid")
                 ) {
-                    Icon(Icons.Filled.Chat, contentDescription = "واتساب", modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("واتساب", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(
+                        text = "تجديد 30ي",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 OutlinedButton(
                     onClick = onTopUpClick,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, HarajPriceGreen),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = HarajPriceGreen),
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    enabled = !isBusy,
+                    shape = RoundedCornerShape(9.dp),
+                    border = BorderStroke(0.8.dp, HarajPriceGreen.copy(alpha = 0.7f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF0B4F32)),
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
                     modifier = Modifier
                         .weight(1f)
-                        .height(48.dp)
+                        .height(36.dp)
                         .testTag("admin_topup_customer_$customerUid")
                 ) {
-                    Icon(Icons.Filled.AccountBalanceWallet, contentDescription = "شحن", modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("شحن", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(
+                        text = "شحن 🪙",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Button(
+                    onClick = onToggleBan,
+                    enabled = !isBusy && !isAdminAccount,
+                    shape = RoundedCornerShape(9.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isBanned) HarajPriceGreenSoft else Color(0xFFFEE2E2),
+                        contentColor = if (isBanned) Color(0xFF0B4F32) else Color(0xFFB91C1C),
+                        disabledContainerColor = Color(0xFFF1F5F9),
+                        disabledContentColor = HarajTextSecondary
+                    ),
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(36.dp)
+                        .testTag("admin_ban_customer_$customerUid")
+                ) {
+                    Text(
+                        text = if (isBanned) "فك الحظر ✅" else "حظر 🚫",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
