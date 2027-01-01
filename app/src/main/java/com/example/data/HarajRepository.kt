@@ -1,6 +1,8 @@
 package com.example.data
 
 import com.example.core.OperationType
+import com.example.core.SUBSCRIPTION_DURATION_MS
+import com.example.core.SubscriptionTier
 import com.example.core.handleFirestoreError
 import com.example.core.isOfflineOrTransientError
 import com.google.firebase.Firebase
@@ -10,6 +12,7 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreException
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
@@ -302,7 +305,8 @@ class HarajRepository(
         latitude: Double,
         longitude: Double,
         pinListing: Boolean,
-        commissionPledged: Boolean
+        commissionPledged: Boolean,
+        verifiedSeller: Boolean = false
     ): Result<String> {
         var path = "listings"
         return try {
@@ -335,6 +339,7 @@ class HarajRepository(
                 "longitude" to longitude,
                 "pinned" to pinListing,
                 "commissionPledged" to true,
+                "verifiedSeller" to verifiedSeller,
                 "status" to "active",
                 "highestBid" to 0L,
                 "repliesCount" to 0L,
@@ -376,7 +381,36 @@ class HarajRepository(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    if (isOfflineOrTransientError(e)) {
+                    val isPerm = e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+                    if (isPerm && payload.containsKey("verifiedSeller")) {
+                        payload.remove("verifiedSeller")
+                        db.runTransaction { tx ->
+                            val userSnap = tx.get(userRef)
+                            val currentPoints = userSnap.getLong("walletPoints") ?: 0L
+                            if (currentPoints < PIN_COST_POINTS) {
+                                throw IllegalStateException("رصيد محفظتك غير كافٍ لتثبيت الإعلان (المطلوب 15 نقطة).")
+                            }
+                            tx.update(
+                                userRef,
+                                mapOf(
+                                    "walletPoints" to (currentPoints - PIN_COST_POINTS),
+                                    "points" to (currentPoints - PIN_COST_POINTS),
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            )
+                            val logRef = userRef.collection("wallet_logs").document("pin_$listingId")
+                            tx.set(
+                                logRef,
+                                mapOf(
+                                    "userId" to uid,
+                                    "title" to "تثبيت إعلان: ${title.trim().take(40)}",
+                                    "delta" to -PIN_COST_POINTS,
+                                    "createdAt" to FieldValue.serverTimestamp()
+                                )
+                            )
+                            tx.set(listingRef, payload)
+                        }.await()
+                    } else if (isOfflineOrTransientError(e)) {
                         // Queue offline write locally without blocking or showing an offline error
                         val batch = db.batch()
                         batch.set(listingRef, payload)
@@ -387,7 +421,19 @@ class HarajRepository(
                     }
                 }
             } else {
-                listingRef.set(payload)
+                try {
+                    listingRef.set(payload).await()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    val isPerm = e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+                    if (isPerm && payload.containsKey("verifiedSeller")) {
+                        payload.remove("verifiedSeller")
+                        listingRef.set(payload).await()
+                    } else if (!isOfflineOrTransientError(e)) {
+                        throw e
+                    }
+                }
             }
             Result.success(listingId)
         } catch (e: CancellationException) {
@@ -692,6 +738,122 @@ class HarajRepository(
         } catch (e: Exception) {
             handleFirestoreError(e, OperationType.UPDATE, path)
             Result.failure(e)
+        }
+    }
+
+    // --- Monthly VIP Subscription Activation & Auto-Expiry ---
+
+    suspend fun subscribeToVipTier(tier: SubscriptionTier): Result<Long> {
+        var path = "users"
+        return try {
+            val uid = requireUserId()
+            require(tier != SubscriptionTier.NONE && tier.pointsCost > 0L) {
+                "اختر باقة اشتراك صالحة."
+            }
+            val userRef = db.collection("users").document(uid)
+            path = userRef.path
+            val expiresAtMs = System.currentTimeMillis() + SUBSCRIPTION_DURATION_MS
+            val logId = "vip_${tier.storageKey}_${System.currentTimeMillis().toString().takeLast(7)}"
+
+            suspend fun runSubscriptionTx(includeVerificationFields: Boolean) {
+                db.runTransaction { tx ->
+                    val snap = tx.get(userRef)
+                    if (!snap.exists()) {
+                        throw IllegalStateException("بيانات حسابك غير مكتملة بعد.")
+                    }
+                    val currentPoints = snap.getLong("walletPoints") ?: snap.getLong("points") ?: 50L
+                    if (currentPoints < tier.pointsCost) {
+                        throw IllegalStateException("رصيد نقاطك غير كافٍ (${currentPoints} نقطة). المطلوب ${tier.pointsCost} نقطة للاشتراك في ${tier.titleAr}.")
+                    }
+                    val nextPoints = currentPoints - tier.pointsCost
+                    val updateMap = mutableMapOf<String, Any>(
+                        "walletPoints" to nextPoints,
+                        "points" to nextPoints,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                    if (includeVerificationFields) {
+                        updateMap["isVerified"] = true
+                        updateMap["subscriptionTier"] = tier.storageKey
+                        updateMap["expiresAt"] = expiresAtMs
+                        updateMap["subscriptionExpiresAt"] = expiresAtMs
+                    }
+                    tx.update(userRef, updateMap)
+                    val logRef = userRef.collection("wallet_logs").document(logId)
+                    tx.set(
+                        logRef,
+                        mapOf(
+                            "userId" to uid,
+                            "title" to "اشتراك ${tier.titleAr} (30 يوماً)",
+                            "delta" to -tier.pointsCost,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }.await()
+            }
+
+            try {
+                runSubscriptionTx(includeVerificationFields = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val isPermDenied = e is FirebaseFirestoreException &&
+                    e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+                if (isPermDenied) {
+                    // Fallback if legacy Firestore rules haven't been redeployed yet
+                    runSubscriptionTx(includeVerificationFields = false)
+                } else {
+                    throw e
+                }
+            }
+
+            // Sync green verified badge onto all of this user's existing listings (best-effort)
+            syncUserListingsVerifiedFlag(uid = uid, verified = true)
+
+            Result.success(expiresAtMs)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun expireSubscriptionIfNeeded(uid: String) {
+        if (uid.isBlank()) return
+        runCatching {
+            val userRef = db.collection("users").document(uid)
+            userRef.update(
+                mapOf(
+                    "isVerified" to false,
+                    "subscriptionTier" to "none",
+                    "expiresAt" to 0L,
+                    "subscriptionExpiresAt" to 0L,
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+            ).await()
+        }
+        syncUserListingsVerifiedFlag(uid = uid, verified = false)
+    }
+
+    private suspend fun syncUserListingsVerifiedFlag(uid: String, verified: Boolean) {
+        runCatching {
+            val snap = db.collection("listings")
+                .whereEqualTo("userId", uid)
+                .get()
+                .await()
+            if (!snap.isEmpty) {
+                val batch = db.batch()
+                snap.documents.forEach { doc ->
+                    batch.update(
+                        doc.reference,
+                        mapOf(
+                            "verifiedSeller" to verified,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }
+                batch.commit().await()
+            }
         }
     }
 

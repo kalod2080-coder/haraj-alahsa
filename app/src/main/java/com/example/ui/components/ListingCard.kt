@@ -64,6 +64,7 @@ import java.util.Locale
 fun HarajListingCard(
     listing: Listing,
     onClick: () -> Unit,
+    isVerifiedSellerOverride: Boolean? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -240,13 +241,14 @@ fun HarajListingCard(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        if (listing.verifiedSeller || listing.pinned) {
-                            Spacer(Modifier.width(3.dp))
+                        val showVerifiedBadge = isVerifiedSellerOverride ?: (listing.verifiedSeller || listing.pinned)
+                        if (showVerifiedBadge) {
+                            Spacer(Modifier.width(4.dp))
                             Icon(
                                 imageVector = Icons.Filled.Verified,
                                 contentDescription = "معلن موثق",
-                                tint = HarajVerifiedBlue,
-                                modifier = Modifier.size(13.dp)
+                                tint = HarajPriceGreen,
+                                modifier = Modifier.size(14.dp)
                             )
                         }
                     }

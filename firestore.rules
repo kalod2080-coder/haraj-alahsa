@@ -72,6 +72,9 @@ service cloud.firestore {
              (!('phone' in data) || (data.phone is string && data.phone.size() <= 24)) &&
              (!('defaultDistrict' in data) || (data.defaultDistrict is string && data.defaultDistrict.size() <= 40)) &&
              (!('isVerified' in data) || data.isVerified is bool) &&
+             (!('subscriptionTier' in data) || data.subscriptionTier in ['none', 'silver', 'gold', 'showroom']) &&
+             (!('expiresAt' in data) || (data.expiresAt is int && data.expiresAt >= 0)) &&
+             (!('subscriptionExpiresAt' in data) || (data.subscriptionExpiresAt is int && data.subscriptionExpiresAt >= 0)) &&
              (!('createdAt' in data) || isValidFlexibleTimestamp(data.createdAt)) &&
              (!('updatedAt' in data) || isValidFlexibleTimestamp(data.updatedAt)) &&
              (!('lastLoginAt' in data) || isValidFlexibleTimestamp(data.lastLoginAt));
@@ -122,6 +125,7 @@ service cloud.firestore {
              data.longitude is number && data.longitude >= 48.0 && data.longitude <= 51.5 &&
              data.pinned is bool &&
              data.commissionPledged == true &&
+             (!('verifiedSeller' in data) || data.verifiedSeller is bool) &&
              data.status in ['active', 'sold'] &&
              data.highestBid is int && data.highestBid >= 0 && data.highestBid <= 100000000 &&
              data.repliesCount is int && data.repliesCount >= 0 &&
@@ -205,7 +209,7 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isValidId(userId) && isOwner(userId) &&
                        ('userId' in incoming() || 'uid' in incoming()) &&
-                       incoming().keys().hasOnly(['userId', 'uid', 'displayName', 'name', 'email', 'walletPoints', 'points', 'phone', 'defaultDistrict', 'isVerified', 'createdAt', 'updatedAt', 'lastLoginAt']) &&
+                       incoming().keys().hasOnly(['userId', 'uid', 'displayName', 'name', 'email', 'walletPoints', 'points', 'phone', 'defaultDistrict', 'isVerified', 'subscriptionTier', 'expiresAt', 'subscriptionExpiresAt', 'createdAt', 'updatedAt', 'lastLoginAt']) &&
                        isValidUserProfile(incoming(), userId) &&
                        (!('isVerified' in incoming()) || incoming().isVerified == false) &&
                        (!('walletPoints' in incoming()) || incoming().walletPoints == 50) &&
@@ -215,16 +219,29 @@ service cloud.firestore {
                         isValidUserProfile(incoming(), userId) &&
                         (!('userId' in existing()) || !('userId' in incoming()) || incoming().userId == existing().userId) &&
                         (!('createdAt' in existing()) || !('createdAt' in incoming()) || incoming().createdAt == existing().createdAt) &&
-                        incoming().diff(existing()).affectedKeys().hasOnly(['userId', 'uid', 'displayName', 'name', 'email', 'phone', 'defaultDistrict', 'isVerified', 'walletPoints', 'points', 'createdAt', 'updatedAt', 'lastLoginAt']) &&
-                        ((!('isVerified' in existing()) && (!('isVerified' in incoming()) || incoming().isVerified == false)) ||
-                         (('isVerified' in existing()) && (!('isVerified' in incoming()) || incoming().isVerified == existing().isVerified))) &&
+                        incoming().diff(existing()).affectedKeys().hasOnly(['userId', 'uid', 'displayName', 'name', 'email', 'phone', 'defaultDistrict', 'isVerified', 'subscriptionTier', 'expiresAt', 'subscriptionExpiresAt', 'walletPoints', 'points', 'createdAt', 'updatedAt', 'lastLoginAt']) &&
+                        (
+                          ((!('isVerified' in existing()) && (!('isVerified' in incoming()) || incoming().isVerified == false)) ||
+                           (('isVerified' in existing()) && (!('isVerified' in incoming()) || incoming().isVerified == existing().isVerified))) ||
+                          ('subscriptionTier' in incoming() &&
+                           incoming().subscriptionTier in ['silver', 'gold', 'showroom'] &&
+                           incoming().isVerified == true &&
+                           'expiresAt' in incoming() && incoming().expiresAt > request.time.toMillis() &&
+                           'walletPoints' in existing() && 'walletPoints' in incoming() &&
+                           incoming().walletPoints <= existing().walletPoints - 150) ||
+                          ('expiresAt' in existing() && existing().expiresAt > 0 &&
+                           request.time.toMillis() >= existing().expiresAt &&
+                           incoming().isVerified == false &&
+                           (!('subscriptionTier' in incoming()) || incoming().subscriptionTier == 'none') &&
+                           (!('expiresAt' in incoming()) || incoming().expiresAt == 0))
+                        ) &&
                         (!('walletPoints' in existing()) || !('walletPoints' in incoming()) || incoming().walletPoints <= existing().walletPoints + 500) &&
                         (!('walletPoints' in existing()) || !('points' in incoming()) || incoming().points <= existing().walletPoints + 500)) ||
                        (isAdmin() &&
                         isValidUserProfile(incoming(), userId) &&
                         (!('userId' in existing()) || !('userId' in incoming()) || incoming().userId == existing().userId) &&
                         (!('createdAt' in existing()) || !('createdAt' in incoming()) || incoming().createdAt == existing().createdAt) &&
-                        incoming().diff(existing()).affectedKeys().hasOnly(['walletPoints', 'points', 'isVerified', 'updatedAt', 'lastLoginAt']))
+                        incoming().diff(existing()).affectedKeys().hasOnly(['walletPoints', 'points', 'isVerified', 'subscriptionTier', 'expiresAt', 'subscriptionExpiresAt', 'updatedAt', 'lastLoginAt']))
                      );
       allow delete: if false;
 
@@ -267,7 +284,7 @@ service cloud.firestore {
                        incoming().keys().hasOnly([
                          'userId', 'sellerName', 'title', 'description', 'price',
                          'category', 'district', 'imageKey', 'contactPhone', 'serialNumber', 'viewsCount',
-                         'latitude', 'longitude', 'pinned', 'commissionPledged', 'status',
+                         'latitude', 'longitude', 'pinned', 'commissionPledged', 'verifiedSeller', 'status',
                          'highestBid', 'repliesCount', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidListing(incoming());
@@ -275,17 +292,17 @@ service cloud.firestore {
                        isValidListing(incoming()) &&
                        incoming().userId == existing().userId &&
                        incoming().createdAt == existing().createdAt && (
-                         // Owner edits listing / status / pin state
+                         // Owner edits listing / status / pin state / verification sync
                          (existing().userId == request.auth.uid &&
                           incoming().diff(existing()).affectedKeys().hasOnly([
                             'title', 'description', 'price', 'category', 'district',
-                            'contactPhone', 'latitude', 'longitude', 'pinned', 'status',
+                            'contactPhone', 'latitude', 'longitude', 'pinned', 'verifiedSeller', 'status',
                             'highestBid', 'repliesCount', 'viewsCount', 'updatedAt'
                           ])) ||
-                         // Admin moderates pin/status freely
+                         // Admin moderates pin/status/verifiedSeller freely
                          (isAdmin() &&
                           incoming().diff(existing()).affectedKeys().hasOnly([
-                            'pinned', 'status', 'updatedAt'
+                            'pinned', 'verifiedSeller', 'status', 'updatedAt'
                           ])) ||
                          // Buyer posts a reply/bid updating aggregate stats only
                          (incoming().diff(existing()).affectedKeys().hasOnly([

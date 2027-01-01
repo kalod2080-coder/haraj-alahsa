@@ -1,8 +1,5 @@
 package com.example.ui.screens
 
-import android.content.Intent
-import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -26,53 +23,178 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.WorkspacePremium
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.SubscriptionTier
-import com.example.data.HarajAdminConfig
+import com.example.ui.components.SubscriptionCountdownBanner
 import com.example.ui.theme.HarajBlue
 import com.example.ui.theme.HarajBlueDark
 import com.example.ui.theme.HarajPinnedAmber
 import com.example.ui.theme.HarajPriceGreen
-import com.example.ui.theme.HarajVerifiedBlue
-import com.example.ui.theme.HarajWhatsApp
+import com.example.ui.theme.HarajPriceGreenSoft
+import com.example.ui.theme.HarajTextPrimary
+import com.example.ui.theme.HarajTextSecondary
 
 @Composable
 fun SubscriptionsScreen(
     currentTier: SubscriptionTier,
     userDisplayName: String,
     userEmail: String?,
+    walletPoints: Long = 0L,
+    expiresAtMillis: Long = 0L,
+    isGuest: Boolean = false,
+    isBusy: Boolean = false,
+    onRequireAuth: (String) -> Unit = {},
+    onSubscribeWithPoints: (SubscriptionTier) -> Unit = {},
+    onOpenWalletRecharge: () -> Unit = {},
+    onSubscriptionExpired: () -> Unit = {},
     onBack: () -> Unit
 ) {
     BackHandler(onBack = onBack)
-    val context = LocalContext.current
+
+    var pendingConfirmTier by remember { mutableStateOf<SubscriptionTier?>(null) }
+    var insufficientTier by remember { mutableStateOf<SubscriptionTier?>(null) }
 
     val tiers = listOf(
         SubscriptionTier.SILVER,
         SubscriptionTier.GOLD,
         SubscriptionTier.SHOWROOM
     )
+
+    val confirmTier = pendingConfirmTier
+    if (confirmTier != null) {
+        AlertDialog(
+            onDismissRequest = { pendingConfirmTier = null },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(18.dp),
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Filled.Verified, contentDescription = null, tint = HarajPriceGreen)
+                    Text("تأكيد الاشتراك الفوري", fontWeight = FontWeight.Bold, color = HarajTextPrimary)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "هل تريد تفعيل «${confirmTier.titleAr}» لمدة 30 يوماً؟",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = HarajTextPrimary
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = HarajPriceGreenSoft,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(
+                                text = "• الخصم الفوري: ${confirmTier.pointsCost} نقطة من محفظتك",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF0B4F32),
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "• رصيدك بعد الخصم: ${(walletPoints - confirmTier.pointsCost).coerceAtLeast(0L)} نقطة",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF0B4F32)
+                            )
+                            Text(
+                                text = "• تفعيل شارة التوثيق الخضراء ✓ في ملفك وجميع إعلاناتك لمدة 30 يوماً",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF0B4F32)
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        pendingConfirmTier = null
+                        onSubscribeWithPoints(confirmTier)
+                    },
+                    enabled = !isBusy,
+                    colors = ButtonDefaults.buttonColors(containerColor = HarajPriceGreen, contentColor = Color.White),
+                    modifier = Modifier.testTag("confirm_vip_subscribe_button")
+                ) {
+                    Text("تأكيد وخصم ${confirmTier.pointsCost} نقطة", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingConfirmTier = null }) {
+                    Text("إلغاء", color = HarajTextSecondary)
+                }
+            }
+        )
+    }
+
+    val lowBalanceTier = insufficientTier
+    if (lowBalanceTier != null) {
+        val missing = (lowBalanceTier.pointsCost - walletPoints).coerceAtLeast(0L)
+        AlertDialog(
+            onDismissRequest = { insufficientTier = null },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(18.dp),
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null, tint = HarajPinnedAmber)
+                    Text("رصيد النقاط غير كافٍ", fontWeight = FontWeight.Bold, color = HarajTextPrimary)
+                }
+            },
+            text = {
+                Text(
+                    text = "رصيد محفظتك الحالي هو $walletPoints نقطة، وسعر ${lowBalanceTier.titleAr} هو ${lowBalanceTier.pointsCost} نقطة (ينقصك $missing نقطة).\n\nيمكنك شحن محفظتك الآن ثم العودة لتفعيل الباقة فوراً.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = HarajTextSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        insufficientTier = null
+                        onOpenWalletRecharge()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = HarajBlue, contentColor = Color.White),
+                    modifier = Modifier.testTag("go_to_wallet_recharge_button")
+                ) {
+                    Text("شحن المحفظة الآن", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { insufficientTier = null }) {
+                    Text("إغلاق", color = HarajTextSecondary)
+                }
+            }
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -95,15 +217,15 @@ fun SubscriptionsScreen(
             Spacer(Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "باقات التوثيق والاشتراكات VIP",
+                    text = "باقات التجار والاشتراكات VIP",
                     style = MaterialTheme.typography.titleLarge,
                     color = Color.White,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "احصل على شارة التوثيق الزرقاء ✓ ونقاط التثبيت الشهرية",
+                    text = "خصم فوري من النقاط • شارة التوثيق الخضراء ✓ لمدة 30 يوماً",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.88f)
+                    color = Color.White.copy(alpha = 0.9f)
                 )
             }
         }
@@ -115,50 +237,94 @@ fun SubscriptionsScreen(
                 .fillMaxSize()
                 .navigationBarsPadding()
         ) {
-            // Hero Banner
+            // Hero Banner + Wallet Balance
             item {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
-                        .background(Brush.linearGradient(listOf(HarajBlue, HarajBlueDark)))
+                        .background(Brush.linearGradient(listOf(Color(0xFF0B4F32), Color(0xFF15803D))))
                         .padding(18.dp)
                 ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(
-                            text = "ميّز متجرك وإعلاناتك في الأحساء",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "تُفعّل الباقة فور تأكيد الاشتراك عبر واتساب الإدارة، وتشمل شارة التوثيق ورصيد النقاط الشهري تلقائياً.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White.copy(alpha = 0.9f)
-                        )
-                        if (currentTier != SubscriptionTier.NONE) {
-                            Spacer(Modifier.height(4.dp))
-                            Surface(
-                                shape = RoundedCornerShape(8.dp),
-                                color = Color.White.copy(alpha = 0.22f)
-                            ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Filled.Verified, contentDescription = null, tint = Color(0xFF86EFAC), modifier = Modifier.size(22.dp))
                                 Text(
-                                    text = "باقتك الحالية: ${currentTier.titleAr} (${currentTier.shortBadge})",
-                                    style = MaterialTheme.typography.labelMedium,
+                                    text = "توثيق التاجر وشارة الثقة الخضراء ✓",
+                                    style = MaterialTheme.typography.titleMedium,
                                     color = Color.White,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    fontWeight = FontWeight.Bold
                                 )
+                            }
+                        }
+                        Text(
+                            text = "اشترك مباشرة برصيد نقاط محفظتك لتحصل فوراً على شارة التوثيق الخضراء الفخمة ✓ بجانب اسمك في الملف الشخصي وجميع إعلاناتك لمدة 30 يوماً.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.92f)
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color.White.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, Color(0xFFD4AF37).copy(alpha = 0.7f))
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null, tint = Color(0xFFF5DC7A), modifier = Modifier.size(16.dp))
+                                    Text(
+                                        text = if (isGuest) "سجّل الدخول لعرض الرصيد" else "رصيد محفظتك: $walletPoints نقطة",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = Color.White,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+
+                            if (!isGuest) {
+                                OutlinedButton(
+                                    onClick = onOpenWalletRecharge,
+                                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.85f)),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.height(48.dp)
+                                ) {
+                                    Text("شحن نقاط", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
                 }
             }
 
+            // Live Countdown Banner if active VIP
+            if (!isGuest && currentTier != SubscriptionTier.NONE && expiresAtMillis > 0L) {
+                item {
+                    SubscriptionCountdownBanner(
+                        tier = currentTier,
+                        expiresAtMillis = expiresAtMillis,
+                        onExpired = onSubscriptionExpired
+                    )
+                }
+            }
+
             items(tiers, key = { it.storageKey }) { tier ->
                 val isCurrent = currentTier == tier
+                val canAfford = !isGuest && walletPoints >= tier.pointsCost
                 val accentColor = when (tier) {
-                    SubscriptionTier.SILVER -> HarajVerifiedBlue
+                    SubscriptionTier.SILVER -> Color(0xFF0B4F32)
                     SubscriptionTier.GOLD -> HarajPinnedAmber
                     SubscriptionTier.SHOWROOM -> HarajBlueDark
                     SubscriptionTier.NONE -> HarajBlue
@@ -228,11 +394,18 @@ fun SubscriptionsScreen(
                                         }
                                     }
                                 }
-                                Text(
-                                    text = "${tier.monthlyPointsBonus} نقطة تثبيت شهرياً",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(Icons.Filled.Verified, contentDescription = null, tint = HarajPriceGreen, modifier = Modifier.size(14.dp))
+                                    Text(
+                                        text = "توثيق أخضر فوري لمدة 30 يوماً",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = HarajPriceGreen,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
                             }
 
                             Surface(
@@ -244,13 +417,13 @@ fun SubscriptionsScreen(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                 ) {
                                     Text(
-                                        text = "${tier.priceSarPerMonth} ريال",
+                                        text = "${tier.pointsCost} نقطة",
                                         style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
+                                        fontWeight = FontWeight.ExtraBold,
                                         color = accentColor
                                     )
                                     Text(
-                                        text = "شهرياً",
+                                        text = "لمدة 30 يوماً",
                                         fontSize = 10.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -283,30 +456,17 @@ fun SubscriptionsScreen(
 
                         Button(
                             onClick = {
-                                val accountLabel = userEmail?.takeIf { it.isNotBlank() } ?: userDisplayName
-                                val message = buildString {
-                                    append("السلام عليكم إدارة حراج الأحساء،\n")
-                                    append("أرغب في الاشتراك في: ${tier.titleAr}\n")
-                                    append("السعر: ${tier.priceSarPerMonth} ريال شهرياً\n")
-                                    append("الاسم: $userDisplayName\n")
-                                    append("الحساب: $accountLabel")
+                                when {
+                                    isGuest -> onRequireAuth("سجّل دخولك أولاً للاشتراك في باقات التجار والحصول على شارة التوثيق الخضراء.")
+                                    !canAfford -> insufficientTier = tier
+                                    else -> pendingConfirmTier = tier
                                 }
-                                val waUri = Uri.parse(
-                                    "https://wa.me/${HarajAdminConfig.ADMIN_WHATSAPP_NUMBER}?text=${Uri.encode(message)}"
-                                )
-                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, waUri)) }
-                                    .onFailure {
-                                        Toast.makeText(
-                                            context,
-                                            "تعذر فتح واتساب على جهازك. تأكد من تثبيت التطبيق.",
-                                            Toast.LENGTH_SHORT
-                                        ).show()
-                                    }
                             },
+                            enabled = !isBusy,
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isCurrent) HarajPriceGreen else HarajWhatsApp,
+                                containerColor = if (isCurrent) HarajBlueDark else HarajPriceGreen,
                                 contentColor = Color.White
                             ),
                             modifier = Modifier
@@ -314,16 +474,20 @@ fun SubscriptionsScreen(
                                 .height(52.dp)
                                 .testTag("subscribe_tier_${tier.storageKey}")
                         ) {
-                            Icon(Icons.Filled.Chat, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = if (isCurrent) "تجديد الباقة عبر واتساب" else "اشترك الآن عبر واتساب",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = Color.White,
-                                maxLines = 1,
-                                softWrap = false
-                            )
+                            if (isBusy) {
+                                CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                            } else {
+                                Icon(Icons.Filled.Verified, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = if (isCurrent) "تجديد الباقة (${tier.pointsCost} نقطة)" else "اشتراك الآن (${tier.pointsCost} نقطة)",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 }
@@ -331,3 +495,4 @@ fun SubscriptionsScreen(
         }
     }
 }
+

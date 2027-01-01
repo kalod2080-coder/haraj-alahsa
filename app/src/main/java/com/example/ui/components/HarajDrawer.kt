@@ -253,7 +253,7 @@ fun HarajDrawerContent(
                                     Icon(
                                         imageVector = Icons.Filled.Verified,
                                         contentDescription = "حساب موثق",
-                                        tint = Color(0xFF60D5FF),
+                                        tint = Color(0xFF4ADE80),
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -381,8 +381,8 @@ fun HarajDrawerContent(
             DrawerMenuRow(
                 icon = Icons.Filled.Verified,
                 label = "توثيق العضوية والمتجر",
-                iconTint = HarajVerifiedBlue,
-                badgeText = if (effectiveVerified) "موثّق" else null,
+                iconTint = HarajPriceGreen,
+                badgeText = if (effectiveVerified) "موثّق ✓" else null,
                 testTag = "drawer_verify",
                 onClick = { showVerificationDialog = true }
             )
@@ -557,7 +557,7 @@ private fun VerificationDialog(
         shape = RoundedCornerShape(20.dp),
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Verified, contentDescription = null, tint = HarajVerifiedBlue)
+                Icon(Icons.Filled.Verified, contentDescription = null, tint = HarajPriceGreen)
                 Spacer(Modifier.width(8.dp))
                 Text("توثيق العضوية والمتجر", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             }
@@ -566,8 +566,8 @@ private fun VerificationDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    border = BorderStroke(1.dp, HarajVerifiedBlue.copy(alpha = 0.4f)),
+                    color = HarajPriceGreen.copy(alpha = 0.1f),
+                    border = BorderStroke(1.dp, HarajPriceGreen.copy(alpha = 0.45f)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -575,17 +575,17 @@ private fun VerificationDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Filled.Verified, contentDescription = null, tint = HarajVerifiedBlue, modifier = Modifier.size(26.dp))
+                        Icon(Icons.Filled.Verified, contentDescription = null, tint = HarajPriceGreen, modifier = Modifier.size(26.dp))
                         Column {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(displayName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                                 if (isVerified) {
                                     Spacer(Modifier.width(4.dp))
-                                    Icon(Icons.Filled.Verified, contentDescription = null, tint = HarajVerifiedBlue, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Filled.Verified, contentDescription = null, tint = HarajPriceGreen, modifier = Modifier.size(16.dp))
                                 }
                             }
                             Text(
-                                text = if (isVerified) "عضويتك موثقة وتظهر بالشارة الزرقاء ✓" else "احصل على الشارة الزرقاء ✓ لزيادة ثقة المشترين",
+                                text = if (isVerified) "عضويتك موثقة وتظهر بالشارة الخضراء ✓" else "احصل على الشارة الخضراء ✓ لزيادة ثقة المشترين",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -593,7 +593,7 @@ private fun VerificationDialog(
                     }
                 }
                 Text(
-                    text = "يمنح توثيق العضوية في حراج الأحساء شارة التوثيق الزرقاء بجانب اسمك في الإعلانات والملف الشخصي مما يضاعف موثوقية عروضك.",
+                    text = "يمنح توثيق العضوية في حراج الأحساء شارة التوثيق الخضراء ✓ بجانب اسمك في الإعلانات والملف الشخصي مما يضاعف موثوقية عروضك.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -602,7 +602,7 @@ private fun VerificationDialog(
         confirmButton = {
             Button(
                 onClick = onRequestVerify,
-                colors = ButtonDefaults.buttonColors(containerColor = HarajVerifiedBlue, contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = HarajPriceGreen, contentColor = Color.White),
                 shape = RoundedCornerShape(10.dp)
             ) {
                 Text(

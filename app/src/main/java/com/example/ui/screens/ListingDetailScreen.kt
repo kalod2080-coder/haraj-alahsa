@@ -14,9 +14,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -79,6 +82,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -112,6 +116,7 @@ fun ListingDetailScreen(
     listing: Listing,
     currentUserId: String,
     isGuest: Boolean = false,
+    isVerifiedSellerOverride: Boolean? = null,
     isFavorite: Boolean,
     replies: List<Reply>,
     isBusy: Boolean,
@@ -132,6 +137,7 @@ fun ListingDetailScreen(
 ) {
     BackHandler(onBack = onBack)
     val context = LocalContext.current
+    val isImeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val isOwner = !isGuest && listing.userId == currentUserId
 
     var replyText by remember { mutableStateOf("") }
@@ -339,7 +345,9 @@ fun ListingDetailScreen(
         }
 
         LazyColumn(
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .imePadding(),
             contentPadding = PaddingValues(bottom = 24.dp)
         ) {
             // Swipeable Image Gallery
@@ -540,13 +548,14 @@ fun ListingDetailScreen(
                             Icon(Icons.Filled.Person, null, tint = HarajTextSecondary, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(listing.sellerName, style = MaterialTheme.typography.titleSmall, color = HarajTextPrimary, fontWeight = FontWeight.Bold)
-                            if (listing.verifiedSeller || listing.pinned) {
-                                Spacer(Modifier.width(4.dp))
+                            val showSellerVerified = isVerifiedSellerOverride ?: (listing.verifiedSeller || listing.pinned)
+                            if (showSellerVerified) {
+                                Spacer(Modifier.width(5.dp))
                                 Icon(
                                     imageVector = Icons.Filled.Verified,
                                     contentDescription = "تاجر موثق",
-                                    tint = HarajVerifiedBlue,
-                                    modifier = Modifier.size(16.dp)
+                                    tint = HarajPriceGreen,
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
                             Spacer(Modifier.width(8.dp))
@@ -846,77 +855,79 @@ fun ListingDetailScreen(
             }
         }
 
-        // Google AdMob Banner clearly visible above the fixed Contact Bottom Bar
-        if (adConfig.adsEnabled) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(HarajBackground)
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
-            ) {
-                HarajBannerAd(
-                    adUnitId = adConfig.effectiveBannerId(),
-                    adsEnabled = adConfig.adsEnabled,
-                    modifier = Modifier.fillMaxWidth()
-                )
+        // Google AdMob Banner & Fixed Quick Contact Bottom Bar (hidden while typing so keyboard never covers reply fields)
+        if (!isImeVisible) {
+            if (adConfig.adsEnabled) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(HarajBackground)
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    HarajBannerAd(
+                        adUnitId = adConfig.effectiveBannerId(),
+                        adsEnabled = adConfig.adsEnabled,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
-        }
 
-        // Fixed Quick Contact Bottom Bar (Call, WhatsApp, Chat)
-        Surface(
-            color = Color.White,
-            shadowElevation = 8.dp,
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding()
-        ) {
-            Row(
+            // Fixed Quick Contact Bottom Bar (Call, WhatsApp, Chat)
+            Surface(
+                color = Color.White,
+                shadowElevation = 8.dp,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    .navigationBarsPadding()
             ) {
-                Button(
-                    onClick = {
-                        val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$cleanPhone"))
-                        runCatching { context.startActivity(intent) }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = HarajBlue),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("call_seller_button")
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Filled.Call, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("اتصال", style = MaterialTheme.typography.labelLarge)
-                }
+                    Button(
+                        onClick = {
+                            val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$cleanPhone"))
+                            runCatching { context.startActivity(intent) }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = HarajBlue),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("call_seller_button")
+                    ) {
+                        Icon(Icons.Filled.Call, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("اتصال", style = MaterialTheme.typography.labelLarge)
+                    }
 
-                Button(
-                    onClick = {
-                        val msg = Uri.encode("السلام عليكم، بخصوص إعلانك رقم #${listing.effectiveSerialNumber()} في حراج الأحساء: ${listing.title}")
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$waPhone?text=$msg"))
-                        runCatching { context.startActivity(intent) }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = HarajWhatsApp),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("whatsapp_seller_button")
-                ) {
-                    Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("واتساب", style = MaterialTheme.typography.labelLarge)
-                }
+                    Button(
+                        onClick = {
+                            val msg = Uri.encode("السلام عليكم، بخصوص إعلانك رقم #${listing.effectiveSerialNumber()} في حراج الأحساء: ${listing.title}")
+                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$waPhone?text=$msg"))
+                            runCatching { context.startActivity(intent) }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = HarajWhatsApp),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("whatsapp_seller_button")
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("واتساب", style = MaterialTheme.typography.labelLarge)
+                    }
 
-                Button(
-                    onClick = {
-                        if (isGuest) onRequireAuth("سجّل دخولك لبدء محادثة مباشرة مع البائع.")
-                        else onStartChat()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = HarajPriceGreen),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.weight(1f).height(48.dp).testTag("chat_seller_button")
-                ) {
-                    Icon(Icons.Filled.Message, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(5.dp))
-                    Text("محادثة", style = MaterialTheme.typography.labelLarge)
+                    Button(
+                        onClick = {
+                            if (isGuest) onRequireAuth("سجّل دخولك لبدء محادثة مباشرة مع البائع.")
+                            else onStartChat()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = HarajPriceGreen),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("chat_seller_button")
+                    ) {
+                        Icon(Icons.Filled.Message, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("محادثة", style = MaterialTheme.typography.labelLarge)
+                    }
                 }
             }
         }

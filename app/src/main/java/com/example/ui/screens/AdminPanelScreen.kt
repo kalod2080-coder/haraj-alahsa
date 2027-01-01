@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -101,6 +102,7 @@ import com.example.data.Listing
 import com.example.data.ListingReport
 import com.example.data.PromoBanner
 import com.example.data.UserProfile
+import com.example.ui.components.SubscriptionCountdownCompact
 import java.text.NumberFormat
 import java.util.Locale
 import com.example.ui.theme.HarajBackground
@@ -156,12 +158,21 @@ fun AdminPanelScreen(
 ) {
     var selectedCustomer by remember { mutableStateOf<UserProfile?>(null) }
 
-    val activeCustomer = selectedCustomer
+    val activeCustomer = selectedCustomer?.let { sel ->
+        customers.firstOrNull { it.effectiveUid() == sel.effectiveUid() } ?: sel
+    }
     if (activeCustomer != null) {
+        val activeLocalSub = subscriptions.firstOrNull { sub ->
+            sub.isActive() && (
+                (sub.userId.isNotBlank() && sub.userId == activeCustomer.effectiveUid()) ||
+                    (activeCustomer.email.isNotBlank() && sub.email == activeCustomer.email.trim().lowercase())
+                )
+        }
         AdminCustomerProfileScreen(
             customer = activeCustomer,
             allListings = allListings,
             isBusy = isBusy,
+            activeLocalSubscription = activeLocalSub,
             onBack = { selectedCustomer = null },
             onStartInAppChat = onStartDirectChatWithCustomer,
             onTopUpCustomer = { user ->
@@ -188,6 +199,7 @@ fun AdminPanelScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(HarajBackground)
+            .imePadding()
     ) {
         // Admin Header
         Row(
@@ -284,7 +296,8 @@ fun AdminPanelScreen(
                     selectedCustomer = customer
                 },
                 adminAlerts = adminAlerts,
-                onMarkAllAlertsRead = onMarkAllAlertsRead
+                onMarkAllAlertsRead = onMarkAllAlertsRead,
+                subscriptions = subscriptions
             )
             1 -> AdminBannersSection(
                 banners = banners,
@@ -1282,9 +1295,9 @@ private fun AdminRevenueSection(
                         items(SubscriptionTier.entries) { tier ->
                             val label = when (tier) {
                                 SubscriptionTier.NONE -> "إلغاء الباقة"
-                                SubscriptionTier.SILVER -> "فضي (49)"
-                                SubscriptionTier.GOLD -> "ذهبي (99)"
-                                SubscriptionTier.SHOWROOM -> "معارض (199)"
+                                SubscriptionTier.SILVER -> "فضي (150 ن)"
+                                SubscriptionTier.GOLD -> "ذهبي (400 ن)"
+                                SubscriptionTier.SHOWROOM -> "معارض (900 ن)"
                             }
                             FilterChip(
                                 selected = selectedTier == tier,
@@ -1304,8 +1317,8 @@ private fun AdminRevenueSection(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Icon(Icons.Filled.Verified, null, tint = HarajBlue, modifier = Modifier.size(18.dp))
-                            Text("تفعيل شارة التوثيق ✓", style = MaterialTheme.typography.bodyMedium)
+                            Icon(Icons.Filled.Verified, null, tint = HarajPriceGreen, modifier = Modifier.size(18.dp))
+                            Text("تفعيل شارة التوثيق الخضراء ✓", style = MaterialTheme.typography.bodyMedium)
                         }
                         Switch(checked = markVerified, onCheckedChange = { markVerified = it })
                     }
@@ -1344,13 +1357,19 @@ private fun AdminRevenueSection(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Column(modifier = Modifier.weight(1f)) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                         Text(sub.email, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         Text(
                                             text = "${sub.tier.titleAr} • ${if (sub.verified) "موثّق ✓" else "غير موثّق"}",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = HarajTextSecondary
                                         )
+                                        if (sub.isActive() && sub.expiresAtMillis > System.currentTimeMillis()) {
+                                            SubscriptionCountdownCompact(
+                                                tier = sub.tier,
+                                                expiresAtMillis = sub.expiresAtMillis
+                                            )
+                                        }
                                     }
                                     TextButton(onClick = { onActivateSubscription(sub.email, SubscriptionTier.NONE, false) }) {
                                         Text("إيقاف", color = MaterialTheme.colorScheme.error)

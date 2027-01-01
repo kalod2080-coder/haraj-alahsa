@@ -39,6 +39,8 @@ import com.example.ui.theme.HarajBlue
 fun FavoritesScreen(
     favorites: List<FavoriteItem>,
     allListings: List<Listing>,
+    verifiedSellerIds: Set<String> = emptySet(),
+    expiredSellerIds: Set<String> = emptySet(),
     onListingClick: (Listing) -> Unit,
     onOpenDrawer: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -116,8 +118,12 @@ fun FavoritesScreen(
                         pinned = fav.pinned,
                         createdAt = fav.createdAt
                     )
+                    val isSellerVerified = item.pinned ||
+                        verifiedSellerIds.contains(item.userId) ||
+                        (item.verifiedSeller && !expiredSellerIds.contains(item.userId))
                     HarajListingCard(
                         listing = item,
+                        isVerifiedSellerOverride = isSellerVerified,
                         onClick = { onListingClick(item) }
                     )
                 }

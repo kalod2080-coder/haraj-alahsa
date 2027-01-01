@@ -3,6 +3,7 @@ package com.example.ui
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.SubscriptionTier
 import com.example.core.isOfflineOrTransientError
 import com.example.data.AdminNotification
 import com.example.data.AiChatMessage
@@ -479,6 +480,7 @@ class HarajViewModel(
         longitude: Double,
         pinListing: Boolean,
         commissionPledged: Boolean,
+        verifiedSeller: Boolean = false,
         onPublished: (String) -> Unit
     ) {
         viewModelScope.launch {
@@ -494,7 +496,8 @@ class HarajViewModel(
                 latitude = latitude,
                 longitude = longitude,
                 pinListing = pinListing,
-                commissionPledged = commissionPledged
+                commissionPledged = commissionPledged,
+                verifiedSeller = verifiedSeller
             ).onSuccess { newId ->
                 _events.tryEmit(
                     if (pinListing) "تم نشر إعلانك وتثبيته في المقدمة (خُصم 15 نقطة)."
@@ -624,6 +627,35 @@ class HarajViewModel(
                     _events.tryEmit(e.localizedMessage ?: "تعذر شحن المحفظة.")
                 }
             _isBusy.value = false
+        }
+    }
+
+    fun subscribeToVipTier(
+        tier: SubscriptionTier,
+        onActivated: (expiresAtMillis: Long) -> Unit,
+        onInsufficientPoints: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.subscribeToVipTier(tier)
+                .onSuccess { expiresAt ->
+                    onActivated(expiresAt)
+                }
+                .onFailure { e ->
+                    val msg = e.localizedMessage ?: "تعذر إتمام الاشتراك."
+                    if (msg.contains("غير كاف")) {
+                        onInsufficientPoints(msg)
+                    } else {
+                        _events.tryEmit(msg)
+                    }
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun expireCurrentUserSubscription() {
+        viewModelScope.launch {
+            repository.expireSubscriptionIfNeeded(currentUserId)
         }
     }
 

@@ -1,5 +1,11 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -23,6 +29,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -51,16 +58,23 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -99,6 +113,8 @@ fun HomeScreen(
     adConfig: AdMobConfig = AdMobConfig(),
     selectedSortMode: String = "default",
     nearbyOnly: Boolean = false,
+    verifiedSellerIds: Set<String> = emptySet(),
+    expiredSellerIds: Set<String> = emptySet(),
     onSearchQueryChanged: (String) -> Unit,
     onCategorySelected: (String) -> Unit,
     onDistrictSelected: (String) -> Unit,
@@ -114,6 +130,51 @@ fun HomeScreen(
 ) {
     var showDistrictMenu by remember { mutableStateOf(false) }
     var showFilterMenu by remember { mutableStateOf(false) }
+    val listState = rememberLazyListState()
+    var isHeaderVisible by remember { mutableStateOf(true) }
+    var scrollAccumulator by remember { mutableFloatStateOf(0f) }
+
+    val nestedScrollConnection = remember(listState) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                val delta = available.y
+                if (delta < -4f) {
+                    scrollAccumulator = (scrollAccumulator + delta).coerceAtMost(0f)
+                    if (scrollAccumulator < -20f &&
+                        (listState.canScrollForward || listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0)
+                    ) {
+                        isHeaderVisible = false
+                    }
+                } else if (delta > 4f) {
+                    scrollAccumulator = (scrollAccumulator + delta).coerceAtLeast(0f)
+                    if (scrollAccumulator > 16f) {
+                        isHeaderVisible = true
+                    }
+                }
+                return Offset.Zero
+            }
+        }
+    }
+
+    LaunchedEffect(selectedCategory, selectedDistrict, selectedSortMode, nearbyOnly, searchQuery) {
+        isHeaderVisible = true
+        scrollAccumulator = 0f
+    }
+
+    LaunchedEffect(listState) {
+        snapshotFlow {
+            Triple(
+                listState.firstVisibleItemIndex,
+                listState.firstVisibleItemScrollOffset,
+                listState.isScrollInProgress
+            )
+        }.collect { (index, offset, scrolling) ->
+            if (!scrolling && index == 0 && offset <= 8) {
+                isHeaderVisible = true
+                scrollAccumulator = 0f
+            }
+        }
+    }
 
     val quickStories = remember {
         listOf(
@@ -290,11 +351,24 @@ fun HomeScreen(
             }
         }
 
-        // 2. Quick Circular Stories / Suggestions Strip
-        Surface(
-            color = MaterialTheme.colorScheme.surface,
-            modifier = Modifier.fillMaxWidth()
+        // Collapsing Header: Stories, Categories, District/Filter Chips, and Moving Promo Banners
+        AnimatedVisibility(
+            visible = isHeaderVisible,
+            enter = expandVertically(
+                expandFrom = Alignment.Top,
+                animationSpec = tween(durationMillis = 240)
+            ) + fadeIn(animationSpec = tween(durationMillis = 200)),
+            exit = shrinkVertically(
+                shrinkTowards = Alignment.Top,
+                animationSpec = tween(durationMillis = 220)
+            ) + fadeOut(animationSpec = tween(durationMillis = 160))
         ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // 2. Quick Circular Stories / Suggestions Strip
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -588,9 +662,16 @@ fun HomeScreen(
                 )
             }
         }
+            }
+        }
 
         // 6. Full-Width Stacked Haraj Listing Rows (NO outer side padding, NO rounded card corners)
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .nestedScroll(nestedScrollConnection)
+        ) {
             when (listingsState) {
                 is UiState.Loading -> {
                     Box(
@@ -658,6 +739,7 @@ fun HomeScreen(
                         }
                     } else {
                         LazyColumn(
+                            state = listState,
                             contentPadding = PaddingValues(top = 0.dp, bottom = 14.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
@@ -665,8 +747,12 @@ fun HomeScreen(
                                 HorizontalDivider(thickness = 0.8.dp, color = MaterialTheme.colorScheme.outline)
                             }
                             items(listings, key = { it.id }) { listing ->
+                                val isSellerVerified = listing.pinned ||
+                                    verifiedSellerIds.contains(listing.userId) ||
+                                    (listing.verifiedSeller && !expiredSellerIds.contains(listing.userId))
                                 HarajListingCard(
                                     listing = listing,
+                                    isVerifiedSellerOverride = isSellerVerified,
                                     onClick = { onListingClick(listing) }
                                 )
                             }

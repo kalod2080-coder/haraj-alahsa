@@ -32,10 +32,14 @@ data class AdMobConfig(
     fun effectiveRewardedId(): String = rewardedAdUnitId.trim().ifBlank { AdMobDefaults.TEST_REWARDED_ID }
 }
 
+const val SUBSCRIPTION_DURATION_DAYS = 30
+const val SUBSCRIPTION_DURATION_MS = 30L * 24L * 60L * 60L * 1000L
+
 enum class SubscriptionTier(
     val storageKey: String,
     val titleAr: String,
     val priceSarPerMonth: Int,
+    val pointsCost: Long,
     val monthlyPointsBonus: Int,
     val shortBadge: String,
     val benefits: List<String>
@@ -44,44 +48,48 @@ enum class SubscriptionTier(
         storageKey = "none",
         titleAr = "عضوية عادية",
         priceSarPerMonth = 0,
+        pointsCost = 0L,
         monthlyPointsBonus = 0,
         shortBadge = "",
         benefits = emptyList()
     ),
     SILVER(
         storageKey = "silver",
-        titleAr = "باقة التاجر الفضي",
+        titleAr = "الباقة الفضية",
         priceSarPerMonth = 49,
+        pointsCost = 150L,
         monthlyPointsBonus = 150,
         shortBadge = "تاجر فضي ✓",
         benefits = listOf(
-            "شارة توثيق عضوية موثّقة ✓ بجانب اسمك",
-            "150 نقطة تثبيت شهرياً لرفع إعلاناتك",
+            "شارة التوثيق الخضراء الفخمة ✓ بجانب اسمك وإعلاناتك",
+            "صلاحية VIP لمدة 30 يوماً كاملة مع عداد تنازلي مباشر",
             "أولوية في الدعم الفني عبر واتساب"
         )
     ),
     GOLD(
         storageKey = "gold",
-        titleAr = "باقة التاجر الذهبي",
+        titleAr = "الباقة الذهبية",
         priceSarPerMonth = 99,
+        pointsCost = 400L,
         monthlyPointsBonus = 400,
-        shortBadge = "تاجر ذهبي ★",
+        shortBadge = "تاجر ذهبي ✓",
         benefits = listOf(
-            "شارة توثيق ذهبية فاخرة في الإعلانات والملف الشخصي",
-            "400 نقطة تثبيت شهرياً",
+            "شارة التوثيق الخضراء ✓ في ملفك وجميع إعلاناتك لمدة 30 يوماً",
+            "تمييز احترافي لاسم المتجر في صفحة الإعلان",
             "أولوية ظهور متقدمة في نتائج البحث داخل الأحساء"
         )
     ),
     SHOWROOM(
         storageKey = "showroom",
-        titleAr = "باقة المعارض والشركات",
+        titleAr = "باقة المعارض",
         priceSarPerMonth = 199,
-        monthlyPointsBonus = 1000,
-        shortBadge = "معرض معتمد ★",
+        pointsCost = 900L,
+        monthlyPointsBonus = 900,
+        shortBadge = "معرض معتمد ✓",
         benefits = listOf(
-            "واجهة متجر ومعرض خاص موثّق بالشارة الذهبية",
-            "بنر إعلاني ترويجي مجاني في الصفحة الرئيسية",
-            "1000 نقطة تثبيت شهرياً مع دعم مباشر مخصص"
+            "شارة التوثيق الخضراء ✓ وواجهة معرض موثّق لمدة 30 يوماً",
+            "أعلى أولوية وثقة لدى المشترين في حراج الأحساء",
+            "دعم مباشر مخصص لمتابعة عروض المعارض والشركات"
         )
     );
 
@@ -95,8 +103,17 @@ data class MerchantSubscription(
     val email: String,
     val tier: SubscriptionTier,
     val verified: Boolean,
-    val updatedAtMillis: Long = System.currentTimeMillis()
-)
+    val updatedAtMillis: Long = System.currentTimeMillis(),
+    val expiresAtMillis: Long = 0L,
+    val userId: String = "",
+    val recordedInManual: Boolean = false
+) {
+    fun isExpired(nowMs: Long = System.currentTimeMillis()): Boolean =
+        expiresAtMillis > 0L && nowMs >= expiresAtMillis
+
+    fun isActive(nowMs: Long = System.currentTimeMillis()): Boolean =
+        tier != SubscriptionTier.NONE && verified && !isExpired(nowMs)
+}
 
 data class CommissionTransfer(
     val id: String,
@@ -187,30 +204,75 @@ class MonetizationManager private constructor(context: Context) {
         _adConfig.value = normalized
     }
 
-    fun subscriptionForEmail(email: String?): MerchantSubscription? {
-        val normalized = email?.trim()?.lowercase().orEmpty()
-        if (normalized.isEmpty()) return null
-        return _subscriptions.value.firstOrNull { it.email.equals(normalized, ignoreCase = true) }
+    fun subscriptionForUser(userId: String?, email: String?, nowMs: Long = System.currentTimeMillis()): MerchantSubscription? {
+        val normalizedUid = userId?.trim().orEmpty()
+        val normalizedEmail = email?.trim()?.lowercase().orEmpty()
+        val match = _subscriptions.value.firstOrNull { sub ->
+            (normalizedUid.isNotEmpty() && sub.userId == normalizedUid) ||
+                (normalizedEmail.isNotEmpty() && sub.email.equals(normalizedEmail, ignoreCase = true))
+        } ?: return null
+        return if (match.isExpired(nowMs)) null else match
     }
 
-    fun setSubscription(email: String, tier: SubscriptionTier, verified: Boolean) {
+    fun subscriptionForEmail(email: String?): MerchantSubscription? =
+        subscriptionForUser(userId = null, email = email)
+
+    fun setSubscription(
+        email: String,
+        tier: SubscriptionTier,
+        verified: Boolean,
+        expiresAtMillis: Long = 0L,
+        userId: String = "",
+        creditOwnerEarnings: Boolean = false
+    ) {
         val normalized = email.trim().lowercase()
-        if (normalized.isEmpty()) return
+        val cleanUid = userId.trim()
+        if (normalized.isEmpty() && cleanUid.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val effectiveExpiresAt = when {
+            tier == SubscriptionTier.NONE -> 0L
+            expiresAtMillis > 0L -> expiresAtMillis
+            else -> now + SUBSCRIPTION_DURATION_MS
+        }
         val current = _subscriptions.value.toMutableList()
-        current.removeAll { it.email.equals(normalized, ignoreCase = true) }
+        current.removeAll { sub ->
+            (normalized.isNotEmpty() && sub.email.equals(normalized, ignoreCase = true)) ||
+                (cleanUid.isNotEmpty() && sub.userId == cleanUid)
+        }
         if (tier != SubscriptionTier.NONE || verified) {
             current.add(
                 0,
                 MerchantSubscription(
-                    email = normalized,
+                    email = normalized.ifBlank { "$cleanUid@haraj.local" },
                     tier = tier,
                     verified = verified || tier != SubscriptionTier.NONE,
-                    updatedAtMillis = System.currentTimeMillis()
+                    updatedAtMillis = now,
+                    expiresAtMillis = effectiveExpiresAt,
+                    userId = cleanUid,
+                    recordedInManual = creditOwnerEarnings
                 )
             )
+            if (creditOwnerEarnings && tier != SubscriptionTier.NONE) {
+                addManualEarnings(OwnerEarningCategory.SUBSCRIPTIONS, tier.priceSarPerMonth.toLong())
+            }
         }
         persistSubscriptions(current)
         _subscriptions.value = current
+    }
+
+    fun expireSubscriptionForUser(userId: String?, email: String?) {
+        val cleanUid = userId?.trim().orEmpty()
+        val normalizedEmail = email?.trim()?.lowercase().orEmpty()
+        if (cleanUid.isEmpty() && normalizedEmail.isEmpty()) return
+        val current = _subscriptions.value.toMutableList()
+        val changed = current.removeAll { sub ->
+            (cleanUid.isNotEmpty() && sub.userId == cleanUid) ||
+                (normalizedEmail.isNotEmpty() && sub.email.equals(normalizedEmail, ignoreCase = true))
+        }
+        if (changed) {
+            persistSubscriptions(current)
+            _subscriptions.value = current
+        }
     }
 
     fun submitCommissionTransfer(
@@ -305,13 +367,17 @@ class MonetizationManager private constructor(context: Context) {
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
                     val email = obj.optString("email").trim().lowercase()
-                    if (email.isEmpty()) continue
+                    val userId = obj.optString("userId").trim()
+                    if (email.isEmpty() && userId.isEmpty()) continue
                     add(
                         MerchantSubscription(
                             email = email,
                             tier = SubscriptionTier.fromKey(obj.optString("tier")),
                             verified = obj.optBoolean("verified", false),
-                            updatedAtMillis = obj.optLong("updatedAt", System.currentTimeMillis())
+                            updatedAtMillis = obj.optLong("updatedAt", System.currentTimeMillis()),
+                            expiresAtMillis = obj.optLong("expiresAt", 0L),
+                            userId = userId,
+                            recordedInManual = obj.optBoolean("recordedInManual", false)
                         )
                     )
                 }
@@ -325,9 +391,12 @@ class MonetizationManager private constructor(context: Context) {
             arr.put(
                 JSONObject().apply {
                     put("email", sub.email)
+                    put("userId", sub.userId)
                     put("tier", sub.tier.storageKey)
                     put("verified", sub.verified)
                     put("updatedAt", sub.updatedAtMillis)
+                    put("expiresAt", sub.expiresAtMillis)
+                    put("recordedInManual", sub.recordedInManual)
                 }
             )
         }
@@ -396,7 +465,7 @@ class MonetizationManager private constructor(context: Context) {
             manual: ManualOwnerEarnings
         ): OwnerEarningsSummary {
             val autoSubs = subscriptions
-                .filter { it.updatedAtMillis >= manual.resetCutoffMillis }
+                .filter { !it.recordedInManual && it.updatedAtMillis >= manual.resetCutoffMillis }
                 .sumOf { it.tier.priceSarPerMonth.toLong() }
             val autoCommissions = transfers
                 .filter { it.status == "approved" && it.createdAtMillis >= manual.resetCutoffMillis }

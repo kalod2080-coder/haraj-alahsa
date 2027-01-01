@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -22,9 +23,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountBalanceWallet
@@ -84,6 +87,7 @@ import com.example.data.PIN_COST_POINTS
 import com.example.data.UserProfile
 import com.example.data.WalletLog
 import com.example.ui.components.HarajListingCard
+import com.example.ui.components.SubscriptionCountdownBanner
 import com.example.ui.theme.HarajBackground
 import com.example.ui.theme.HarajBlue
 import com.example.ui.theme.HarajBlueDark
@@ -119,6 +123,8 @@ fun ProfileWalletScreen(
     isAdmin: Boolean = false,
     isVerifiedMember: Boolean = false,
     subscriptionTier: SubscriptionTier = SubscriptionTier.NONE,
+    subscriptionExpiresAtMillis: Long = 0L,
+    onSubscriptionExpired: () -> Unit = {},
     onWatchRewardedAd: () -> Unit = {},
     onOpenSubscriptions: () -> Unit = {},
     onOpenCommissionPayment: () -> Unit = {},
@@ -340,7 +346,10 @@ fun ProfileWalletScreen(
                 Text("تعديل الملف الشخصي", style = MaterialTheme.typography.titleLarge, color = HarajTextPrimary)
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     OutlinedTextField(
                         value = editName,
                         onValueChange = { editName = it.take(80) },
@@ -404,7 +413,10 @@ fun ProfileWalletScreen(
                 Text("تعديل الإعلان", style = MaterialTheme.typography.titleLarge, color = HarajTextPrimary)
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     OutlinedTextField(
                         value = editAdTitle,
                         onValueChange = { editAdTitle = it.take(120) },
@@ -505,6 +517,7 @@ fun ProfileWalletScreen(
         modifier = modifier
             .fillMaxSize()
             .background(HarajBackground)
+            .imePadding()
     ) {
         Box(
             modifier = Modifier
@@ -550,26 +563,25 @@ fun ProfileWalletScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(displayName, style = MaterialTheme.typography.titleMedium, color = HarajTextPrimary)
                                     if (isVerifiedMember || isAdmin || subscriptionTier != SubscriptionTier.NONE) {
-                                        val isGold = subscriptionTier == SubscriptionTier.GOLD || subscriptionTier == SubscriptionTier.SHOWROOM
                                         Icon(
                                             imageVector = Icons.Filled.Verified,
                                             contentDescription = "حساب موثّق",
-                                            tint = if (isGold) HarajPinnedAmber else HarajVerifiedBlue,
-                                            modifier = Modifier.size(18.dp)
+                                            tint = HarajPriceGreen,
+                                            modifier = Modifier.size(19.dp)
                                         )
                                     }
                                 }
                                 if (subscriptionTier != SubscriptionTier.NONE) {
                                     Surface(
                                         shape = RoundedCornerShape(6.dp),
-                                        color = HarajPinnedSoft,
+                                        color = HarajPriceGreenSoft,
                                         modifier = Modifier.padding(top = 2.dp)
                                     ) {
                                         Text(
                                             text = subscriptionTier.shortBadge,
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = HarajPinnedAmber,
+                                            color = Color(0xFF0B4F32),
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                         )
                                     }
@@ -671,6 +683,16 @@ fun ProfileWalletScreen(
                                 Spacer(Modifier.width(8.dp))
                                 Text("لوحة تحكم المدير 🛡️", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1)
                             }
+                        }
+
+                        if (subscriptionTier != SubscriptionTier.NONE && subscriptionExpiresAtMillis > 0L) {
+                            Spacer(Modifier.height(10.dp))
+                            SubscriptionCountdownBanner(
+                                tier = subscriptionTier,
+                                expiresAtMillis = subscriptionExpiresAtMillis,
+                                onExpired = onSubscriptionExpired,
+                                modifier = Modifier.testTag("profile_vip_countdown")
+                            )
                         }
                     }
                 }
@@ -1041,7 +1063,11 @@ fun ProfileWalletScreen(
                     Column(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        HarajListingCard(listing = item, onClick = { onListingClick(item) })
+                        HarajListingCard(
+                            listing = item,
+                            isVerifiedSellerOverride = isVerifiedMember || item.verifiedSeller,
+                            onClick = { onListingClick(item) }
+                        )
                         Surface(
                             shape = RoundedCornerShape(10.dp),
                             color = Color.White,

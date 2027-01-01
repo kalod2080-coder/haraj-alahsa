@@ -87,6 +87,8 @@ import com.example.core.ChatNotificationHelper
 import com.example.core.CustomerWelcomeNotificationHelper
 import com.example.core.ListingMediaStore
 import com.example.core.MonetizationManager
+import com.example.core.SUBSCRIPTION_DURATION_MS
+import com.example.core.SubscriptionNotificationHelper
 import com.example.core.SubscriptionTier
 import com.example.core.configureAppCheck
 import com.example.core.getConfiguredFirestore
@@ -164,8 +166,9 @@ class MainActivity : ComponentActivity() {
         // Initialize Google Mobile Ads SDK safely
         initMobileAdsSafely(this)
 
-        // Create high-importance notification channel with sound & vibration at startup
+        // Create high-importance notification channels with sound & vibration at startup
         AdminNotificationHelper.ensureChannel(this)
+        SubscriptionNotificationHelper.ensureChannel(this)
 
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(HarajBlue.toArgb()),
@@ -502,6 +505,11 @@ private fun HarajGuestShell(
                             currentTier = SubscriptionTier.NONE,
                             userDisplayName = "زائر حراج الأحساء",
                             userEmail = null,
+                            walletPoints = 0L,
+                            expiresAtMillis = 0L,
+                            isGuest = true,
+                            isBusy = false,
+                            onRequireAuth = onRequireAuth,
                             onBack = { overlay = AppOverlay.None }
                         )
                     }
@@ -603,10 +611,9 @@ private fun HarajMainShell(
     val subscriptions by monetization.subscriptions.collectAsStateWithLifecycle()
     val commissionTransfers by monetization.commissionTransfers.collectAsStateWithLifecycle()
     val manualEarnings by monetization.manualEarnings.collectAsStateWithLifecycle()
-    val currentSubscription = remember(subscriptions, userEmail) {
-        monetization.subscriptionForEmail(userEmail)
+    val currentSubscription = remember(subscriptions, currentUserId, userEmail) {
+        monetization.subscriptionForUser(currentUserId, userEmail)
     }
-    val currentTier = currentSubscription?.tier ?: SubscriptionTier.NONE
     val interstitialController = rememberInterstitialAdController(
         context = context,
         adUnitId = adConfig.effectiveInterstitialId(),
@@ -622,7 +629,6 @@ private fun HarajMainShell(
     var isVerifiedMember by remember(currentUserId) {
         mutableStateOf(prefs.getBoolean("$KEY_VERIFIED_PREFIX$currentUserId", isAdmin))
     }
-    val effectiveVerifiedMember = isVerifiedMember || isAdmin || (currentSubscription?.verified == true)
 
     val viewModel: HarajViewModel = viewModel(
         key = currentUserId,
@@ -680,6 +686,83 @@ private fun HarajMainShell(
     val aiBusy by viewModel.aiBusy.collectAsStateWithLifecycle()
     val aiError by viewModel.aiError.collectAsStateWithLifecycle()
     val shouldTriggerWelcomeAlerts by viewModel.shouldTriggerWelcomeAlerts.collectAsStateWithLifecycle()
+
+    val nowSubMs = remember(profile, currentSubscription) { System.currentTimeMillis() }
+    val profileActiveTier = profile?.effectiveSubscriptionTier(nowSubMs) ?: SubscriptionTier.NONE
+    val localActiveTier = currentSubscription?.takeIf { it.isActive(nowSubMs) }?.tier ?: SubscriptionTier.NONE
+    val effectiveTier = if (profileActiveTier != SubscriptionTier.NONE) profileActiveTier else localActiveTier
+    val effectiveExpiresAt = maxOf(
+        profile?.expiresAtMillis?.takeIf { it > nowSubMs } ?: 0L,
+        currentSubscription?.takeIf { it.isActive(nowSubMs) }?.expiresAtMillis ?: 0L
+    )
+    val hasExpiredLocalOrRemote = (profile?.isSubscriptionExpired() == true) ||
+        (currentSubscription?.isExpired() == true)
+
+    val handleSubscriptionExpired: () -> Unit = {
+        monetization.expireSubscriptionForUser(currentUserId, userEmail)
+        viewModel.expireCurrentUserSubscription()
+        if (!isAdmin) {
+            isVerifiedMember = false
+            prefs.edit().putBoolean("$KEY_VERIFIED_PREFIX$currentUserId", false).apply()
+        }
+    }
+
+    LaunchedEffect(currentUserId, effectiveExpiresAt, hasExpiredLocalOrRemote) {
+        if (hasExpiredLocalOrRemote) {
+            handleSubscriptionExpired()
+        }
+        if (effectiveExpiresAt > 0L) {
+            val remaining = effectiveExpiresAt - System.currentTimeMillis()
+            if (remaining > 0L) {
+                kotlinx.coroutines.delay(remaining + 250L)
+            }
+            handleSubscriptionExpired()
+        }
+    }
+
+    val effectiveVerifiedMember = isAdmin ||
+        effectiveTier != SubscriptionTier.NONE ||
+        (profile?.effectiveVerified() == true) ||
+        (isVerifiedMember && profile?.isSubscriptionExpired() != true)
+
+    val verifiedSellerIds = remember(
+        currentUserId,
+        effectiveVerifiedMember,
+        adminUsers,
+        subscriptions
+    ) {
+        buildSet {
+            if (effectiveVerifiedMember) add(currentUserId)
+            val now = System.currentTimeMillis()
+            adminUsers.forEach { u ->
+                if (u.effectiveVerified(now)) add(u.effectiveUid())
+            }
+            subscriptions.forEach { sub ->
+                if (sub.isActive(now) && sub.verified && sub.userId.isNotBlank()) {
+                    add(sub.userId)
+                }
+            }
+        }
+    }
+
+    val expiredSellerIds = remember(
+        currentUserId,
+        effectiveVerifiedMember,
+        hasExpiredLocalOrRemote,
+        adminUsers
+    ) {
+        buildSet {
+            if (!effectiveVerifiedMember && hasExpiredLocalOrRemote) {
+                add(currentUserId)
+            }
+            val now = System.currentTimeMillis()
+            adminUsers.forEach { u ->
+                if (!u.effectiveVerified(now) && u.isSubscriptionExpired(now)) {
+                    add(u.effectiveUid())
+                }
+            }
+        }
+    }
 
     // Admin & Customer notification state + runtime permission (Android 13+)
     var hasNotificationPermission by remember {
@@ -854,7 +937,7 @@ private fun HarajMainShell(
                 isGuest = false,
                 isAdmin = isAdmin,
                 isVerifiedMember = effectiveVerifiedMember,
-                subscriptionTier = currentTier,
+                subscriptionTier = effectiveTier,
                 themeMode = themeMode,
                 walletPoints = walletPoints,
                 onChangeTheme = onChangeTheme,
@@ -937,7 +1020,20 @@ private fun HarajMainShell(
                                     scope.launch { snackbarHostState.showSnackbar("تم تحديث إعدادات Google AdMob ✅") }
                                 },
                                 onActivateSubscription = { email, tier, verified ->
-                                    monetization.setSubscription(email, tier, verified)
+                                    val matchedCustomer = adminUsers.firstOrNull {
+                                        it.email.trim().equals(email.trim(), ignoreCase = true)
+                                    }
+                                    val expiresAt = if (tier != SubscriptionTier.NONE) {
+                                        System.currentTimeMillis() + SUBSCRIPTION_DURATION_MS
+                                    } else 0L
+                                    monetization.setSubscription(
+                                        email = email,
+                                        tier = tier,
+                                        verified = verified,
+                                        expiresAtMillis = expiresAt,
+                                        userId = matchedCustomer?.effectiveUid().orEmpty(),
+                                        creditOwnerEarnings = tier != SubscriptionTier.NONE
+                                    )
                                     scope.launch { snackbarHostState.showSnackbar("تم تحديث اشتراك $email إلى ${tier.titleAr}") }
                                 },
                                 onUpdateTransferStatus = { id, status ->
@@ -989,9 +1085,42 @@ private fun HarajMainShell(
 
                     is AppOverlay.Subscriptions -> {
                         SubscriptionsScreen(
-                            currentTier = currentTier,
+                            currentTier = effectiveTier,
                             userDisplayName = profile?.displayName?.ifBlank { "عضو حراج الأحساء" } ?: "عضو حراج الأحساء",
                             userEmail = userEmail,
+                            walletPoints = walletPoints,
+                            expiresAtMillis = effectiveExpiresAt,
+                            isGuest = false,
+                            isBusy = isBusy,
+                            onSubscribeWithPoints = { tier ->
+                                viewModel.subscribeToVipTier(
+                                    tier = tier,
+                                    onActivated = { expiresAt ->
+                                        monetization.setSubscription(
+                                            email = userEmail.orEmpty(),
+                                            tier = tier,
+                                            verified = true,
+                                            expiresAtMillis = expiresAt,
+                                            userId = currentUserId,
+                                            creditOwnerEarnings = true
+                                        )
+                                        isVerifiedMember = true
+                                        prefs.edit().putBoolean("$KEY_VERIFIED_PREFIX$currentUserId", true).apply()
+                                        SubscriptionNotificationHelper.showSubscriptionActivatedNotification(context, tier)
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar(SubscriptionNotificationHelper.ACTIVATED_TITLE)
+                                        }
+                                    },
+                                    onInsufficientPoints = { msg ->
+                                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                                    }
+                                )
+                            },
+                            onOpenWalletRecharge = {
+                                overlay = AppOverlay.None
+                                activeTab = MainTab.PROFILE
+                            },
+                            onSubscriptionExpired = handleSubscriptionExpired,
                             onBack = { overlay = AppOverlay.None }
                         )
                     }
@@ -1018,7 +1147,7 @@ private fun HarajMainShell(
                             },
                             onPublish = { title, desc, price, cat, dist, imgKey, phone, lat, lng, pin, pledged, photoUris, videoUri ->
                                 viewModel.publishListing(
-                                    title, desc, price, cat, dist, imgKey, phone, lat, lng, pin, pledged
+                                    title, desc, price, cat, dist, imgKey, phone, lat, lng, pin, pledged, effectiveVerifiedMember
                                 ) { newId ->
                                     if (photoUris.isNotEmpty() || videoUri != null) {
                                         ListingMediaStore.saveMedia(context, newId, photoUris, videoUri)
@@ -1037,10 +1166,14 @@ private fun HarajMainShell(
                     is AppOverlay.ListingDetail -> {
                         val listing = allListings.firstOrNull { it.id == current.listingId }
                         if (listing != null) {
+                            val isSellerVerified = listing.pinned ||
+                                verifiedSellerIds.contains(listing.userId) ||
+                                (listing.verifiedSeller && !expiredSellerIds.contains(listing.userId))
                             ListingDetailScreen(
                                 listing = listing,
                                 currentUserId = currentUserId,
                                 isGuest = false,
+                                isVerifiedSellerOverride = isSellerVerified,
                                 isFavorite = favoriteIds.contains(listing.id),
                                 replies = replies,
                                 isBusy = isBusy,
@@ -1144,6 +1277,8 @@ private fun HarajMainShell(
                                 adConfig = adConfig,
                                 selectedSortMode = selectedSortMode,
                                 nearbyOnly = nearbyOnly,
+                                verifiedSellerIds = verifiedSellerIds,
+                                expiredSellerIds = expiredSellerIds,
                                 onSearchQueryChanged = viewModel::onSearchQueryChanged,
                                 onCategorySelected = viewModel::onCategorySelected,
                                 onDistrictSelected = viewModel::onDistrictSelected,
@@ -1165,6 +1300,8 @@ private fun HarajMainShell(
                             MainTab.FAVORITES -> FavoritesScreen(
                                 favorites = favorites,
                                 allListings = allListings,
+                                verifiedSellerIds = verifiedSellerIds,
+                                expiredSellerIds = expiredSellerIds,
                                 onListingClick = { item ->
                                     viewModel.selectListing(item.id)
                                     overlay = AppOverlay.ListingDetail(item.id)
@@ -1249,7 +1386,9 @@ private fun HarajMainShell(
                                 onDeleteListing = { item -> viewModel.deleteListing(item) {} },
                                 isAdmin = isAdmin,
                                 isVerifiedMember = effectiveVerifiedMember,
-                                subscriptionTier = currentTier,
+                                subscriptionTier = effectiveTier,
+                                subscriptionExpiresAtMillis = effectiveExpiresAt,
+                                onSubscriptionExpired = handleSubscriptionExpired,
                                 onWatchRewardedAd = {
                                     rewardedController.show(
                                         activity = context.findActivity(),

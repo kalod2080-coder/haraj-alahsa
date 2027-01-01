@@ -2,6 +2,7 @@ package com.example.data
 
 import androidx.annotation.Keep
 import com.example.R
+import com.example.core.SubscriptionTier
 import com.google.firebase.Timestamp
 import com.google.firebase.firestore.DocumentId
 import com.google.firebase.firestore.DocumentSnapshot
@@ -329,7 +330,9 @@ data class UserProfile(
     @ServerTimestamp val updatedAt: Timestamp? = null,
     @ServerTimestamp val lastLoginAt: Timestamp? = null,
     val lastLoginAtMillis: Long = 0L,
-    val createdAtMillis: Long = 0L
+    val createdAtMillis: Long = 0L,
+    val subscriptionTier: String = "none",
+    val expiresAtMillis: Long = 0L
 ) {
     fun effectiveUid(): String = id.ifBlank { uid.ifBlank { userId } }
 
@@ -348,13 +351,33 @@ data class UserProfile(
             ?: updatedAt?.toDate()?.time
             ?: effectiveCreatedAtMs()
 
+    fun effectiveSubscriptionTier(nowMs: Long = System.currentTimeMillis()): SubscriptionTier {
+        val parsed = SubscriptionTier.fromKey(subscriptionTier)
+        if (parsed == SubscriptionTier.NONE) return SubscriptionTier.NONE
+        if (expiresAtMillis > 0L && nowMs >= expiresAtMillis) return SubscriptionTier.NONE
+        return parsed
+    }
+
+    fun isSubscriptionActive(nowMs: Long = System.currentTimeMillis()): Boolean {
+        val tier = effectiveSubscriptionTier(nowMs)
+        return tier != SubscriptionTier.NONE && (expiresAtMillis == 0L || nowMs < expiresAtMillis)
+    }
+
+    fun isSubscriptionExpired(nowMs: Long = System.currentTimeMillis()): Boolean =
+        expiresAtMillis > 0L && nowMs >= expiresAtMillis
+
+    fun effectiveVerified(nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (isSubscriptionExpired(nowMs)) return false
+        return verified || isVerified || isSubscriptionActive(nowMs)
+    }
+
     fun completionPercent(): Int {
         var score = 20 // basic account created
         if (effectiveName().trim().length >= 3) score += 20
         if (email.contains("@")) score += 20
         if (phone.trim().length >= 9) score += 20
         if (defaultDistrict.isNotBlank()) score += 10
-        if (verified || isVerified || bio.isNotBlank()) score += 10
+        if (effectiveVerified() || bio.isNotBlank()) score += 10
         return score.coerceIn(0, 100)
     }
 
@@ -373,6 +396,10 @@ data class UserProfile(
             val (createdTs, createdMs) = readMillis(data["createdAt"])
             val (updatedTs, _) = readMillis(data["updatedAt"])
             val (lastLoginTs, lastLoginMs) = readMillis(data["lastLoginAt"])
+            val (_, expiresMs) = readMillis(
+                data["expiresAt"] ?: data["subscriptionExpiresAt"] ?: data["expiresAtMillis"]
+            )
+            val subTierStr = (data["subscriptionTier"] as? String).orEmpty().ifBlank { "none" }
             val walletPts = (data["walletPoints"] as? Number)?.toLong()
                 ?: (data["points"] as? Number)?.toLong()
                 ?: 50L
@@ -402,7 +429,9 @@ data class UserProfile(
                 updatedAt = updatedTs,
                 lastLoginAt = lastLoginTs,
                 lastLoginAtMillis = lastLoginMs,
-                createdAtMillis = createdMs
+                createdAtMillis = createdMs,
+                subscriptionTier = subTierStr,
+                expiresAtMillis = expiresMs
             )
         }
     }

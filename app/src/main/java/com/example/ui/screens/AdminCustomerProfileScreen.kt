@@ -12,14 +12,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -63,9 +67,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.example.core.AdminNotificationHelper
+import com.example.core.MerchantSubscription
+import com.example.core.SubscriptionTier
 import com.example.data.HarajConstants
 import com.example.data.Listing
 import com.example.data.UserProfile
+import com.example.ui.components.SubscriptionCountdownBanner
 import com.example.ui.theme.HarajBackground
 import com.example.ui.theme.HarajBlue
 import com.example.ui.theme.HarajBlueDark
@@ -83,6 +90,7 @@ fun AdminCustomerProfileScreen(
     customer: UserProfile,
     allListings: List<Listing>,
     isBusy: Boolean,
+    activeLocalSubscription: MerchantSubscription? = null,
     onBack: () -> Unit,
     onStartInAppChat: (UserProfile) -> Unit,
     onTopUpCustomer: (UserProfile) -> Unit
@@ -146,7 +154,7 @@ fun AdminCustomerProfileScreen(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .navigationBarsPadding()
+                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
         ) {
             // Identity Hero Card
             item {
@@ -190,11 +198,14 @@ fun AdminCustomerProfileScreen(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
-                                if (customer.isVerified) {
+                                val nowMs = System.currentTimeMillis()
+                                val isCustomerVerified = customer.effectiveVerified(nowMs) ||
+                                    (activeLocalSubscription?.verified == true && activeLocalSubscription.isActive(nowMs))
+                                if (isCustomerVerified) {
                                     Icon(
                                         imageVector = Icons.Filled.Verified,
                                         contentDescription = "عضو موثق",
-                                        tint = Color(0xFF80ED99),
+                                        tint = Color(0xFF4ADE80),
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -218,6 +229,26 @@ fun AdminCustomerProfileScreen(
                             }
                         }
                     }
+                }
+            }
+
+            // Live VIP Subscription Countdown Banner (when subscribed)
+            item {
+                val nowMs = System.currentTimeMillis()
+                val activeTier = customer.effectiveSubscriptionTier(nowMs)
+                    .takeIf { it != SubscriptionTier.NONE }
+                    ?: activeLocalSubscription?.takeIf { it.isActive(nowMs) }?.tier
+                    ?: SubscriptionTier.NONE
+                val activeExpiresAt = maxOf(
+                    customer.expiresAtMillis.takeIf { it > nowMs } ?: 0L,
+                    activeLocalSubscription?.takeIf { it.isActive(nowMs) }?.expiresAtMillis ?: 0L
+                )
+                if (activeTier != SubscriptionTier.NONE && activeExpiresAt > nowMs) {
+                    SubscriptionCountdownBanner(
+                        tier = activeTier,
+                        expiresAtMillis = activeExpiresAt,
+                        onExpired = {}
+                    )
                 }
             }
 

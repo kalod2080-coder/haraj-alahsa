@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -64,7 +65,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.AdminCustomerAlert
 import com.example.core.AdminNotificationHelper
+import com.example.core.MerchantSubscription
+import com.example.core.SubscriptionTier
 import com.example.data.UserProfile
+import com.example.ui.components.SubscriptionCountdownCompact
 import com.example.ui.theme.HarajBlue
 import com.example.ui.theme.HarajBlueDark
 import com.example.ui.theme.HarajBlueSoft
@@ -88,7 +92,8 @@ fun AdminCustomersSection(
     onTopUpCustomerClick: (UserProfile) -> Unit,
     onCustomerClick: (UserProfile) -> Unit = {},
     adminAlerts: List<AdminCustomerAlert> = emptyList(),
-    onMarkAllAlertsRead: () -> Unit = {}
+    onMarkAllAlertsRead: () -> Unit = {},
+    subscriptions: List<MerchantSubscription> = emptyList()
 ) {
     val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
@@ -523,8 +528,15 @@ fun AdminCustomersSection(
             }
         } else {
             items(filteredCustomers, key = { it.effectiveUid() }) { customer ->
+                val activeLocalSub = subscriptions.firstOrNull { sub ->
+                    sub.isActive() && (
+                        (sub.userId.isNotBlank() && sub.userId == customer.effectiveUid()) ||
+                            (customer.email.isNotBlank() && sub.email == customer.email.trim().lowercase())
+                        )
+                }
                 CustomerAdminCard(
                     customer = customer,
+                    activeLocalSubscription = activeLocalSub,
                     onCall = { phone ->
                         val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))
                         runCatching { context.startActivity(intent) }.onFailure {
@@ -550,6 +562,7 @@ fun AdminCustomersSection(
 @Composable
 private fun CustomerAdminCard(
     customer: UserProfile,
+    activeLocalSubscription: MerchantSubscription? = null,
     onCall: (String) -> Unit,
     onWhatsApp: (String, String) -> Unit,
     onTopUpClick: () -> Unit,
@@ -605,6 +618,9 @@ private fun CustomerAdminCard(
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
+                    val nowMs = System.currentTimeMillis()
+                    val isVerifiedCustomer = customer.effectiveVerified(nowMs) ||
+                        (activeLocalSubscription?.verified == true && activeLocalSubscription.isActive(nowMs))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -618,6 +634,14 @@ private fun CustomerAdminCard(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
+                        if (isVerifiedCustomer) {
+                            Icon(
+                                imageVector = Icons.Filled.Verified,
+                                contentDescription = "عضو موثق",
+                                tint = HarajPriceGreen,
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
                         if (isNewToday) {
                             Surface(
                                 shape = RoundedCornerShape(6.dp),
@@ -709,6 +733,22 @@ private fun CustomerAdminCard(
                         fontWeight = FontWeight.Medium
                     )
                 }
+            }
+
+            val nowBannerMs = System.currentTimeMillis()
+            val cardTier = customer.effectiveSubscriptionTier(nowBannerMs)
+                .takeIf { it != SubscriptionTier.NONE }
+                ?: activeLocalSubscription?.takeIf { it.isActive(nowBannerMs) }?.tier
+                ?: SubscriptionTier.NONE
+            val cardExpiresAt = maxOf(
+                customer.expiresAtMillis.takeIf { it > nowBannerMs } ?: 0L,
+                activeLocalSubscription?.takeIf { it.isActive(nowBannerMs) }?.expiresAtMillis ?: 0L
+            )
+            if (cardTier != SubscriptionTier.NONE && cardExpiresAt > nowBannerMs) {
+                SubscriptionCountdownCompact(
+                    tier = cardTier,
+                    expiresAtMillis = cardExpiresAt
+                )
             }
 
             // Quick Call, WhatsApp & Top-Up Actions
