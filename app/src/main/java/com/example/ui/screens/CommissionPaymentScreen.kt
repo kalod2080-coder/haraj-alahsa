@@ -228,8 +228,8 @@ fun CommissionPaymentScreen(
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = HarajPriceGreen,
-                                    badgeSize = 16.dp,
-                                    iconSize = 16.dp,
+                                    badgeSize = 18.dp,
+                                    iconSize = 18.dp,
                                     showZeroAsSom = false
                                 )
                             }

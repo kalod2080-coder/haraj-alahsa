@@ -602,8 +602,8 @@ fun SubscriptionsScreen(
                                         color = accentColor,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        badgeSize = 16.dp,
-                                        iconSize = 16.dp,
+                                        badgeSize = 18.dp,
+                                        iconSize = 18.dp,
                                         badgeColor = accentColor,
                                         badgeIconTint = Color.White,
                                         showZeroAsSom = false
