@@ -281,26 +281,29 @@ object HarajConstants {
     val DEFAULT_PROMO_BANNERS = listOf(
         PromoBanner(
             id = "default_banner_1",
-            title = "مرحباً بك في حراج الأحساء الرسمي",
-            subtitle = "تصفح آلاف السيارات والعقارات والنوادر في الهفوف والمبرز والعيون",
-            imageKey = "img_ahsa_villa",
+            title = "عروض معارض السيارات في الأحساء",
+            subtitle = "تصفح أحدث الموديلات",
+            imageKey = "img_ahsa_car",
             themeKey = "blue",
+            targetCategory = "سيارات",
             active = true
         ),
         PromoBanner(
             id = "default_banner_2",
-            title = "موسم تمر خلاص الأحساء الفاخر",
-            subtitle = "تواصل مباشرة مع مزارع العيون والقرى الشرقية بأفضل الأسعار",
-            imageKey = "img_ahsa_dates",
-            themeKey = "green",
+            title = "عقارات الهفوف والمبرز",
+            subtitle = "أراضٍ وفلل بأسعار مميزة",
+            imageKey = "img_ahsa_villa",
+            themeKey = "navy",
+            targetCategory = "عقارات الأحساء",
             active = true
         ),
         PromoBanner(
             id = "default_banner_3",
-            title = "ثبّت إعلانك في المقدمة بـ 15 نقطة فقط",
-            subtitle = "اعرض سلعتك أمام آلاف المشترين داخل الأحساء وضاعف فرص البيع",
-            imageKey = "img_ahsa_car",
-            themeKey = "amber",
+            title = "موسم تمر خلاص الأحساء الفاخر",
+            subtitle = "اطلب مباشرة من المزارع",
+            imageKey = "img_ahsa_dates",
+            themeKey = "green",
+            targetCategory = "نوادر الأحساء",
             active = true
         )
     )
@@ -583,6 +586,7 @@ data class PromoBanner(
     val imageUrl: String = "",
     val targetUrl: String = "",
     val themeKey: String = "blue",
+    val targetCategory: String = "",
     val active: Boolean = true,
     val createdBy: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null

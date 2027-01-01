@@ -113,7 +113,7 @@ fun HarajBannerAd(
                     color = MaterialTheme.colorScheme.primaryContainer
                 ) {
                     Text(
-                        text = "إعلان تجاري",
+                        text = "إعلان تجريبي • AdMob",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
@@ -151,7 +151,7 @@ fun HarajBannerAd(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "مساحة إعلانية • حراج الأحساء",
+                            text = "مساحة إعلانية • Google AdMob (حراج الأحساء)",
                             style = MaterialTheme.typography.labelMedium,
                             fontWeight = FontWeight.Medium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant

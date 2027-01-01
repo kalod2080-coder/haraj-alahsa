@@ -96,6 +96,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -369,7 +370,7 @@ fun AddListingScreen(
     val isStep1Valid = title.trim().length >= 3
 
     val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)
-    val footerBottomPadding = if (imeBottomPx > 0) 10.dp else 100.dp
+    val footerBottomPadding = if (currentStep == 3 || imeBottomPx > 0) 10.dp else 100.dp
 
     Column(
         modifier = Modifier
@@ -1035,32 +1036,32 @@ fun AddListingScreen(
                 }
                 }
                 else -> {
-                    // Step 3: Independent Official Haraj Commission Pledge Screen
+                    // Step 3: Compact Single-Screen Commission Pledge
                     val numFormat = remember { NumberFormat.getNumberInstance(Locale.US) }
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 16.dp, vertical = 16.dp),
-                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        // Ready Summary Card
+                        // Compact 1-Line Summary Bar
                         Surface(
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(10.dp),
                             color = MaterialTheme.colorScheme.primaryContainer,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Row(
-                                modifier = Modifier.padding(14.dp),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.CheckCircle,
                                     contentDescription = null,
                                     tint = HarajBlue,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(16.dp)
                                 )
-                                Spacer(Modifier.width(8.dp))
+                                Spacer(Modifier.width(6.dp))
                                 val priceSummary = if (parsedPrice > 0L) "${numFormat.format(parsedPrice)} ر.س" else "على السوم"
                                 val pinSummary = if (pinListing) " • مثبّت (-15 ن)" else ""
                                 Text(
@@ -1068,17 +1069,18 @@ fun AddListingScreen(
                                     style = MaterialTheme.typography.labelMedium,
                                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     fontWeight = FontWeight.Bold,
-                                    maxLines = 2
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
 
-                        // Official Haraj Commission Pledge Card
+                        // Official Haraj Commission Pledge Card (Compact One-Screen Layout)
                         Surface(
-                            shape = RoundedCornerShape(18.dp),
+                            shape = RoundedCornerShape(16.dp),
                             color = MaterialTheme.colorScheme.surface,
                             border = BorderStroke(
-                                width = if (commissionPledged) 2.dp else 1.2.dp,
+                                width = if (commissionPledged) 1.8.dp else 1.2.dp,
                                 color = if (commissionPledged) HarajPriceGreen else HarajPriceGreen.copy(alpha = 0.55f)
                             ),
                             shadowElevation = 2.dp,
@@ -1087,96 +1089,101 @@ fun AddListingScreen(
                                 .testTag("commission_pledge_card")
                         ) {
                             Column(
-                                modifier = Modifier.padding(18.dp),
+                                modifier = Modifier.padding(14.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(14.dp)
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Surface(
-                                    shape = CircleShape,
-                                    color = HarajPriceGreenSoft,
-                                    modifier = Modifier.size(54.dp)
-                                ) {
-                                    Box(contentAlignment = Alignment.Center) {
-                                        Icon(
-                                            imageVector = Icons.Filled.Handshake,
-                                            contentDescription = "معاهدة العمولة",
-                                            tint = HarajPriceGreen,
-                                            modifier = Modifier.size(28.dp)
-                                        )
-                                    }
-                                }
-
-                                // Top Bismillah Heading in distinctive Arabic typography
-                                Text(
-                                    text = "بسم الله الرحمن الرحيم",
-                                    fontSize = 22.sp,
-                                    lineHeight = 30.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = HarajPriceGreen,
-                                    textAlign = TextAlign.Center,
+                                // Bismillah Heading + Handshake Icon inline for compact single-screen fit
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.Center,
                                     modifier = Modifier.fillMaxWidth()
-                                )
+                                ) {
+                                    Surface(
+                                        shape = CircleShape,
+                                        color = HarajPriceGreenSoft,
+                                        modifier = Modifier.size(34.dp)
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Icon(
+                                                imageVector = Icons.Filled.Handshake,
+                                                contentDescription = "معاهدة العمولة",
+                                                tint = HarajPriceGreen,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = "بسم الله الرحمن الرحيم",
+                                        fontSize = 18.sp,
+                                        lineHeight = 24.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = HarajPriceGreen,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
 
                                 // Quranic Verses Box
                                 Surface(
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(12.dp),
                                     color = HarajPriceGreenSoft,
                                     border = BorderStroke(0.8.dp, HarajPriceGreen.copy(alpha = 0.3f)),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(
-                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 14.dp),
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp),
                                         horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Text(
                                             text = "﴿ وَأَوْفُوا بِعَهْدِ اللَّهِ إِذَا عَاهَدتُّمْ وَلَا تَنقُضُوا الْأَيْمَانَ بَعْدَ تَوْكِيدِهَا وَقَدْ جَعَلْتُمُ اللَّهَ عَلَيْكُمْ كَفِيلًا ﴾",
-                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontSize = 12.5.sp,
+                                            lineHeight = 19.sp,
                                             fontWeight = FontWeight.Bold,
                                             color = Color(0xFF064E3B),
-                                            textAlign = TextAlign.Center,
-                                            lineHeight = 26.sp
+                                            textAlign = TextAlign.Center
                                         )
                                         HorizontalDivider(color = HarajPriceGreen.copy(alpha = 0.2f))
                                         Text(
                                             text = "﴿ يَا أَيُّهَا الَّذِينَ آمَنُوا أَوْفُوا بِالْعُقُودِ ﴾",
-                                            style = MaterialTheme.typography.titleSmall,
+                                            fontSize = 13.sp,
+                                            lineHeight = 19.sp,
                                             fontWeight = FontWeight.ExtraBold,
                                             color = Color(0xFF065F46),
-                                            textAlign = TextAlign.Center,
-                                            lineHeight = 24.sp
+                                            textAlign = TextAlign.Center
                                         )
                                     }
                                 }
 
                                 // Official Haraj Pledge Body Text
                                 Surface(
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(12.dp),
                                     color = HarajBlueSoft.copy(alpha = 0.45f),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Column(
-                                        modifier = Modifier.padding(14.dp),
-                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         Text(
                                             text = "معاهدة العمولة (5%)",
-                                            style = MaterialTheme.typography.titleSmall,
+                                            style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.Bold,
                                             color = HarajBlue
                                         )
                                         Text(
                                             text = "أتعهد وأقسم بالله أنا المعلن أن أدفع عمولة التطبيق وقدرها 5% من قيمة البيع سواءً تم البيع عبر التطبيق أو بسببه.",
-                                            style = MaterialTheme.typography.bodyLarge,
+                                            fontSize = 13.5.sp,
+                                            lineHeight = 20.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            lineHeight = 26.sp
+                                            color = MaterialTheme.colorScheme.onSurface
                                         )
                                         if (parsedPrice > 0L) {
                                             val estCommission = (parsedPrice * 0.05).roundToLong()
                                             Text(
                                                 text = "العمولة المقدّرة (5%) لهذا العرض: ${numFormat.format(estCommission)} ر.س",
-                                                style = MaterialTheme.typography.labelMedium,
+                                                style = MaterialTheme.typography.labelSmall,
                                                 fontWeight = FontWeight.Bold,
                                                 color = HarajPriceGreen
                                             )
@@ -1186,7 +1193,7 @@ fun AddListingScreen(
 
                                 // Mandatory Pledge Checkbox
                                 Surface(
-                                    shape = RoundedCornerShape(14.dp),
+                                    shape = RoundedCornerShape(12.dp),
                                     color = if (commissionPledged) HarajPriceGreenSoft else MaterialTheme.colorScheme.surfaceVariant,
                                     border = BorderStroke(
                                         width = if (commissionPledged) 1.6.dp else 1.dp,
@@ -1202,7 +1209,7 @@ fun AddListingScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                                            .padding(horizontal = 8.dp, vertical = 2.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Checkbox(
@@ -1217,7 +1224,7 @@ fun AddListingScreen(
                                             ),
                                             modifier = Modifier.testTag("commission_pledge_checkbox")
                                         )
-                                        Spacer(Modifier.width(6.dp))
+                                        Spacer(Modifier.width(4.dp))
                                         Text(
                                             text = "أتعهد وأقسم بالله بذلك",
                                             style = MaterialTheme.typography.titleSmall,
@@ -1230,16 +1237,16 @@ fun AddListingScreen(
                                 if (!commissionPledged) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                                     ) {
                                         Icon(
                                             imageVector = Icons.Filled.VerifiedUser,
                                             contentDescription = null,
                                             tint = HarajPriceGreen,
-                                            modifier = Modifier.size(16.dp)
+                                            modifier = Modifier.size(14.dp)
                                         )
                                         Text(
-                                            text = "يرجى تحديد مربع التعهد لتفعيل زر «نشر الإعلان الآن».",
+                                            text = "حدّد مربع التعهد لتفعيل زر «نشر الإعلان الآن».",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = HarajPriceGreen
                                         )
@@ -1247,8 +1254,6 @@ fun AddListingScreen(
                                 }
                             }
                         }
-
-                        Spacer(Modifier.height(28.dp))
                     }
                 }
             }

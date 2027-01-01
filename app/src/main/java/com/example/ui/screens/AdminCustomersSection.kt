@@ -5,6 +5,7 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -85,6 +86,7 @@ fun AdminCustomersSection(
     hasNotificationPermission: Boolean,
     onRequestNotificationPermission: () -> Unit,
     onTopUpCustomerClick: (UserProfile) -> Unit,
+    onCustomerClick: (UserProfile) -> Unit = {},
     adminAlerts: List<AdminCustomerAlert> = emptyList(),
     onMarkAllAlertsRead: () -> Unit = {}
 ) {
@@ -537,7 +539,8 @@ fun AdminCustomersSection(
                             Toast.makeText(context, "تعذر فتح واتساب.", Toast.LENGTH_SHORT).show()
                         }
                     },
-                    onTopUpClick = { onTopUpCustomerClick(customer) }
+                    onTopUpClick = { onTopUpCustomerClick(customer) },
+                    onCardClick = { onCustomerClick(customer) }
                 )
             }
         }
@@ -549,7 +552,8 @@ private fun CustomerAdminCard(
     customer: UserProfile,
     onCall: (String) -> Unit,
     onWhatsApp: (String, String) -> Unit,
-    onTopUpClick: () -> Unit
+    onTopUpClick: () -> Unit,
+    onCardClick: () -> Unit
 ) {
     val cleanName = customer.effectiveName()
     val cleanPhone = customer.phone.trim()
@@ -572,6 +576,8 @@ private fun CustomerAdminCard(
         ),
         modifier = Modifier
             .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onCardClick)
             .testTag("admin_customer_card_$customerUid")
     ) {
         Column(
@@ -697,7 +703,7 @@ private fun CustomerAdminCard(
                 ) {
                     Icon(Icons.Filled.Schedule, contentDescription = null, tint = HarajPinnedAmber, modifier = Modifier.size(15.dp))
                     Text(
-                        text = "آخر دخول: $lastLoginText",
+                        text = "آخر دخول: $lastLoginText • اضغط لفتح الملف والمراسلة",
                         style = MaterialTheme.typography.labelSmall,
                         color = HarajTextSecondary,
                         fontWeight = FontWeight.Medium

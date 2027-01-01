@@ -56,6 +56,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -83,6 +84,7 @@ import com.example.core.AdMobDefaults
 import com.example.core.AdminCustomerAlert
 import com.example.core.AdminNotificationHelper
 import com.example.core.ChatNotificationHelper
+import com.example.core.CustomerWelcomeNotificationHelper
 import com.example.core.ListingMediaStore
 import com.example.core.MonetizationManager
 import com.example.core.SubscriptionTier
@@ -91,6 +93,7 @@ import com.example.core.getConfiguredFirestore
 import com.example.core.performSignOut
 import com.example.data.AiChatMessage
 import com.example.data.AppSettings
+import com.example.data.Conversation
 import com.example.data.HarajAdminConfig
 import com.example.data.HarajAiRepository
 import com.example.data.HarajConstants
@@ -137,7 +140,11 @@ sealed interface AppOverlay {
     data object None : AppOverlay
     data object AddListing : AppOverlay
     data class ListingDetail(val listingId: String) : AppOverlay
-    data class ChatRoom(val conversationId: String) : AppOverlay
+    data class ChatRoom(
+        val conversationId: String,
+        val returnToAdmin: Boolean = false,
+        val initialConversation: Conversation? = null
+    ) : AppOverlay
     data object AiAssistant : AppOverlay
     data object AdminPanel : AppOverlay
     data object Subscriptions : AppOverlay
@@ -672,10 +679,14 @@ private fun HarajMainShell(
     val aiStreamingText by viewModel.aiStreamingText.collectAsStateWithLifecycle()
     val aiBusy by viewModel.aiBusy.collectAsStateWithLifecycle()
     val aiError by viewModel.aiError.collectAsStateWithLifecycle()
+    val shouldTriggerWelcomeAlerts by viewModel.shouldTriggerWelcomeAlerts.collectAsStateWithLifecycle()
 
-    // Admin new-customer notification state & runtime permission (Android 13+)
+    // Admin & Customer notification state + runtime permission (Android 13+)
     var hasNotificationPermission by remember {
         mutableStateOf(AdminNotificationHelper.hasNotificationPermission(context))
+    }
+    var unreadWelcomeCount by remember(currentUserId) {
+        mutableIntStateOf(CustomerWelcomeNotificationHelper.getUnreadWelcomeCount(context, currentUserId))
     }
     val handledNotifIds = remember(currentUserId) { mutableSetOf<String>() }
     val adminAlerts = remember(adminNotifications, isAdmin) {
@@ -701,10 +712,30 @@ private fun HarajMainShell(
     val unreadAdminAlertsCount = remember(adminAlerts, isAdmin) {
         if (isAdmin) adminAlerts.count { it.isUnread } else 0
     }
+    val totalBellBadgeCount = if (isAdmin) unreadAdminAlertsCount else unreadWelcomeCount
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasNotificationPermission = granted || AdminNotificationHelper.hasNotificationPermission(context)
+    }
+
+    // Trigger 3 welcome notifications automatically for newly created customer accounts
+    LaunchedEffect(currentUserId, shouldTriggerWelcomeAlerts, profile?.createdAt, hasNotificationPermission) {
+        val isPendingSignup = CustomerWelcomeNotificationHelper.hasPendingWelcome(context, currentUserId)
+        val createdRecently = profile?.createdAt?.toDate()?.time?.let { createdMs ->
+            System.currentTimeMillis() - createdMs < 180_000L
+        } ?: false
+        val isBrandNewCustomer = shouldTriggerWelcomeAlerts || isPendingSignup || (!isAdmin && createdRecently)
+        if (isBrandNewCustomer && !CustomerWelcomeNotificationHelper.hasSentWelcome(context, currentUserId)) {
+            unreadWelcomeCount = CustomerWelcomeNotificationHelper.triggerWelcomeNotificationsIfNeeded(
+                context = context,
+                uid = currentUserId,
+                forceForNewAccount = true
+            )
+            if (shouldTriggerWelcomeAlerts) {
+                viewModel.consumeWelcomeAlertsTrigger()
+            }
+        }
     }
 
     val knownConvTimestamps = remember(currentUserId) { mutableMapOf<String, Long>() }
@@ -935,6 +966,15 @@ private fun HarajMainShell(
                                     }
                                 },
                                 onSelectUserForTopUp = viewModel::selectUserForTopUp,
+                                onStartDirectChatWithCustomer = { customer ->
+                                    viewModel.startDirectChatWithCustomer(customer) { conv ->
+                                        overlay = AppOverlay.ChatRoom(
+                                            conversationId = conv.id,
+                                            returnToAdmin = true,
+                                            initialConversation = conv
+                                        )
+                                    }
+                                },
                                 adminAlerts = adminAlerts,
                                 onMarkAllAlertsRead = {
                                     viewModel.markAllAdminNotificationsRead(
@@ -1044,6 +1084,7 @@ private fun HarajMainShell(
 
                     is AppOverlay.ChatRoom -> {
                         val conv = conversations.firstOrNull { it.id == current.conversationId }
+                            ?: current.initialConversation
                         if (conv != null) {
                             ChatRoomScreen(
                                 conversation = conv,
@@ -1051,8 +1092,12 @@ private fun HarajMainShell(
                                 currentUserId = currentUserId,
                                 onBack = {
                                     viewModel.selectConversation(null)
-                                    overlay = AppOverlay.None
-                                    activeTab = MainTab.CHATS
+                                    if (current.returnToAdmin && isAdmin) {
+                                        overlay = AppOverlay.AdminPanel
+                                    } else {
+                                        overlay = AppOverlay.None
+                                        activeTab = MainTab.CHATS
+                                    }
                                 },
                                 onSendMessage = { txt, onSent ->
                                     viewModel.sendChatMessage(conv, txt, onSent)
@@ -1071,7 +1116,7 @@ private fun HarajMainShell(
                                 }
                             )
                         } else {
-                            overlay = AppOverlay.None
+                            overlay = if (current.returnToAdmin && isAdmin) AppOverlay.AdminPanel else AppOverlay.None
                         }
                     }
 
@@ -1113,7 +1158,7 @@ private fun HarajMainShell(
                                 },
                                 onOpenAiAssistant = { overlay = AppOverlay.AiAssistant },
                                 onOpenWallet = { activeTab = MainTab.PROFILE },
-                                unreadNotificationsCount = unreadAdminAlertsCount,
+                                unreadNotificationsCount = totalBellBadgeCount,
                                 onOpenNotifications = { activeTab = MainTab.NOTIFICATIONS }
                             )
 
@@ -1131,10 +1176,16 @@ private fun HarajMainShell(
                                 val latestUnreadIds by rememberUpdatedState(
                                     adminAlerts.filter { it.isUnread }.map { it.id }
                                 )
-                                DisposableEffect(isAdmin) {
+                                DisposableEffect(isAdmin, currentUserId) {
                                     onDispose {
                                         if (isAdmin && latestUnreadIds.isNotEmpty()) {
                                             viewModel.markAllAdminNotificationsRead(latestUnreadIds)
+                                        }
+                                        if (!isAdmin && unreadWelcomeCount > 0) {
+                                            unreadWelcomeCount = CustomerWelcomeNotificationHelper.markWelcomeAlertsRead(
+                                                context,
+                                                currentUserId
+                                            )
                                         }
                                     }
                                 }
@@ -1147,6 +1198,13 @@ private fun HarajMainShell(
                                     onMarkAllAlertsRead = {
                                         viewModel.markAllAdminNotificationsRead(
                                             adminAlerts.filter { it.isUnread }.map { it.id }
+                                        )
+                                    },
+                                    unreadWelcomeCount = unreadWelcomeCount,
+                                    onMarkWelcomeRead = {
+                                        unreadWelcomeCount = CustomerWelcomeNotificationHelper.markWelcomeAlertsRead(
+                                            context,
+                                            currentUserId
                                         )
                                     },
                                     onOpenDrawer = { scope.launch { drawerState.open() } }
@@ -1220,7 +1278,7 @@ private fun HarajMainShell(
 
                         HarajBottomBar(
                             activeTab = activeTab,
-                            unreadNotificationsCount = unreadAdminAlertsCount,
+                            unreadNotificationsCount = totalBellBadgeCount,
                             onSelectTab = { activeTab = it },
                             onAddClick = { overlay = AppOverlay.AddListing },
                             modifier = Modifier.align(Alignment.BottomCenter)

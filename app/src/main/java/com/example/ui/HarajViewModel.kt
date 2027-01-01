@@ -128,10 +128,22 @@ class HarajViewModel(
     private val _draftBusy = MutableStateFlow(false)
     val draftBusy: StateFlow<Boolean> = _draftBusy.asStateFlow()
 
+    private val _shouldTriggerWelcomeAlerts = MutableStateFlow(false)
+    val shouldTriggerWelcomeAlerts: StateFlow<Boolean> = _shouldTriggerWelcomeAlerts.asStateFlow()
+
+    fun consumeWelcomeAlertsTrigger() {
+        _shouldTriggerWelcomeAlerts.value = false
+    }
+
     init {
         viewModelScope.launch {
             repository.ensureProfileAndSeedMarketplace(initialDraft)
-                .onSuccess { onDraftConsumed() }
+                .onSuccess { isNewUser ->
+                    if (isNewUser) {
+                        _shouldTriggerWelcomeAlerts.value = true
+                    }
+                    onDraftConsumed()
+                }
                 .onFailure { e ->
                     if (isOfflineOrTransientError(e)) {
                         Log.d(TAG, "Offline mode active; initial seed deferred gracefully.")
@@ -641,6 +653,21 @@ class HarajViewModel(
                 }
                 .onFailure { e ->
                     _events.tryEmit(e.localizedMessage ?: "تعذر بدء المحادثة.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun startDirectChatWithCustomer(customer: UserProfile, onOpened: (Conversation) -> Unit) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.startAdminDirectChat(customer)
+                .onSuccess { conv ->
+                    _activeConversationId.value = conv.id
+                    onOpened(conv)
+                }
+                .onFailure { e ->
+                    _events.tryEmit(e.localizedMessage ?: "تعذر فتح المحادثة مع العميل.")
                 }
             _isBusy.value = false
         }

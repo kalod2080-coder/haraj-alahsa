@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.AdminCustomerAlert
 import com.example.core.AdminNotificationHelper
+import com.example.core.CustomerWelcomeNotificationHelper
 import com.example.data.HarajConstants
 import com.example.data.WalletLog
 import com.example.ui.theme.HarajBlue
@@ -58,8 +59,12 @@ fun NotificationsScreen(
     adminAlerts: List<AdminCustomerAlert> = emptyList(),
     onMarkAlertRead: (String) -> Unit = {},
     onMarkAllAlertsRead: () -> Unit = {},
+    unreadWelcomeCount: Int = 0,
+    onMarkWelcomeRead: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val filteredWalletLogs = walletLogs.filterNot { it.id.startsWith("welcome_") }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -139,27 +144,58 @@ fun NotificationsScreen(
                 }
             }
 
-            item {
+            if (!isGuest && unreadWelcomeCount > 0 && !isAdmin) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "رسائل الترحيب والعمولة (3)",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = HarajBlue
+                        )
+                        TextButton(
+                            onClick = onMarkWelcomeRead,
+                            modifier = Modifier.testTag("mark_welcome_read_button")
+                        ) {
+                            Text(
+                                text = "تحديد كمقروء",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = HarajBlue
+                            )
+                        }
+                    }
+                }
+            }
+
+            items(CustomerWelcomeNotificationHelper.WELCOME_ALERTS, key = { it.id }) { welcome ->
+                val icon = when (welcome.id) {
+                    "welcome_1_intro" -> Icons.Filled.Campaign
+                    "welcome_2_commission" -> Icons.Filled.VerifiedUser
+                    else -> Icons.Filled.AccountBalanceWallet
+                }
+                val tint = when (welcome.id) {
+                    "welcome_1_intro" -> HarajBlue
+                    else -> HarajPriceGreen
+                }
                 NotificationItemCard(
-                    icon = Icons.Filled.Campaign,
-                    iconTint = HarajBlue,
-                    title = "أهلاً بك في حراج الأحساء المحدّث",
-                    body = "تصفح عروض الهفوف والمبرز والعيون والعمران والجفر والقرى بسرعة مع دعم الوضع الليلي والعمل دون اتصال.",
-                    time = "الآن"
+                    icon = icon,
+                    iconTint = tint,
+                    title = welcome.title,
+                    body = welcome.body,
+                    time = welcome.timeLabel,
+                    isUnread = !isGuest && !isAdmin && unreadWelcomeCount > 0,
+                    onClick = if (!isGuest && !isAdmin && unreadWelcomeCount > 0) onMarkWelcomeRead else null
                 )
             }
 
-            item {
-                NotificationItemCard(
-                    icon = Icons.Filled.VerifiedUser,
-                    iconTint = HarajPriceGreen,
-                    title = "تذكير بعمولة التطبيق (5%)",
-                    body = "عمولة حراج الأحساء 5% من قيمة البيع خلال 7 أيام من إتمام الصفقة، أمانة في ذمة البائع.",
-                    time = "تنبيه مهم"
-                )
-            }
-
-            if (!isGuest && walletLogs.isNotEmpty()) {
+            if (!isGuest && filteredWalletLogs.isNotEmpty()) {
                 item {
                     Text(
                         text = "تنبيهات المحفظة والنقاط",
@@ -169,7 +205,7 @@ fun NotificationsScreen(
                         modifier = Modifier.padding(top = 6.dp, start = 4.dp)
                     )
                 }
-                items(walletLogs.take(15), key = { it.id }) { log ->
+                items(filteredWalletLogs.take(15), key = { it.id }) { log ->
                     NotificationItemCard(
                         icon = Icons.Filled.AccountBalanceWallet,
                         iconTint = if (log.delta >= 0) HarajPriceGreen else Color(0xFFD97706),
@@ -179,12 +215,12 @@ fun NotificationsScreen(
                         time = HarajConstants.formatRelativeTimeArabic(log.createdAt)
                     )
                 }
-            } else if (walletLogs.isEmpty()) {
+            } else if (filteredWalletLogs.isEmpty()) {
                 item {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(vertical = 24.dp),
+                            .padding(vertical = 18.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -192,7 +228,7 @@ fun NotificationsScreen(
                                 imageVector = Icons.Filled.Notifications,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-                                modifier = Modifier.size(44.dp)
+                                modifier = Modifier.size(40.dp)
                             )
                             Spacer(Modifier.height(6.dp))
                             Text(

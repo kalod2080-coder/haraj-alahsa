@@ -54,6 +54,7 @@ import kotlinx.coroutines.delay
 @Composable
 fun PromoBannerCarousel(
     banners: List<PromoBanner>,
+    onBannerCategoryClick: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val activeBanners = banners.filter { it.active }
@@ -95,16 +96,19 @@ fun PromoBannerCarousel(
             val fallbackRes = HarajConstants.drawableForKey(banner.imageKey)
             val previewPainter = if (LocalInspectionMode.current) painterResource(fallbackRes) else null
 
+            val targetCat = banner.targetCategory.trim()
+            val isClickable = safeTargetUrl != null || targetCat.isNotEmpty()
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 shadowElevation = 2.dp,
                 modifier = Modifier
                     .fillMaxSize()
-                    .clickable(enabled = safeTargetUrl != null) {
-                        if (safeTargetUrl != null) {
-                            runCatching {
+                    .clickable(enabled = isClickable) {
+                        when {
+                            safeTargetUrl != null -> runCatching {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(safeTargetUrl)))
                             }
+                            targetCat.isNotEmpty() -> onBannerCategoryClick(targetCat)
                         }
                     }
             ) {

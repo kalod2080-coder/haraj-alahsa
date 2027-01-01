@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -578,7 +579,13 @@ fun HomeScreen(
                     .background(MaterialTheme.colorScheme.background)
                     .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
-                PromoBannerCarousel(banners = activeBanners)
+                PromoBannerCarousel(
+                    banners = activeBanners,
+                    onBannerCategoryClick = { category ->
+                        onSearchQueryChanged("")
+                        onCategorySelected(category)
+                    }
+                )
             }
         }
 
@@ -669,16 +676,21 @@ fun HomeScreen(
             }
         }
 
-        // 7. Commercial Ad Strip anchored cleanly at the bottom of HomeScreen
+        // 7. Commercial AdMob Banner Strip anchored cleanly above HarajBottomBar
         if (adConfig.adsEnabled) {
-            HarajBannerAd(
-                adUnitId = adConfig.effectiveBannerId(),
-                adsEnabled = adConfig.adsEnabled,
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.background)
-                    .padding(horizontal = 10.dp, vertical = 6.dp)
-            )
+                    .navigationBarsPadding()
+                    .padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 80.dp)
+            ) {
+                HarajBannerAd(
+                    adUnitId = adConfig.effectiveBannerId(),
+                    adsEnabled = adConfig.adsEnabled,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
         }
     }
 }

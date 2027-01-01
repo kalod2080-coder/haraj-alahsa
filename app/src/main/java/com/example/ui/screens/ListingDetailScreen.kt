@@ -722,17 +722,6 @@ fun ListingDetailScreen(
                 }
             }
 
-            // Google AdMob Banner inside Listing Detail
-            if (adConfig.adsEnabled) {
-                item(key = "detail_admob_banner") {
-                    HarajBannerAd(
-                        adUnitId = adConfig.effectiveBannerId(),
-                        adsEnabled = adConfig.adsEnabled,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
-                    )
-                }
-            }
-
             // Replies & Bids Section Header
             item {
                 Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp)) {
@@ -854,6 +843,22 @@ fun ListingDetailScreen(
                         }
                     }
                 }
+            }
+        }
+
+        // Google AdMob Banner clearly visible above the fixed Contact Bottom Bar
+        if (adConfig.adsEnabled) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(HarajBackground)
+                    .padding(horizontal = 10.dp, vertical = 4.dp)
+            ) {
+                HarajBannerAd(
+                    adUnitId = adConfig.effectiveBannerId(),
+                    adsEnabled = adConfig.adsEnabled,
+                    modifier = Modifier.fillMaxWidth()
+                )
             }
         }
 

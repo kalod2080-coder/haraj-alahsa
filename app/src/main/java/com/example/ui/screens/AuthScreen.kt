@@ -79,6 +79,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.credentials.CredentialManager
 import com.example.R
+import com.example.core.CustomerWelcomeNotificationHelper
 import com.example.core.onGoogleSignInClicked
 import com.example.data.HarajRepository
 import com.example.data.PendingProfileDraft
@@ -255,6 +256,7 @@ fun AuthScreen(
                             .await()
                         val createdUser = result.user
                         if (createdUser != null) {
+                            CustomerWelcomeNotificationHelper.markPendingWelcome(context, createdUser.uid)
                             runCatching {
                                 createdUser.updateProfile(
                                     UserProfileChangeRequest.Builder()

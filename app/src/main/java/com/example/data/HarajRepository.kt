@@ -123,7 +123,7 @@ class HarajRepository(
     suspend fun ensureProfileAndSeedMarketplace(
         pendingDraft: PendingProfileDraft = PendingProfileDraft(),
         emitNotification: Boolean = true
-    ): Result<Unit> {
+    ): Result<Boolean> {
         var path = "users"
         return try {
             val uid = requireUserId()
@@ -234,12 +234,12 @@ class HarajRepository(
             if (existingListings != null && existingListings.isEmpty) {
                 seedInitialAhsaListings(uid, currentDisplayName())
             }
-            Result.success(Unit)
+            Result.success(isNewUser)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (isOfflineOrTransientError(e)) {
-                return Result.success(Unit)
+                return Result.success(false)
             }
             handleFirestoreError(e, OperationType.WRITE, path)
             Result.failure(e)
@@ -754,6 +754,82 @@ class HarajRepository(
                 ).await()
             }
             Result.success(convId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun startAdminDirectChat(customer: UserProfile): Result<Conversation> {
+        var path = "conversations"
+        return try {
+            val adminUid = requireAdmin()
+            val customerUid = customer.effectiveUid()
+            require(customerUid.isNotBlank()) { "بيانات العميل غير مكتملة للمراسلة." }
+            require(customerUid != adminUid) { "هذا حسابك الحالي كمدير." }
+
+            val convId = "adm_chat_${customerUid.take(24)}_${adminUid.take(12)}"
+            val convRef = db.collection("conversations").document(convId)
+            path = convRef.path
+            val customerName = customer.effectiveName().take(80)
+            val adminName = "إدارة حراج الأحساء"
+            val listingId = "admin_support_${customerUid.take(24)}"
+            val listingTitle = "رسالة من إدارة حراج الأحساء".take(120)
+            val participants = listOf(adminUid, customerUid)
+            val welcomeMsg = "مرحباً $customerName، معك إدارة حراج الأحساء."
+
+            val snap = try {
+                convRef.get().await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (isOfflineOrTransientError(e)) null else throw e
+            }
+
+            if (snap == null || !snap.exists()) {
+                val payload = mapOf(
+                    "listingId" to listingId,
+                    "listingTitle" to listingTitle,
+                    "buyerId" to customerUid,
+                    "buyerName" to customerName,
+                    "sellerId" to adminUid,
+                    "sellerName" to adminName,
+                    "participantUids" to participants,
+                    "lastMessage" to welcomeMsg,
+                    "lastSenderId" to adminUid,
+                    "lastSenderName" to adminName,
+                    "createdAt" to FieldValue.serverTimestamp(),
+                    "updatedAt" to FieldValue.serverTimestamp()
+                )
+                try {
+                    convRef.set(payload).await()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (!isOfflineOrTransientError(e)) throw e
+                }
+            }
+
+            val existing = snap?.takeIf { it.exists() }
+                ?.toObject(Conversation::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+
+            Result.success(
+                existing ?: Conversation(
+                    id = convId,
+                    listingId = listingId,
+                    listingTitle = listingTitle,
+                    buyerId = customerUid,
+                    buyerName = customerName,
+                    sellerId = adminUid,
+                    sellerName = adminName,
+                    participantUids = participants,
+                    lastMessage = welcomeMsg,
+                    lastSenderId = adminUid,
+                    lastSenderName = adminName
+                )
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

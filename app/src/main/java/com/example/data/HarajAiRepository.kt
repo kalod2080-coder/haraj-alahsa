@@ -341,11 +341,33 @@ class HarajAiRepository {
         val asksSafety = listOf("نصب", "احتيال", "آمن", "امن", "أمان", "نصائح البيع", "نصائح الشراء", "معاينة", "معاينه", "تحويل", "ضمان", "عربون", "أمان الصفقة").any { it in normalized }
         val asksMarketPrices = listOf("اسعار", "أسعار", "سعر", "كم يسوى", "كم تسوى", "متوسط", "السوق", "أحياء", "احياء", "الهفوف", "المبرز", "العيون", "العمران", "الجفر").any { it in normalized }
 
-        val hasSubstantiveTopic = amount != null || asksCommission || asksDraft || asksPin || asksSafety || asksMarketPrices || asksHowAreYou
+        val asksToSell = listOf(
+            "عندي ", "لدي ", "ابغى ابيع", "أبغى أبيع", "ابي ابيع", "أبي أبيع",
+            "حاب ابيع", "حاب أبيع", "ببيع", "للبيع", "ودي ابيع", "ودي أبيع",
+            "بكرة", "بكره", "ناقة", "ناقه", "حاشي", "جوال", "موتر"
+        ).any { it in normalized } && !asksMarketPrices && !asksDraft
+
+        val asksAge = listOf("كم عمري", "عمري", "كم عمرك", "عمرك").any { it in normalized }
+        val mentionedOtherCity = listOf(
+            "الرياض", "جدة", "جده", "الدمام", "الخبر", "الجبيل", "مكة", "مكه",
+            "المدينة", "المدينه", "الطائف", "أبها", "ابها", "تبوك", "القصيم", "حائل"
+        ).firstOrNull { it in normalized }
+        val asksIdentity = listOf("من انت", "مين انت", "وش انت", "وش اسمك", "اسمك", "انت روبوت", "انت بشر", "وش شغلتك", "وش تسوي").any { it in normalized }
+
+        val hasSubstantiveTopic = amount != null || asksCommission || asksDraft || asksPin || asksSafety || asksMarketPrices || asksHowAreYou || asksToSell || asksAge || mentionedOtherCity != null || asksIdentity
 
         val response = when {
             isIslamicSalam && !hasSubstantiveTopic -> {
                 "وعليكم السلام ورحمة الله وبركاته، يا هلا ومسهلا بك في حراج الأحساء! أبشر بسعدك، كيف أقدر أخدمك اليوم؟"
+            }
+            asksAge -> {
+                "العمر كله بطاعة الله! أنا مساعدك الذكي في حراج الأحساء، تخصصي السيارات والعقار والسلع في الهفوف والمبرز والعيون والقرى، وأبشر باللي يخدمك فيها."
+            }
+            mentionedOtherCity != null && amount == null && !asksDraft && !asksCommission -> {
+                "ونعم بأهلنا في $mentionedOtherCity وكل مناطق المملكة! أنا مساعدك المتخصص في سوق حراج الأحساء (الهفوف، المبرز، العيون، العمران، الجفر، والقرى)، وأبشر بأي استفسار عن الأسعار أو صياغة إعلانك أو حساب عمولة 5%."
+            }
+            asksIdentity -> {
+                "أنا مساعد حراج الأحساء الذكي! مهمتي أخدمك في تسعير السلع في الأحساء، صياغة إعلانات احترافية، حساب عمولة 5% بدقة، وتقديم نصائح البيع والشراء الآمن."
             }
             asksHowAreYou && !asksDraft && !asksCommission && amount == null -> {
                 val salamPrefix = if (isIslamicSalam) {
@@ -355,7 +377,7 @@ class HarajAiRepository {
                     append(salamPrefix)
                     appendLine("بخير ونعمة الله يسعدك ويبارك فيك! حياك الله في حراج الأحساء.")
                     appendLine("أبشر بالمساعدة في أي وقت — سواءً في:")
-                    appendLine("• معرفة أسعار سوق الأحساء (سيارات، عقار، تمور، أجهزة).")
+                    appendLine("• معرفة أسعار سوق الأحساء (سيارات، عقار، تمور، أجهزة، مواشي).")
                     appendLine("• حساب عمولة التطبيق (5%) لأي مبلغ بيع.")
                     appendLine("• صياغة إعلان جذاب يزيد مبيعاتك، أو نصائح البيع الآمن.")
                     append("سمّ وآمر، وش حاب نبدأ فيه؟")
@@ -364,6 +386,24 @@ class HarajAiRepository {
             amount != null && (asksCommission || normalized.length <= 24 || "ريال" in normalized || "ر.س" in normalized || "سعر" in normalized) -> {
                 val prefix = if (isIslamicSalam) "وعليكم السلام ورحمة الله وبركاته، يا هلا ومسهلا بك!\n\n" else ""
                 prefix + buildCommissionReply(amount)
+            }
+            asksToSell -> {
+                val category = detectCategoryFromText(trimmed)
+                val itemHint = when {
+                    listOf("بكرة", "بكره", "ناقة", "ناقه", "حاشي", "إبل", "ابل", "غنم").any { it in normalized } -> "الإبل والمواشي"
+                    category == "سيارات" -> "سيارتك"
+                    category == "عقارات الأحساء" -> "عقارك"
+                    category == "أجهزة" -> "جهازك"
+                    else -> "سلعتك"
+                }
+                buildString {
+                    appendLine("يا هلا بك! حراج الأحساء هو أنسب مكان لعرض $itemHint والوصول للصاملين بسرعة بإذن الله.")
+                    appendLine("عشان أجهز لك صياغة إعلان احترافية تسرّع البيع، عطني فقط:")
+                    appendLine("1. النوع والموديل أو العمر والمواصفات.")
+                    appendLine("2. الحالة العامة وهل عليها سوم أو حد معين.")
+                    appendLine("3. الحي في الأحساء (الهفوف، المبرز، العيون، العمران، الجفر، القرى).")
+                    append("وللنشر الفوري بالصور والفيديو، اضغط على زر (+) بوسط الشريط السفلي لإضافة عرضك الآن!")
+                }.trim()
             }
             asksDraft -> {
                 val category = detectCategoryFromText(trimmed)
@@ -428,11 +468,12 @@ class HarajAiRepository {
             amount != null -> buildCommissionReply(amount)
             else -> {
                 buildString {
-                    appendLine("أبشر بسعدك في حراج الأحساء! أقدر أساعدك فوراً في:")
+                    appendLine("حياك الله ويا هلا بسؤالك! يسعدني أساعدك في أي وقت داخل حراج الأحساء.")
+                    appendLine("أنا متخصص في خدمتك بـ:")
+                    appendLine("• تسعير وعرض السلع (اكتب مثلاً: عندي سيارة للبيع أو عندي بكرة للبيع).")
                     appendLine("• معرفة أسعار سوق الأحساء وأبرز الأحياء في الهفوف والمبرز والقرى.")
-                    appendLine("• حساب عمولة 5% وصافي البائع لأي مبلغ (أرسل الرقم مثل «65000»).")
-                    appendLine("• صياغة إعلان جذاب واحترافي (اكتب مثلاً: صياغة إعلان كامري 2022 الهفوف).")
-                    append("• نصائح البيع والشراء الآمن أو تثبيت إعلاناتك بالنقاط.")
+                    appendLine("• حساب عمولة 5% لأي مبلغ فوراً بمجرد كتابة الرقم (مثلاً: 65000).")
+                    append("• صياغة إعلان جذاب ونصائح البيع الآمن — وش حاب تستفسر عنه؟")
                 }.trim()
             }
         }

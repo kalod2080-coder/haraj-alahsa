@@ -150,9 +150,28 @@ fun AdminPanelScreen(
     hasNotificationPermission: Boolean = true,
     onRequestNotificationPermission: () -> Unit = {},
     onSelectUserForTopUp: (UserProfile) -> Unit = {},
+    onStartDirectChatWithCustomer: (UserProfile) -> Unit = {},
     adminAlerts: List<AdminCustomerAlert> = emptyList(),
     onMarkAllAlertsRead: () -> Unit = {}
 ) {
+    var selectedCustomer by remember { mutableStateOf<UserProfile?>(null) }
+
+    val activeCustomer = selectedCustomer
+    if (activeCustomer != null) {
+        AdminCustomerProfileScreen(
+            customer = activeCustomer,
+            allListings = allListings,
+            isBusy = isBusy,
+            onBack = { selectedCustomer = null },
+            onStartInAppChat = onStartDirectChatWithCustomer,
+            onTopUpCustomer = { user ->
+                selectedCustomer = null
+                onSelectUserForTopUp(user)
+            }
+        )
+        return
+    }
+
     BackHandler(onBack = onBack)
 
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -260,6 +279,9 @@ fun AdminPanelScreen(
                 onTopUpCustomerClick = { customer ->
                     onSelectUserForTopUp(customer)
                     selectedTab = 2
+                },
+                onCustomerClick = { customer ->
+                    selectedCustomer = customer
                 },
                 adminAlerts = adminAlerts,
                 onMarkAllAlertsRead = onMarkAllAlertsRead
