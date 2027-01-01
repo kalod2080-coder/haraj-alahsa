@@ -1864,4 +1864,100 @@ class HarajRepository(
             Result.failure(e)
         }
     }
+
+    // --- Official Google Play Billing Purchase Recording ---
+
+    suspend fun recordVerifiedPlayPurchase(
+        pack: WalletPackage,
+        productId: String,
+        orderId: String,
+        purchaseToken: String
+    ): Result<Boolean> {
+        val safeTokenHash = purchaseToken.hashCode().toUInt().toString(16)
+        val purchaseId = "gp_${safeTokenHash}"
+        val path = "play_purchases/$purchaseId"
+        return try {
+            val uid = requireUserId()
+            val userSnap = runCatching { db.collection("users").document(uid).get().await() }.getOrNull()
+            val safeName = (userSnap?.getString("name")?.takeIf { it.isNotBlank() }
+                ?: userSnap?.getString("displayName")?.takeIf { it.isNotBlank() }
+                ?: currentDisplayName()).trim().take(80)
+            val safeEmail = (userSnap?.getString("email")?.takeIf { it.isNotBlank() }
+                ?: auth.currentUser?.email.orEmpty()).trim().lowercase().take(160)
+            val safePhone = userSnap?.getString("phone").orEmpty().trim().take(24)
+            val safeLabel = pack.label.trim().take(80).ifBlank { "باقة عملات ذهبية" }
+            val nowMs = System.currentTimeMillis()
+
+            val receiptPayload = mapOf(
+                "uid" to uid,
+                "userName" to safeName,
+                "email" to safeEmail,
+                "productId" to productId.take(80),
+                "orderId" to orderId.take(128),
+                "purchaseToken" to purchaseToken.take(512),
+                "packageLabel" to safeLabel,
+                "points" to pack.points,
+                "priceSar" to pack.priceSar.toLong(),
+                "status" to "pending_server_verification",
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            db.collection("play_purchases").document(purchaseId).set(receiptPayload).await()
+
+            // Emit immediate owner alert for the confirmed Google Play purchase
+            val notifId = "gpsale_${nowMs}_${UUID.randomUUID().toString().replace("-", "").take(8)}"
+            val body = "شراء مؤكد عبر Google Play من $safeName - $safeLabel (${pack.points} عملة ذهبية / ${pack.priceSar} ر.س)".take(500)
+            val alertPayload = mapOf(
+                "userId" to uid,
+                "title" to "عملية شراء ناجحة عبر Google Play 🎉",
+                "body" to body,
+                "userName" to safeName,
+                "userPhone" to safePhone,
+                "userEmail" to safeEmail,
+                "timestamp" to nowMs,
+                "isRead" to false
+            )
+            runCatching {
+                db.collection("admin_notifications").document(notifId).set(alertPayload).await()
+            }
+
+            // Attempt wallet credit if permitted (e.g., admin account or after Cloud Function setup).
+            // For non-admin production users, Firestore rules intentionally require server-side
+            // purchaseToken verification via Cloud Function before increasing walletPoints > +5.
+            val userRef = db.collection("users").document(uid)
+            val creditedImmediately = runCatching {
+                db.runTransaction { tx ->
+                    val snap = tx.get(userRef)
+                    val current = snap.getLong("walletPoints") ?: snap.getLong("points") ?: 0L
+                    val next = (current + pack.points).coerceAtMost(1000000L)
+                    tx.update(
+                        userRef,
+                        mapOf(
+                            "walletPoints" to next,
+                            "points" to next,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                    val logRef = userRef.collection("wallet_logs").document("gp_$safeTokenHash")
+                    tx.set(
+                        logRef,
+                        mapOf(
+                            "userId" to uid,
+                            "title" to "شحن عبر Google Play: $safeLabel (+${pack.points} عملة ذهبية 🪙)".take(140),
+                            "delta" to pack.points,
+                            "createdAt" to FieldValue.serverTimestamp()
+                        )
+                    )
+                }.await()
+                true
+            }.getOrDefault(false)
+
+            Result.success(creditedImmediately)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
 }
+

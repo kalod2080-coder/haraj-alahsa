@@ -85,6 +85,7 @@ import com.example.core.AdminCustomerAlert
 import com.example.core.AdminNotificationHelper
 import com.example.core.ChatNotificationHelper
 import com.example.core.CustomerWelcomeNotificationHelper
+import com.example.core.GooglePlayBillingManager
 import com.example.core.ListingMediaStore
 import com.example.core.MonetizationManager
 import com.example.core.OwnerEarningCategory
@@ -680,6 +681,38 @@ private fun HarajMainShell(
     val searchedUser by viewModel.searchedUser.collectAsStateWithLifecycle()
     val searchUserMessage by viewModel.searchUserMessage.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
+    val billingManager = remember(context, currentUserId) {
+        GooglePlayBillingManager(
+            context = context,
+            onPurchaseVerified = { verified ->
+                scope.launch {
+                    viewModel.recordGooglePlayPurchase(
+                        pack = verified.walletPackage,
+                        productId = verified.productId,
+                        orderId = verified.orderId,
+                        purchaseToken = verified.purchaseToken
+                    ) {
+                        monetization.addManualEarnings(
+                            OwnerEarningCategory.POINTS,
+                            verified.walletPackage.priceSar.toLong()
+                        )
+                    }
+                }
+            },
+            onMessage = { msg ->
+                scope.launch {
+                    snackbarHostState.showSnackbar(msg)
+                }
+            }
+        )
+    }
+    val billingProcessing by billingManager.isProcessing.collectAsStateWithLifecycle()
+    DisposableEffect(billingManager) {
+        billingManager.startConnection()
+        onDispose {
+            billingManager.release()
+        }
+    }
     val draftBusy by viewModel.draftBusy.collectAsStateWithLifecycle()
     val bidAdviceText by viewModel.bidAdviceText.collectAsStateWithLifecycle()
     val bidAdviceBusy by viewModel.bidAdviceBusy.collectAsStateWithLifecycle()
@@ -1558,16 +1591,11 @@ private fun HarajMainShell(
                                 userEmail = userEmail,
                                 walletLogs = walletLogs,
                                 myListings = allListings.filter { it.userId == currentUserId },
-                                isBusy = isBusy,
+                                isBusy = isBusy || billingProcessing,
                                 onTopUpPoints = viewModel::topUpWallet,
-                                onSubmitCardPaymentRequest = { pack, cardHolder, cardLast4, onDone ->
-                                    viewModel.submitCardPaymentRequest(
-                                        pack = pack,
-                                        cardHolder = cardHolder,
-                                        cardLast4 = cardLast4,
-                                        userPhone = profile?.phone.orEmpty(),
-                                        onSubmitted = onDone
-                                    )
+                                onOfficialPlayPurchase = { pack, onClose ->
+                                    onClose()
+                                    billingManager.launchPurchase(context.findActivity(), pack)
                                 },
                                 onUpdateProfile = viewModel::updateProfile,
                                 onListingClick = { item ->

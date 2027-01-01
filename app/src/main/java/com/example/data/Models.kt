@@ -20,18 +20,19 @@ data class WalletPackage(
     val points: Long,
     val priceSar: Int,
     val label: String,
-    val badge: String? = null
+    val badge: String? = null,
+    val productId: String = "haraj_coins_$points"
 )
 
 object HarajAdminConfig {
     const val ADMIN_WHATSAPP_NUMBER = "966509384303"
 
     val WALLET_PACKAGES = listOf(
-        WalletPackage(points = 50L, priceSar = 15, label = "باقة البداية"),
-        WalletPackage(points = 150L, priceSar = 39, label = "الباقة الاقتصادية", badge = "توفير 26%"),
-        WalletPackage(points = 500L, priceSar = 99, label = "الباقة الذهبية", badge = "أفضل قيمة"),
-        WalletPackage(points = 1200L, priceSar = 199, label = "باقة التجار المميزة", badge = "مميز"),
-        WalletPackage(points = 3000L, priceSar = 399, label = "باقة المعارض الكبرى", badge = "VIP")
+        WalletPackage(points = 50L, priceSar = 15, label = "باقة البداية", productId = "haraj_coins_50"),
+        WalletPackage(points = 150L, priceSar = 39, label = "الباقة الاقتصادية", badge = "توفير 26%", productId = "haraj_coins_150"),
+        WalletPackage(points = 500L, priceSar = 99, label = "الباقة الذهبية", badge = "أفضل قيمة", productId = "haraj_coins_500"),
+        WalletPackage(points = 1200L, priceSar = 199, label = "باقة التجار المميزة", badge = "مميز", productId = "haraj_coins_1200"),
+        WalletPackage(points = 3000L, priceSar = 399, label = "باقة المعارض الكبرى", badge = "VIP", productId = "haraj_coins_3000")
     )
 
     val ADMIN_EMAILS = setOf(

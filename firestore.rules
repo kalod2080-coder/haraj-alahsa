@@ -483,6 +483,30 @@ service cloud.firestore {
       allow delete: if isValidId(requestId) && isAdmin();
     }
 
+    // --- /play_purchases/{purchaseId} (Real Google Play Billing receipts for server verification & audit) ---
+    match /play_purchases/{purchaseId} {
+      allow get: if isValidId(purchaseId) && (isAdmin() || (isSignedIn() && existing().uid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(purchaseId) && isSignedIn() &&
+                       incoming().uid is string && incoming().uid == request.auth.uid &&
+                       incoming().keys().hasAll(['uid', 'userName', 'email', 'productId', 'orderId', 'purchaseToken', 'packageLabel', 'points', 'priceSar', 'status', 'createdAt']) &&
+                       incoming().keys().hasOnly(['uid', 'userName', 'email', 'productId', 'orderId', 'purchaseToken', 'packageLabel', 'points', 'priceSar', 'status', 'createdAt']) &&
+                       incoming().userName is string && incoming().userName.size() >= 1 && incoming().userName.size() <= 80 &&
+                       incoming().email is string && incoming().email.size() <= 160 &&
+                       incoming().productId is string && incoming().productId.size() >= 1 && incoming().productId.size() <= 80 &&
+                       incoming().orderId is string && incoming().orderId.size() <= 128 &&
+                       incoming().purchaseToken is string && incoming().purchaseToken.size() >= 1 && incoming().purchaseToken.size() <= 512 &&
+                       incoming().packageLabel is string && incoming().packageLabel.size() >= 1 && incoming().packageLabel.size() <= 80 &&
+                       incoming().points is int && incoming().points >= 1 && incoming().points <= 100000 &&
+                       incoming().priceSar is int && incoming().priceSar >= 1 && incoming().priceSar <= 100000 &&
+                       incoming().status == 'pending_server_verification' &&
+                       isValidFlexibleTimestamp(incoming().createdAt);
+      allow update: if isValidId(purchaseId) && isAdmin() &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'processedAt', 'processedBy']) &&
+                       incoming().status in ['verified', 'refunded', 'rejected'];
+      allow delete: if isValidId(purchaseId) && isAdmin();
+    }
+
     // --- /admin_notifications/{notifId} (Owner real-time alerts for customer signups/logins) ---
     match /admin_notifications/{notifId} {
       allow get, list: if isAdmin();

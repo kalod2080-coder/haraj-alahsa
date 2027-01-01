@@ -114,7 +114,7 @@ fun ProfileWalletScreen(
     myListings: List<Listing>,
     isBusy: Boolean,
     onTopUpPoints: (Long) -> Unit,
-    onSubmitCardPaymentRequest: (pack: com.example.data.WalletPackage, cardHolder: String, cardLast4: String, onDone: () -> Unit) -> Unit = { _, _, _, _ -> },
+    onOfficialPlayPurchase: (pack: com.example.data.WalletPackage, onClose: () -> Unit) -> Unit = { _, _ -> },
     onUpdateProfile: (displayName: String, phone: String, defaultDistrict: String) -> Unit = { _, _, _ -> },
     onListingClick: (Listing) -> Unit,
     onEditListing: (listing: Listing, title: String, description: String, price: Long, district: String, onDone: () -> Unit) -> Unit = { _, _, _, _, _, _ -> },
@@ -160,12 +160,6 @@ fun ProfileWalletScreen(
     var selectedPackageIndex by remember { mutableStateOf(1) }
     var isCheckoutStep by remember { mutableStateOf(false) }
 
-    // Card checkout form state
-    var cardHolderInput by remember { mutableStateOf("") }
-    var cardNumberInput by remember { mutableStateOf("") }
-    var cardExpiryInput by remember { mutableStateOf("") }
-    var cardCvvInput by remember { mutableStateOf("") }
-
     // Interactive 5% commission calculator state
     var saleAmountInput by remember { mutableStateOf("") }
     val saleAmount = saleAmountInput.toLongOrNull() ?: 0L
@@ -202,13 +196,13 @@ fun ProfileWalletScreen(
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = if (isCheckoutStep) "الدفع بالبطاقة الإلكترونية 💳" else "باقات شحن العملات الذهبية 🪙",
+                            text = if (isCheckoutStep) "تأكيد الدفع الآمن 🔒" else "باقات شحن العملات الذهبية 🪙",
                             style = MaterialTheme.typography.titleMedium,
                             color = HarajTextPrimary,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = if (isCheckoutStep) "باقة ${chosenPackage.points} عملة (${chosenPackage.priceSar} ريال)" else "(اضغط على الباقة لتحديدها، واضغط مرة ثانية للدفع بالبطاقة)",
+                            text = if (isCheckoutStep) "باقة ${chosenPackage.points} عملة (${chosenPackage.priceSar} ريال)" else "(اضغط على الباقة لتحديدها، واضغط مرة ثانية للدفع الآمن)",
                             style = MaterialTheme.typography.labelSmall,
                             color = HarajTextSecondary
                         )
@@ -316,7 +310,7 @@ fun ProfileWalletScreen(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "المتابعة للدفع بالبطاقة (مدى / فيزا / ماستركارد) 💳",
+                                text = "المتابعة للدفع الآمن (Google Play) 🔒",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
@@ -374,12 +368,12 @@ fun ProfileWalletScreen(
                             )
                         }
                     } else {
-                        // Checkout Step UI
+                        // Official Secure Payment Confirmation View (No manual card fields)
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             TextButton(
                                 onClick = { isCheckoutStep = false },
@@ -390,129 +384,121 @@ fun ProfileWalletScreen(
                             }
 
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = HarajPriceGreenSoft,
+                                shape = RoundedCornerShape(16.dp),
+                                color = Color(0xFFF0FDF4),
+                                border = BorderStroke(1.2.dp, HarajBlue.copy(alpha = 0.35f)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
+                                Column(
+                                    modifier = Modifier.padding(14.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Column {
-                                        Text(
-                                            text = "الباقة المختارة: ${chosenPackage.points} عملة ذهبية 🪙",
-                                            style = MaterialTheme.typography.titleSmall,
-                                            fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF0B4F32)
-                                        )
-                                        Text(
-                                            text = "المبلغ الإجمالي: ${chosenPackage.priceSar} ريال سعودي",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = Color(0xFF0B4F32)
-                                        )
-                                    }
-                                    Surface(
-                                        shape = RoundedCornerShape(6.dp),
-                                        color = HarajPriceGreen
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(
-                                            text = "مشفر 🔒",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = Color.White,
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                            text = chosenPackage.label,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = HarajBlue
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = HarajBlue
+                                        ) {
+                                            Text(
+                                                text = "تفعيل فوري ⚡",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "+${chosenPackage.points} عملة ذهبية 🪙",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = Color(0xFFB45309)
+                                        )
+                                        Text(
+                                            text = "${chosenPackage.priceSar} ر.س",
+                                            style = MaterialTheme.typography.titleMedium,
+                                            fontWeight = FontWeight.ExtraBold,
+                                            color = HarajBlue
                                         )
                                     }
                                 }
                             }
 
-                            Text(
-                                text = "القبول الآمن: mada | VISA | MasterCard | Apple Pay",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = HarajTextSecondary
-                            )
-
-                            OutlinedTextField(
-                                value = cardHolderInput,
-                                onValueChange = { cardHolderInput = it.take(60) },
-                                label = { Text("اسم حامل البطاقة") },
-                                placeholder = { Text("محمد عبدالله") },
-                                singleLine = true,
-                                modifier = Modifier.fillMaxWidth().testTag("card_holder_input")
-                            )
-
-                            OutlinedTextField(
-                                value = cardNumberInput,
-                                onValueChange = { raw -> cardNumberInput = raw.filter { it.isDigit() }.take(16) },
-                                label = { Text("رقم البطاقة (16 رقماً)") },
-                                placeholder = { Text("4500 0000 0000 0000") },
-                                singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                modifier = Modifier.fillMaxWidth().testTag("card_number_input")
-                            )
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedTextField(
-                                    value = cardExpiryInput,
-                                    onValueChange = { raw -> cardExpiryInput = raw.filter { it.isDigit() || it == '/' }.take(5) },
-                                    label = { Text("التاريخ (MM/YY)") },
-                                    placeholder = { Text("12/28") },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    modifier = Modifier.weight(1f).testTag("card_expiry_input")
-                                )
-                                OutlinedTextField(
-                                    value = cardCvvInput,
-                                    onValueChange = { raw -> cardCvvInput = raw.filter { it.isDigit() }.take(4) },
-                                    label = { Text("رمز الأمان (CVV)") },
-                                    placeholder = { Text("123") },
-                                    singleLine = true,
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                                    modifier = Modifier.weight(1f).testTag("card_cvv_input")
-                                )
-                            }
-
                             Surface(
-                                shape = RoundedCornerShape(10.dp),
-                                color = Color(0xFFFFFBEB),
-                                border = BorderStroke(0.8.dp, Color(0xFFF59E0B)),
+                                shape = RoundedCornerShape(14.dp),
+                                color = HarajBackground,
+                                border = BorderStroke(0.8.dp, HarajDivider),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(
-                                    text = "لأمانك: لا يتم حفظ رقم البطاقة أو رمز CVV، فقط آخر 4 أرقام للتحقق من طلب الشحن واعتماده من الإدارة.",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = Color(0xFF92400E),
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-                                )
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "بوابات الدفع الرسمية المعتمدة",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = HarajTextPrimary
+                                    )
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        PaymentBadgeChip("Google Play", Color(0xFF0B4F32))
+                                        PaymentBadgeChip("مدى", Color(0xFF005B96))
+                                        PaymentBadgeChip("Apple Pay", Color(0xFF111827))
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        PaymentBadgeChip("VISA", Color(0xFF1A1F71))
+                                        PaymentBadgeChip("MasterCard", Color(0xFFEB001B))
+                                    }
+                                    Text(
+                                        text = "تتم العملية بالكامل عبر نظام الفوترة الرسمي الآمن في Google Play دون إدخال بيانات البطاقة داخل التطبيق.",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = HarajTextSecondary,
+                                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                                    )
+                                }
                             }
 
                             Button(
                                 onClick = {
-                                    val last4 = cardNumberInput.filter { it.isDigit() }.takeLast(4)
-                                    val holder = cardHolderInput.trim()
-                                    onSubmitCardPaymentRequest(chosenPackage, holder, last4) {
-                                        cardHolderInput = ""
-                                        cardNumberInput = ""
-                                        cardExpiryInput = ""
-                                        cardCvvInput = ""
+                                    onOfficialPlayPurchase(chosenPackage) {
                                         isCheckoutStep = false
                                         showWalletPackagesDialog = false
                                     }
                                 },
-                                enabled = !isBusy && cardNumberInput.length >= 15 && cardExpiryInput.length >= 4 && cardCvvInput.length >= 3,
-                                shape = RoundedCornerShape(12.dp),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                                enabled = !isBusy,
+                                shape = RoundedCornerShape(14.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = HarajPriceGreen,
+                                    containerColor = HarajBlue,
                                     contentColor = Color.White
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(52.dp)
-                                    .testTag("confirm_card_payment_button")
+                                    .height(54.dp)
+                                    .testTag("confirm_official_payment_button")
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Security,
@@ -522,7 +508,7 @@ fun ProfileWalletScreen(
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = if (isBusy) "جاري إرسال الطلب..." else "تأكيد الدفع وإرسال الطلب ⏳",
+                                    text = if (isBusy) "جاري الاتصال بالمتجر..." else "إتمام الدفع الآمن وتفعيل الباقة فوراً 🔒",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White,
@@ -1507,3 +1493,26 @@ fun ProfileWalletScreen(
         }
     }
 }
+
+@Composable
+private fun PaymentBadgeChip(
+    label: String,
+    accentColor: Color
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = Color.White,
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.28f))
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = accentColor,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+        )
+    }
+}
+

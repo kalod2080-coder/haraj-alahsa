@@ -731,6 +731,31 @@ class HarajViewModel(
         }
     }
 
+    fun recordGooglePlayPurchase(
+        pack: WalletPackage,
+        productId: String,
+        orderId: String,
+        purchaseToken: String,
+        onRecorded: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.recordVerifiedPlayPurchase(pack, productId, orderId, purchaseToken)
+                .onSuccess { creditedImmediately ->
+                    onRecorded()
+                    if (creditedImmediately) {
+                        _events.tryEmit("تم الدفع بنجاح وتفعيل اشتراكك وشحن عملاتك الذهبية 🎉")
+                    } else {
+                        _events.tryEmit("تم تأكيد الدفع عبر Google Play وحفظ الإيصال. سيتم شحن العملات تلقائياً فور التحقق من الخادم ✅")
+                    }
+                }
+                .onFailure { e ->
+                    _events.tryEmit(e.localizedMessage ?: "تمت عملية الشراء ولكن تعذر حفظ الإيصال، يرجى التواصل مع الدعم.")
+                }
+            _isBusy.value = false
+        }
+    }
+
     fun subscribeToVipTier(
         tier: SubscriptionTier,
         onPendingSubmitted: () -> Unit,
