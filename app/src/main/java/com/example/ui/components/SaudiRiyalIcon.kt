@@ -17,7 +17,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -35,8 +38,8 @@ import java.util.Locale
 val SaudiRiyalBadgeSlate = Color(0xFF4A4D52)
 
 /**
- * Exact Compose Canvas implementation of the official Saudi Riyal symbol on a 24x24 grid
- * with thick white strokes (2.2dp at 24dp size, scaling proportionally for smaller sizes).
+ * Clean 4-path Compose Canvas rendering of the official SAMA Saudi Riyal symbol on a 24x24 grid
+ * (StrokeWidth = 2.0dp at 24dp size, scaling proportionally when smaller).
  */
 @Composable
 fun SaudiRiyalIcon(
@@ -44,6 +47,7 @@ fun SaudiRiyalIcon(
     size: Dp = 24.dp,
     modifier: Modifier = Modifier
 ) {
+    val path = remember { Path() }
     Canvas(
         modifier = modifier
             .size(size)
@@ -51,63 +55,50 @@ fun SaudiRiyalIcon(
     ) {
         val sx = this.size.width / 24f
         val sy = this.size.height / 24f
-        val stroke = (2.2f / 24f) * minOf(this.size.width, this.size.height)
-        val cap = StrokeCap.Round
+        val strokeWidth = (2.0f / 24f) * minOf(this.size.width, this.size.height)
+        val strokeStyle = Stroke(
+            width = strokeWidth,
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round
+        )
 
-        // Left vertical stem: (10.5, 4.5) -> (10.5, 17.5)
+        // Path 1: Left stem and left arm -> (10.5, 5.0) -> (10.5, 14.2) -> (6.2, 15.5)
+        path.reset()
+        path.moveTo(10.5f * sx, 5.0f * sy)
+        path.lineTo(10.5f * sx, 14.2f * sy)
+        path.lineTo(6.2f * sx, 15.5f * sy)
+        drawPath(path = path, color = tint, style = strokeStyle)
+
+        // Path 2: Right stem and right arm -> (13.8, 5.5) -> (13.8, 15.8) -> (18.2, 14.5)
+        path.reset()
+        path.moveTo(13.8f * sx, 5.5f * sy)
+        path.lineTo(13.8f * sx, 15.8f * sy)
+        path.lineTo(18.2f * sx, 14.5f * sy)
+        drawPath(path = path, color = tint, style = strokeStyle)
+
+        // Path 3: Upper crossing slanted bar -> (7.0, 12.8) -> (18.2, 9.8)
         drawLine(
             color = tint,
-            start = Offset(10.5f * sx, 4.5f * sy),
-            end = Offset(10.5f * sx, 17.5f * sy),
-            strokeWidth = stroke,
-            cap = cap
+            start = Offset(7.0f * sx, 12.8f * sy),
+            end = Offset(18.2f * sx, 9.8f * sy),
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round
         )
-        // Right vertical stem: (14.0, 5.5) -> (14.0, 15.0)
+
+        // Path 4: Separate bottom-right slanted stroke -> (13.2, 18.5) -> (18.0, 17.2)
         drawLine(
             color = tint,
-            start = Offset(14.0f * sx, 5.5f * sy),
-            end = Offset(14.0f * sx, 15.0f * sy),
-            strokeWidth = stroke,
-            cap = cap
-        )
-        // Bottom-left slanted stroke: (6.5, 16.5) -> (11.0, 15.0)
-        drawLine(
-            color = tint,
-            start = Offset(6.5f * sx, 16.5f * sy),
-            end = Offset(11.0f * sx, 15.0f * sy),
-            strokeWidth = stroke,
-            cap = cap
-        )
-        // Upper crossing bar (right): (9.5, 12.8) -> (18.5, 10.2)
-        drawLine(
-            color = tint,
-            start = Offset(9.5f * sx, 12.8f * sy),
-            end = Offset(18.5f * sx, 10.2f * sy),
-            strokeWidth = stroke,
-            cap = cap
-        )
-        // Middle bar (right): (13.5, 15.0) -> (18.5, 13.5)
-        drawLine(
-            color = tint,
-            start = Offset(13.5f * sx, 15.0f * sy),
-            end = Offset(18.5f * sx, 13.5f * sy),
-            strokeWidth = stroke,
-            cap = cap
-        )
-        // Separate bottom-right slanted stroke: (12.5, 18.8) -> (18.0, 17.2)
-        drawLine(
-            color = tint,
-            start = Offset(12.5f * sx, 18.8f * sy),
+            start = Offset(13.2f * sx, 18.5f * sy),
             end = Offset(18.0f * sx, 17.2f * sy),
-            strokeWidth = stroke,
-            cap = cap
+            strokeWidth = strokeWidth,
+            cap = StrokeCap.Round
         )
     }
 }
 
 /**
- * Sleek circular badge (default 24.dp royal dark green #0B4F32) wrapping the thick white
- * official Saudi Riyal symbol drawn at 1:1 24x24 geometry.
+ * Sleek circular badge (default 24.dp royal dark green #0B4F32) wrapping the pure white
+ * official 4-path Saudi Riyal symbol.
  */
 @Composable
 fun SaudiRiyalBadge(
@@ -130,7 +121,7 @@ fun SaudiRiyalBadge(
 
 /**
  * Displays a numeric SAR price paired with the official Saudi Riyal symbol
- * inside a crisp 24.dp circular badge (#0B4F32 with thick white symbol) by default.
+ * inside a crisp 24.dp circular badge (#0B4F32 with pure white symbol) by default.
  */
 @Composable
 fun HarajPriceWithRiyal(
