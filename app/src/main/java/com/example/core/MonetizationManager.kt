@@ -161,7 +161,7 @@ object HarajBankAccounts {
 }
 
 enum class OwnerEarningCategory(val titleAr: String) {
-    POINTS("شحن النقاط"),
+    POINTS("شحن العملات الذهبية"),
     SUBSCRIPTIONS("اشتراكات التوثيق"),
     COMMISSION("عمولات البيع 5%")
 }

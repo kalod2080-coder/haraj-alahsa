@@ -212,7 +212,7 @@ fun NotificationsScreen(
             if (!isGuest && filteredWalletLogs.isNotEmpty()) {
                 item {
                     Text(
-                        text = "تنبيهات المحفظة والنقاط",
+                        text = "تنبيهات محفظة العملات الذهبية 🪙",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -224,8 +224,8 @@ fun NotificationsScreen(
                         icon = Icons.Filled.AccountBalanceWallet,
                         iconTint = if (log.delta >= 0) HarajPriceGreen else Color(0xFFD97706),
                         title = log.title,
-                        body = if (log.delta >= 0) "تمت إضافة +${log.delta} نقطة إلى رصيد محفظتك."
-                        else "تم خصم ${-log.delta} نقطة لتثبيت إعلانك في المقدمة.",
+                        body = if (log.delta >= 0) "تمت إضافة +${log.delta} عملة ذهبية 🪙 إلى رصيد محفظتك."
+                        else "تم خصم ${-log.delta} عملة ذهبية 🪙 لتثبيت إعلانك في المقدمة.",
                         time = HarajConstants.formatRelativeTimeArabic(log.createdAt)
                     )
                 }

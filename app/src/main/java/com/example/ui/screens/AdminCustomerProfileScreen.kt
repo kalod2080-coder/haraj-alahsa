@@ -235,7 +235,7 @@ fun AdminCustomerProfileScreen(
                                 color = HarajPriceGreen
                             ) {
                                 Text(
-                                    text = "رصيد المحفظة: ${customer.effectivePoints()} نقطة",
+                                    text = "رصيد المحفظة: 🪙 ${customer.effectivePoints()} عملة ذهبية",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = Color.White,
                                     fontWeight = FontWeight.Bold,
@@ -334,7 +334,7 @@ fun AdminCustomerProfileScreen(
                                             color = HarajTextPrimary
                                         )
                                         Text(
-                                            text = "تم خصم وسداد $paidPoints نقطة من محفظة العميل ✅. اضغط اعتماد لتفعيل الشارة الخضراء وبدء العداد التنازلي (30 يوماً).",
+                                            text = "تم خصم وسداد $paidPoints عملة ذهبية من محفظة العميل ✅. اضغط اعتماد لتفعيل الشارة الخضراء وبدء العداد التنازلي (30 يوماً).",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = Color(0xFF0B4F32)
                                         )
@@ -574,7 +574,7 @@ fun AdminCustomerProfileScreen(
                         ) {
                             Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("شحن أو تعديل نقاط المحفظة", fontWeight = FontWeight.Bold)
+                            Text("شحن أو تعديل العملات الذهبية للمحفظة 🪙", fontWeight = FontWeight.Bold)
                         }
                     }
                 }

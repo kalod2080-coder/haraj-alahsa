@@ -752,7 +752,7 @@ private fun CustomerAdminCard(
                             modifier = Modifier.size(14.dp)
                         )
                         Text(
-                            text = "${customer.effectivePoints()} ن",
+                            text = "${customer.effectivePoints()} عملة 🪙",
                             style = MaterialTheme.typography.labelMedium,
                             color = HarajPriceGreen,
                             fontWeight = FontWeight.Bold
@@ -833,7 +833,7 @@ private fun CustomerAdminCard(
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "تم خصم وسداد $paidPoints نقطة من محفظة العميل ✅ بانتظار اعتمادك.",
+                            text = "تم خصم وسداد $paidPoints عملة ذهبية من محفظة العميل ✅ بانتظار اعتمادك.",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color(0xFF0B4F32),
                             fontWeight = FontWeight.SemiBold

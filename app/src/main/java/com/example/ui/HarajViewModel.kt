@@ -500,7 +500,7 @@ class HarajViewModel(
                 verifiedSeller = verifiedSeller
             ).onSuccess { newId ->
                 _events.tryEmit(
-                    if (pinListing) "تم نشر إعلانك وتثبيته في المقدمة (خُصم 15 نقطة)."
+                    if (pinListing) "تم نشر إعلانك وتثبيته في المقدمة (خُصم 15 عملة ذهبية 🪙)."
                     else "تم نشر إعلانك بنجاح في حراج الأحساء!"
                 )
                 onPublished(newId)
@@ -587,7 +587,7 @@ class HarajViewModel(
             _isBusy.value = true
             repository.pinExistingListing(listing)
                 .onSuccess {
-                    _events.tryEmit("تم تثبيت إعلانك في المقدمة (خُصم 15 نقطة).")
+                    _events.tryEmit("تم تثبيت إعلانك في المقدمة (خُصم 15 عملة ذهبية 🪙).")
                 }
                 .onFailure { e ->
                     _events.tryEmit(e.localizedMessage ?: "تعذر تثبيت الإعلان.")
@@ -621,7 +621,7 @@ class HarajViewModel(
             _isBusy.value = true
             repository.topUpWalletPoints(points)
                 .onSuccess {
-                    _events.tryEmit("تم شحن محفظتك بـ $points نقطة!")
+                    _events.tryEmit("تم شحن محفظتك بـ $points عملة ذهبية 🪙!")
                 }
                 .onFailure { e ->
                     _events.tryEmit(e.localizedMessage ?: "تعذر شحن المحفظة.")
@@ -922,7 +922,7 @@ class HarajViewModel(
             repository.adminTopUpUserWallet(targetUser.id.ifBlank { targetUser.userId }, amount, note)
                 .onSuccess { newBalance ->
                     _searchedUser.value = targetUser.copy(walletPoints = newBalance)
-                    _events.tryEmit("تم شحن $amount نقطة لـ ${targetUser.displayName}. الرصيد الجديد: $newBalance نقطة.")
+                    _events.tryEmit("تم شحن $amount عملة ذهبية لـ ${targetUser.displayName}. الرصيد الجديد: $newBalance عملة ذهبية 🪙.")
                     onSuccess()
                 }
                 .onFailure { e ->

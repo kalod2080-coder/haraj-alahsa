@@ -85,14 +85,14 @@ fun HarajListingCard(
             .fillMaxWidth()
             .then(
                 if (listing.pinned) {
-                    Modifier.border(1.4.dp, Color(0xFFD4AF37))
+                    Modifier.border(1.6.dp, Color(0xFFD4AF37))
                 } else {
                     Modifier
                 }
             )
             .background(
                 if (listing.pinned) {
-                    if (isDark) HarajPinnedAmber.copy(alpha = 0.08f) else HarajPinnedSoft.copy(alpha = 0.28f)
+                    if (isDark) HarajPinnedAmber.copy(alpha = 0.12f) else Color(0xFFFFFBEB)
                 } else {
                     MaterialTheme.colorScheme.surface
                 }

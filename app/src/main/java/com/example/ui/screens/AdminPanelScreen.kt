@@ -193,7 +193,7 @@ fun AdminPanelScreen(
     val tabs = listOf(
         "العملاء والأعضاء 👥" to Icons.Filled.Group,
         "البنرات" to Icons.Filled.Campaign,
-        "النقاط" to Icons.Filled.AccountBalanceWallet,
+        "العملات 🪙" to Icons.Filled.AccountBalanceWallet,
         "الرقابة" to Icons.Filled.Gavel,
         "الأرباح" to Icons.Filled.MonetizationOn,
         "التحديث" to Icons.Filled.SystemUpdate
@@ -620,7 +620,7 @@ private fun AdminWalletTopUpSection(
                         }
                         Surface(shape = RoundedCornerShape(8.dp), color = HarajPriceGreenSoft) {
                             Text(
-                                text = "الرصيد الحالي: ${searchedUser.walletPoints} نقطة",
+                                text = "الرصيد الحالي: ${searchedUser.walletPoints} عملة ذهبية 🪙",
                                 style = MaterialTheme.typography.titleSmall,
                                 color = HarajPriceGreen,
                                 fontWeight = FontWeight.Bold,
@@ -643,7 +643,7 @@ private fun AdminWalletTopUpSection(
                         OutlinedTextField(
                             value = amountInput,
                             onValueChange = { amountInput = it.filter { ch -> ch.isDigit() }.take(6) },
-                            label = { Text("عدد النقاط المراد إضافتها") },
+                            label = { Text("عدد العملات الذهبية المراد إضافتها 🪙") },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier.fillMaxWidth().testTag("admin_topup_amount_input")
@@ -1055,7 +1055,7 @@ private fun AdminRevenueSection(
             onDismissRequest = { showResetConfirmDialog = false },
             title = { Text("تصفير أرباح المحفظة", fontWeight = FontWeight.Bold) },
             text = {
-                Text("هل أنت متأكد من تصفير إجمالي الأرباح الحالية في محفظة المالك (شحن النقاط، اشتراكات التوثيق، وعمولات البيع 5%)؟ سيبدأ الحساب من الصفر ابتداءً من الآن.")
+                Text("هل أنت متأكد من تصفير إجمالي الأرباح الحالية في محفظة المالك (شحن العملات الذهبية، اشتراكات التوثيق، وعمولات البيع 5%)؟ سيبدأ الحساب من الصفر ابتداءً من الآن.")
             },
             confirmButton = {
                 Button(
@@ -1138,7 +1138,7 @@ private fun AdminRevenueSection(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OwnerEarningTile(
-                            label = "شحن النقاط",
+                            label = "شحن العملات الذهبية 🪙",
                             amount = "${formatter.format(summary.pointsRechargeSar)} ر.س",
                             modifier = Modifier.weight(1f)
                         )
@@ -1303,9 +1303,9 @@ private fun AdminRevenueSection(
                         items(SubscriptionTier.entries) { tier ->
                             val label = when (tier) {
                                 SubscriptionTier.NONE -> "إلغاء الباقة"
-                                SubscriptionTier.SILVER -> "فضي (150 ن)"
-                                SubscriptionTier.GOLD -> "ذهبي (400 ن)"
-                                SubscriptionTier.SHOWROOM -> "معارض (900 ن)"
+                                SubscriptionTier.SILVER -> "فضي (150 عملة 🪙)"
+                                SubscriptionTier.GOLD -> "ذهبي (400 عملة 🪙)"
+                                SubscriptionTier.SHOWROOM -> "معارض (900 عملة 🪙)"
                             }
                             FilterChip(
                                 selected = selectedTier == tier,

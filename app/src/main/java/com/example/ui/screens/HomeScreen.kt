@@ -307,46 +307,40 @@ fun HomeScreen(
                 }
             }
 
-            IconButton(
-                onClick = onOpenNotifications,
-                modifier = Modifier.testTag("home_notifications_bell_button")
+            Spacer(Modifier.width(6.dp))
+
+            // Luxurious Gold Coins Counter Pill (Clicks through to Gold Wallet)
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = Color(0xFFFFFBEB),
+                border = BorderStroke(1.2.dp, Color(0xFFD4AF37)),
+                shadowElevation = 2.dp,
+                modifier = Modifier
+                    .height(38.dp)
+                    .clickable(onClick = onOpenWallet)
+                    .testTag("home_top_gold_coins_badge")
             ) {
-                Box(contentAlignment = Alignment.TopEnd) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.2f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Notifications,
-                            contentDescription = "الإشعارات",
-                            tint = Color.White,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    if (unreadNotificationsCount > 0) {
-                        Box(
-                            modifier = Modifier
-                                .offset(x = 3.dp, y = (-3).dp)
-                                .size(19.dp)
-                                .clip(CircleShape)
-                                .background(Color(0xFFDC2626))
-                                .border(1.5.dp, HarajBlue, CircleShape)
-                                .testTag("home_notifications_bell_badge"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = if (unreadNotificationsCount > 99) "99+" else "$unreadNotificationsCount",
-                                color = Color.White,
-                                fontSize = 9.sp,
-                                lineHeight = 10.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                maxLines = 1
-                            )
-                        }
-                    }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = "🪙",
+                        fontSize = 15.sp
+                    )
+                    Text(
+                        text = if (isGuest) "دخول" else "$walletPoints",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFFB45309)
+                    )
+                    Text(
+                        text = "عملة",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFB45309)
+                    )
                 }
             }
 
@@ -744,6 +738,12 @@ fun HomeScreen(
                             }
                         }
                     } else {
+                        val (pinnedListings, regularListings) = remember(listings) {
+                            val pinned = listings.filter { it.pinned }
+                            val regular = listings.filter { !it.pinned }.sortedByDescending { it.createdAt }
+                            pinned to regular
+                        }
+
                         LazyColumn(
                             state = listState,
                             contentPadding = PaddingValues(top = 0.dp, bottom = 14.dp),
@@ -752,14 +752,117 @@ fun HomeScreen(
                             item(key = "top_divider") {
                                 HorizontalDivider(thickness = 0.8.dp, color = MaterialTheme.colorScheme.outline)
                             }
-                            items(listings, key = { it.id }) { listing ->
-                                val isSellerVerified = verifiedSellerIds.contains(listing.userId) ||
-                                    (listing.verifiedSeller && !expiredSellerIds.contains(listing.userId))
-                                HarajListingCard(
-                                    listing = listing,
-                                    isVerifiedSellerOverride = isSellerVerified,
-                                    onClick = { onListingClick(listing) }
-                                )
+
+                            // 1. Pinned Ads Section
+                            if (pinnedListings.isNotEmpty()) {
+                                item(key = "pinned_section_header") {
+                                    Surface(
+                                        color = Color(0xFFFFFBEB),
+                                        border = BorderStroke(1.dp, Color(0xFFD4AF37).copy(alpha = 0.6f)),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("pinned_listings_header")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(text = "👑", fontSize = 16.sp)
+                                                Text(
+                                                    text = "الإعلانات المثبتة 👑",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = Color(0xFF92400E)
+                                                )
+                                            }
+                                            Surface(
+                                                shape = RoundedCornerShape(12.dp),
+                                                color = Color(0xFFFEF3C7),
+                                                border = BorderStroke(0.8.dp, Color(0xFFD4AF37))
+                                            ) {
+                                                Text(
+                                                    text = "${pinnedListings.size} إعلان مميز",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = Color(0xFFB45309),
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                items(pinnedListings, key = { "pinned_${it.id}" }) { listing ->
+                                    val isSellerVerified = verifiedSellerIds.contains(listing.userId) ||
+                                        (listing.verifiedSeller && !expiredSellerIds.contains(listing.userId))
+                                    HarajListingCard(
+                                        listing = listing,
+                                        isVerifiedSellerOverride = isSellerVerified,
+                                        onClick = { onListingClick(listing) }
+                                    )
+                                }
+                            }
+
+                            // 2. Latest Listings Section
+                            if (regularListings.isNotEmpty()) {
+                                item(key = "regular_section_header") {
+                                    Surface(
+                                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("latest_listings_header")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 14.dp, vertical = 9.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
+                                                Text(text = "📢", fontSize = 15.sp)
+                                                Text(
+                                                    text = "أحدث العروض",
+                                                    style = MaterialTheme.typography.titleSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = MaterialTheme.colorScheme.onSurface
+                                                )
+                                            }
+                                            Surface(
+                                                shape = RoundedCornerShape(10.dp),
+                                                color = MaterialTheme.colorScheme.surface
+                                            ) {
+                                                Text(
+                                                    text = "${regularListings.size} عرض",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                items(regularListings, key = { "reg_${it.id}" }) { listing ->
+                                    val isSellerVerified = verifiedSellerIds.contains(listing.userId) ||
+                                        (listing.verifiedSeller && !expiredSellerIds.contains(listing.userId))
+                                    HarajListingCard(
+                                        listing = listing,
+                                        isVerifiedSellerOverride = isSellerVerified,
+                                        onClick = { onListingClick(listing) }
+                                    )
+                                }
                             }
                         }
                     }

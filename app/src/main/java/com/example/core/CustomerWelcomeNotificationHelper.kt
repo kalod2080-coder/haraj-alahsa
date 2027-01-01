@@ -48,8 +48,8 @@ object CustomerWelcomeNotificationHelper {
         CustomerWelcomeAlert(
             id = "welcome_3_points",
             title = "رصيد ترحيبي عند انضمامك لحراج الأحساء 🎁",
-            body = "تمت إضافة +50 نقطة مجانية إلى رصيد محفظتك للتثبيت.",
-            timeLabel = "هدية المحفظة"
+            body = "تمت إضافة +50 عملة ذهبية مجانية 🪙 إلى رصيد محفظتك للتثبيت.",
+            timeLabel = "هدية العملات الذهبية 🪙"
         )
     )
 

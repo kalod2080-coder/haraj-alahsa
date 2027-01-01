@@ -592,7 +592,7 @@ fun AuthScreen(
                                     Icon(Icons.Filled.CardGiftcard, null, tint = HarajPriceGreen, modifier = Modifier.size(20.dp))
                                     Spacer(Modifier.width(8.dp))
                                     Text(
-                                        text = "احصل على 50 نقطة ترحيبية فور إنشاء حسابك لتثبيت إعلاناتك!",
+                                        text = "احصل على 50 عملة ذهبية ترحيبية 🎁 فور إنشاء حسابك لتثبيت إعلاناتك!",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = HarajPriceGreen,
                                         fontWeight = FontWeight.Bold
@@ -861,7 +861,7 @@ fun AuthScreen(
                                     )
                                 } else {
                                     Text(
-                                        text = "إنشاء حساب والحصول على 50 نقطة",
+                                        text = "إنشاء حساب والحصول على 50 عملة ذهبية 🪙",
                                         style = MaterialTheme.typography.titleSmall,
                                         color = Color.White,
                                         fontWeight = FontWeight.Bold,

@@ -120,13 +120,13 @@ fun SubscriptionsScreen(
                     ) {
                         Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
-                                text = "• الخصم الفوري: ${confirmTier.pointsCost} نقطة من محفظتك",
+                                text = "• الخصم الفوري: ${confirmTier.pointsCost} عملة ذهبية من محفظتك",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color(0xFF0B4F32),
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "• رصيدك بعد الخصم: ${(walletPoints - confirmTier.pointsCost).coerceAtLeast(0L)} نقطة",
+                                text = "• رصيدك بعد الخصم: ${(walletPoints - confirmTier.pointsCost).coerceAtLeast(0L)} عملة ذهبية",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color(0xFF0B4F32)
                             )
@@ -154,7 +154,7 @@ fun SubscriptionsScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = HarajPriceGreen, contentColor = Color.White),
                     modifier = Modifier.testTag("confirm_vip_subscribe_button")
                 ) {
-                    Text("خصم ${confirmTier.pointsCost} نقطة وإرسال الطلب", fontWeight = FontWeight.Bold)
+                    Text("خصم ${confirmTier.pointsCost} عملة ذهبية وإرسال الطلب", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -175,12 +175,12 @@ fun SubscriptionsScreen(
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null, tint = HarajPinnedAmber)
-                    Text("رصيد النقاط غير كافٍ", fontWeight = FontWeight.Bold, color = HarajTextPrimary)
+                    Text("رصيد العملات الذهبية غير كافٍ", fontWeight = FontWeight.Bold, color = HarajTextPrimary)
                 }
             },
             text = {
                 Text(
-                    text = "رصيد محفظتك الحالي هو $walletPoints نقطة، وسعر ${lowBalanceTier.titleAr} هو ${lowBalanceTier.pointsCost} نقطة (ينقصك $missing نقطة).\n\nيمكنك شحن محفظتك الآن ثم العودة لتفعيل الباقة فوراً.",
+                    text = "رصيد محفظتك الحالي هو $walletPoints عملة ذهبية، وسعر ${lowBalanceTier.titleAr} هو ${lowBalanceTier.pointsCost} عملة ذهبية (ينقصك $missing عملة ذهبية).\n\nيمكنك شحن محفظتك الآن ثم العودة لتفعيل الباقة فوراً.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = HarajTextSecondary
                 )
@@ -232,7 +232,7 @@ fun SubscriptionsScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "خصم من النقاط • مراجعة واعتماد المالك • الشارة الخضراء ✓ 30 يوماً",
+                    text = "خصم من العملات الذهبية • مراجعة واعتماد المالك • الشارة الخضراء ✓ 30 يوماً",
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White.copy(alpha = 0.9f)
                 )
@@ -272,7 +272,7 @@ fun SubscriptionsScreen(
                             }
                         }
                         Text(
-                            text = "اشترك بنقاط محفظتك ليصل طلبك فوراً لإدارة حراج الأحساء؛ وبمجرد الاعتماد تتفعّل شارة التوثيق الخضراء ✓ لمدة 30 يوماً.",
+                            text = "اشترك بالعملات الذهبية من محفظتك ليصل طلبك فوراً لإدارة حراج الأحساء؛ وبمجرد الاعتماد تتفعّل شارة التوثيق الخضراء ✓ لمدة 30 يوماً.",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.White.copy(alpha = 0.92f)
                         )
@@ -294,7 +294,7 @@ fun SubscriptionsScreen(
                                 ) {
                                     Icon(Icons.Filled.AccountBalanceWallet, contentDescription = null, tint = Color(0xFFF5DC7A), modifier = Modifier.size(16.dp))
                                     Text(
-                                        text = if (isGuest) "سجّل الدخول لعرض الرصيد" else "رصيد محفظتك: $walletPoints نقطة",
+                                        text = if (isGuest) "سجّل الدخول لعرض الرصيد" else "رصيد محفظتك: 🪙 $walletPoints عملة ذهبية",
                                         style = MaterialTheme.typography.labelMedium,
                                         color = Color.White,
                                         fontWeight = FontWeight.Bold
@@ -310,7 +310,7 @@ fun SubscriptionsScreen(
                                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                     modifier = Modifier.height(48.dp)
                                 ) {
-                                    Text("شحن نقاط", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                    Text("شحن عملات", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -352,7 +352,7 @@ fun SubscriptionsScreen(
                                     color = Color(0xFF92400E)
                                 )
                                 Text(
-                                    text = "تم خصم النقاط من محفظتك لباقة «$requestedLabel» وإرسال إشعار فوري للمالك لاعتماد الشارة الخضراء وبدء عداد 30 يوماً.",
+                                    text = "تم خصم العملات الذهبية من محفظتك لباقة «$requestedLabel» وإرسال إشعار فوري للمالك لاعتماد الشارة الخضراء وبدء عداد 30 يوماً.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFF78350F)
                                 )
@@ -501,7 +501,7 @@ fun SubscriptionsScreen(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                 ) {
                                     Text(
-                                        text = "${tier.pointsCost} نقطة",
+                                        text = "${tier.pointsCost} عملة ذهبية",
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.ExtraBold,
                                         color = accentColor
@@ -579,8 +579,8 @@ fun SubscriptionsScreen(
                                     text = when {
                                         isPendingThisTier -> "بانتظار اعتماد الإدارة ⏳"
                                         isPendingAny -> "لديك طلب قيد المراجعة ⏳"
-                                        isCurrent -> "تجديد الباقة (${tier.pointsCost} نقطة)"
-                                        else -> "طلب التوثيق والاشتراك (${tier.pointsCost} نقطة)"
+                                        isCurrent -> "تجديد الباقة (${tier.pointsCost} عملة ذهبية)"
+                                        else -> "طلب التوثيق والاشتراك (${tier.pointsCost} عملة ذهبية)"
                                     },
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,

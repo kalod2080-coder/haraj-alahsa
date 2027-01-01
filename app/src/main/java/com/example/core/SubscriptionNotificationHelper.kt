@@ -66,7 +66,7 @@ object SubscriptionNotificationHelper {
         context: Context,
         tier: SubscriptionTier
     ) {
-        val body = "تم خصم ${tier.pointsCost} نقطة لطلب التوثيق (${tier.titleAr}). طلب توثيق بانتظار اعتماد الإدارة وسيتم إشعارك فور التفعيل."
+        val body = "تم خصم ${tier.pointsCost} عملة ذهبية 🪙 لطلب التوثيق (${tier.titleAr}). طلب توثيق بانتظار اعتماد الإدارة وسيتم إشعارك فور التفعيل."
         postNotification(
             context = context,
             notifId = ("vip_pending_${tier.storageKey}_${System.currentTimeMillis() / 1000L}").hashCode(),
@@ -92,7 +92,7 @@ object SubscriptionNotificationHelper {
         context: Context,
         tier: SubscriptionTier
     ) {
-        val body = "تم خصم ${tier.pointsCost} نقطة لـ ${tier.titleAr} وتفعيل شارة التوثيق الخضراء ✓ في ملفك وجميع إعلاناتك."
+        val body = "تم خصم ${tier.pointsCost} عملة ذهبية 🪙 لـ ${tier.titleAr} وتفعيل شارة التوثيق الخضراء ✓ في ملفك وجميع إعلاناتك."
         postNotification(
             context = context,
             notifId = ("vip_${tier.storageKey}_${System.currentTimeMillis() / 1000L}").hashCode(),

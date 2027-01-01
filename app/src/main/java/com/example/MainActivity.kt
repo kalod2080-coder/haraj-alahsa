@@ -389,7 +389,7 @@ private fun HarajGuestShell(
                 },
                 onOpenWallet = {
                     scope.launch { drawerState.close() }
-                    onRequireAuth("سجّل دخولك لإدارة محفظتك والحصول على 50 نقطة ترحيبية.")
+                    onRequireAuth("سجّل دخولك لإدارة محفظتك والحصول على 50 عملة ذهبية ترحيبية 🎁.")
                 },
                 onOpenFavorites = {
                     scope.launch { drawerState.close() }
@@ -563,7 +563,7 @@ private fun HarajGuestShell(
                                 },
                                 onOpenAiAssistant = { overlay = AppOverlay.AiAssistant },
                                 onOpenWallet = {
-                                    onRequireAuth("سجّل دخولك للوصول إلى حسابك ومحفظتك والحصول على 50 نقطة ترحيبية.")
+                                    onRequireAuth("سجّل دخولك للوصول إلى حسابك ومحفظتك والحصول على 50 عملة ذهبية ترحيبية 🎁.")
                                 },
                                 onOpenNotifications = { activeGuestTab = MainTab.NOTIFICATIONS }
                             )
@@ -869,7 +869,7 @@ private fun HarajMainShell(
                 }
                 SubscriptionNotificationHelper.showVerificationPendingNotification(context, tier)
                 scope.launch {
-                    snackbarHostState.showSnackbar("تم خصم ${tier.pointsCost} نقطة وإرسال طلبك للمالك (قيد المراجعة ⏳)")
+                    snackbarHostState.showSnackbar("تم خصم ${tier.pointsCost} عملة ذهبية 🪙 وإرسال طلبك للمالك (قيد المراجعة ⏳)")
                 }
             },
             onInsufficientPoints = { msg ->
@@ -1535,7 +1535,7 @@ private fun HarajMainShell(
                                             viewModel.topUpWallet(AdMobDefaults.REWARDED_POINTS_BONUS)
                                             Toast.makeText(
                                                 context,
-                                                "مبروك! حصلت على +${AdMobDefaults.REWARDED_POINTS_BONUS} نقاط في محفظتك 🎉",
+                                                "مبروك! حصلت على +${AdMobDefaults.REWARDED_POINTS_BONUS} عملات ذهبية في محفظتك 🪙🎉",
                                                 Toast.LENGTH_SHORT
                                             ).show()
                                         },

@@ -356,7 +356,7 @@ class HarajRepository(
                         val userSnap = tx.get(userRef)
                         val currentPoints = userSnap.getLong("walletPoints") ?: 0L
                         if (currentPoints < PIN_COST_POINTS) {
-                            throw IllegalStateException("رصيد محفظتك غير كافٍ لتثبيت الإعلان (المطلوب 15 نقطة).")
+                            throw IllegalStateException("رصيد محفظتك غير كافٍ لتثبيت الإعلان (المطلوب 15 عملة ذهبية).")
                         }
                         tx.update(
                             userRef,
@@ -388,7 +388,7 @@ class HarajRepository(
                             val userSnap = tx.get(userRef)
                             val currentPoints = userSnap.getLong("walletPoints") ?: 0L
                             if (currentPoints < PIN_COST_POINTS) {
-                                throw IllegalStateException("رصيد محفظتك غير كافٍ لتثبيت الإعلان (المطلوب 15 نقطة).")
+                                throw IllegalStateException("رصيد محفظتك غير كافٍ لتثبيت الإعلان (المطلوب 15 عملة ذهبية).")
                             }
                             tx.update(
                                 userRef,
@@ -503,7 +503,7 @@ class HarajRepository(
                 val userSnap = tx.get(userRef)
                 val currentPoints = userSnap.getLong("walletPoints") ?: 0L
                 if (currentPoints < PIN_COST_POINTS) {
-                    throw IllegalStateException("رصيدك غير كافٍ لتثبيت الإعلان (المطلوب 15 نقطة).")
+                    throw IllegalStateException("رصيدك غير كافٍ لتثبيت الإعلان (المطلوب 15 عملة ذهبية).")
                 }
                 tx.update(
                     userRef,
@@ -726,7 +726,7 @@ class HarajRepository(
                     logRef,
                     mapOf(
                         "userId" to uid,
-                        "title" to "شحن نقاط محفظة حراج الأحساء (+$amount)",
+                        "title" to "شحن عملات ذهبية لمحفظة حراج الأحساء (+$amount 🪙)",
                         "delta" to amount,
                         "createdAt" to FieldValue.serverTimestamp()
                     )
@@ -768,7 +768,7 @@ class HarajRepository(
                     val currentPoints = snap.getLong("walletPoints") ?: snap.getLong("points") ?: 50L
                     if (currentPoints < tier.pointsCost) {
                         throw IllegalStateException(
-                            "رصيد نقاطك غير كافٍ (${currentPoints} نقطة). المطلوب ${tier.pointsCost} نقطة لطلب التوثيق والاشتراك في ${tier.titleAr}."
+                            "رصيد عملاتك الذهبية غير كافٍ (${currentPoints} عملة). المطلوب ${tier.pointsCost} عملة ذهبية لطلب التوثيق والاشتراك في ${tier.titleAr}."
                         )
                     }
                     val snapName = snap.getString("name").orEmpty()
@@ -1285,7 +1285,7 @@ class HarajRepository(
         val safeName = customerName.trim().ifBlank { customerEmail.ifBlank { "عميل" } }.take(80)
         val safePhone = customerPhone.trim().take(24)
         val safeEmail = customerEmail.trim().lowercase().take(160)
-        val body = "طلب توثيق واشتراك جديد من $safeName - تم خصم $paidPoints نقطة ✅".take(500)
+        val body = "طلب توثيق واشتراك جديد من $safeName - تم خصم $paidPoints عملة ذهبية ✅".take(500)
         val payload = mapOf(
             "userId" to uid,
             "title" to "طلب توثيق واشتراك جديد 🔔",
@@ -1478,7 +1478,7 @@ class HarajRepository(
         return try {
             requireAdmin()
             require(targetUserId.isNotBlank()) { "المستخدم غير محدد." }
-            require(amount in 1L..100000L) { "أدخل عدداً صحيحاً من النقاط (1 إلى 100,000)." }
+            require(amount in 1L..100000L) { "أدخل عدداً صحيحاً من العملات الذهبية (1 إلى 100,000)." }
             val userRef = db.collection("users").document(targetUserId)
             val newBalance = db.runTransaction { tx ->
                 val snap = tx.get(userRef)
@@ -1495,7 +1495,7 @@ class HarajRepository(
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                 )
-                val logTitle = note.trim().ifBlank { "شحن رصيد من إدارة حراج الأحساء (+$amount نقطة)" }.take(140)
+                val logTitle = note.trim().ifBlank { "شحن رصيد من إدارة حراج الأحساء (+$amount عملة ذهبية)" }.take(140)
                 val logRef = userRef.collection("wallet_logs")
                     .document("adm_${UUID.randomUUID().toString().replace("-", "").take(12)}")
                 tx.set(

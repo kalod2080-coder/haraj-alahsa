@@ -426,9 +426,9 @@ fun AddListingScreen(
                     modifier = Modifier.padding(end = 8.dp)
                 ) {
                     Text(
-                        text = "رصيدك: $walletPoints ن",
+                        text = "رصيدك: 🪙 $walletPoints عملة",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White,
+                        color = Color(0xFFFFE082),
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                     )
@@ -1012,13 +1012,14 @@ fun AddListingScreen(
                             Spacer(Modifier.width(10.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "تثبيت العرض في المقدمة (15 نقطة)",
+                                    text = "تثبيت العرض في المقدمة (15 عملة ذهبية) 👑",
                                     style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = if (canAffordPin) "يظهر عرضك أول القائمة بشارة مثبّت (رصيدك: $walletPoints ن)"
-                                    else "رصيدك ($walletPoints ن) غير كافٍ — اشحن من المحفظة",
+                                    text = if (canAffordPin) "يظهر عرضك أول القائمة بإطار ذهبي مميز (رصيدك: 🪙 $walletPoints عملة)"
+                                    else "رصيدك (🪙 $walletPoints عملة) غير كافٍ — اشحن من المحفظة",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = if (canAffordPin) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
                                 )
@@ -1064,7 +1065,7 @@ fun AddListingScreen(
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 val priceSummary = if (parsedPrice > 0L) "${numFormat.format(parsedPrice)} ر.س" else "على السوم"
-                                val pinSummary = if (pinListing) " • مثبّت (-15 ن)" else ""
+                                val pinSummary = if (pinListing) " • مثبّت (-15 عملة 🪙)" else ""
                                 Text(
                                     text = "$title • $selectedDistrict • $priceSummary$pinSummary",
                                     style = MaterialTheme.typography.labelMedium,
@@ -1408,7 +1409,7 @@ fun AddListingScreen(
                                             stepValidationError = "يرجى كتابة وصف للعرض (5 أحرف على الأقل) قبل الانتقال للمعاهدة."
                                         }
                                         pinListing && !canAffordPin -> {
-                                            stepValidationError = "رصيدك غير كافٍ لتثبيت الإعلان (المطلوب 15 نقطة)."
+                                            stepValidationError = "رصيدك غير كافٍ لتثبيت الإعلان (المطلوب 15 عملة ذهبية)."
                                         }
                                         else -> {
                                             stepValidationError = null
@@ -1470,7 +1471,7 @@ fun AddListingScreen(
                                             currentStep = 2
                                         }
                                         pinListing && !canAffordPin -> {
-                                            stepValidationError = "رصيدك غير كافٍ لتثبيت الإعلان (المطلوب 15 نقطة)."
+                                            stepValidationError = "رصيدك غير كافٍ لتثبيت الإعلان (المطلوب 15 عملة ذهبية)."
                                             currentStep = 2
                                         }
                                         else -> {
@@ -1513,7 +1514,7 @@ fun AddListingScreen(
                                     Text(
                                         text = when {
                                             !commissionPledged -> "تعهّد بالعمولة للنشر"
-                                            pinListing -> "نشر وتثبيت (-15 ن)"
+                                            pinListing -> "نشر وتثبيت (-15 عملة 🪙)"
                                             else -> "نشر الإعلان الآن"
                                         },
                                         style = MaterialTheme.typography.titleSmall,

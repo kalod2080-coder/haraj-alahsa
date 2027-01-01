@@ -191,7 +191,7 @@ fun ProfileWalletScreen(
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "باقات شحن نقاط التثبيت",
+                            text = "باقات شحن العملات الذهبية 🪙",
                             style = MaterialTheme.typography.titleMedium,
                             color = HarajTextPrimary,
                             fontWeight = FontWeight.Bold
@@ -233,7 +233,7 @@ fun ProfileWalletScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         Text(
-                                            text = "${pack.points} نقطة",
+                                            text = "${pack.points} عملة ذهبية 🪙",
                                             style = MaterialTheme.typography.titleMedium,
                                             fontWeight = FontWeight.Bold,
                                             color = if (isSelected) HarajBlueDark else HarajTextPrimary
@@ -282,7 +282,7 @@ fun ProfileWalletScreen(
                             val accountInfo = userEmail?.takeIf { it.isNotBlank() } ?: displayName
                             val message = buildString {
                                 append("السلام عليكم إدارة حراج الأحساء،\n")
-                                append("أرغب في شحن باقة: ${chosenPackage.points} نقطة بسعر ${chosenPackage.priceSar} ريال.\n")
+                                append("أرغب في شحن باقة: ${chosenPackage.points} عملة ذهبية بسعر ${chosenPackage.priceSar} ريال.\n")
                                 append("حسابي: $accountInfo")
                             }
                             val encoded = Uri.encode(message)
@@ -317,7 +317,7 @@ fun ProfileWalletScreen(
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "تواصل عبر واتساب لشحن النقاط فوراً",
+                            text = "تواصل عبر واتساب لشحن العملات الذهبية فوراً 🪙",
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.Bold,
                             color = Color.White,
@@ -748,33 +748,36 @@ fun ProfileWalletScreen(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Filled.AccountBalanceWallet, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                                Icon(Icons.Filled.AccountBalanceWallet, null, tint = Color(0xFFFFD166), modifier = Modifier.size(22.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text("محفظة نقاط التثبيت", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                                Text("محفظة العملات الذهبية 🪙", style = MaterialTheme.typography.titleMedium, color = Color.White, fontWeight = FontWeight.Bold)
                             }
                             Surface(
                                 shape = RoundedCornerShape(8.dp),
                                 color = Color.White.copy(alpha = 0.2f)
                             ) {
                                 Text(
-                                    text = "التثبيت = $PIN_COST_POINTS ن",
+                                    text = "التثبيت = $PIN_COST_POINTS عملة 🪙",
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = Color.White,
+                                    color = Color(0xFFFFE082),
+                                    fontWeight = FontWeight.Bold,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                                 )
                             }
                         }
 
                         Spacer(Modifier.height(12.dp))
-                        Text(
-                            text = "$points نقطة",
-                            style = MaterialTheme.typography.displaySmall,
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "🪙 $points عملة ذهبية",
+                                style = MaterialTheme.typography.displaySmall,
+                                color = Color(0xFFFFD166),
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "استخدم نقاطك لتثبيت إعلاناتك في مقدمة نتائج حراج الأحساء.",
+                            text = "استخدم عملاتك الذهبية لتثبيت إعلاناتك في مقدمة نتائج حراج الأحساء.",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.White.copy(alpha = 0.85f)
                         )
@@ -814,7 +817,7 @@ fun ProfileWalletScreen(
                                     )
                                     Spacer(Modifier.width(4.dp))
                                     Text(
-                                        text = "+$pack",
+                                        text = "+$pack عملة",
                                         color = HarajBlue,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
@@ -841,7 +844,7 @@ fun ProfileWalletScreen(
                             Icon(Icons.Filled.PlayCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(
-                                text = "شاهد إعلاناً واربح 5 نقاط مجاناً 🎬",
+                                text = "شاهد إعلاناً واربح 5 عملات ذهبية مجاناً 🎬🪙",
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
@@ -890,7 +893,7 @@ fun ProfileWalletScreen(
                                     verificationStatus == "pending" && !isAdmin -> "قيد المراجعة ⏳ — طلب توثيق بانتظار اعتماد الإدارة"
                                     verificationStatus == "revoked" && !isAdmin -> "تم إيقاف التوثيق 🚫 — اضغط لتقديم طلب جديد"
                                     subscriptionTier != SubscriptionTier.NONE && (isVerifiedMember || isAdmin) -> "باقتك النشطة: ${subscriptionTier.titleAr}"
-                                    else -> "اشترك بالنقاط لطلب التوثيق والشارة الخضراء ✓ لمدة 30 يوماً"
+                                    else -> "اشترك بالعملات الذهبية لطلب التوثيق والشارة الخضراء ✓ لمدة 30 يوماً"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (verificationStatus == "pending" && !isAdmin) Color(0xFFB45309) else HarajTextSecondary
@@ -1148,7 +1151,7 @@ fun ProfileWalletScreen(
                                     )
                                     Spacer(Modifier.width(3.dp))
                                     Text(
-                                        text = if (item.pinned) "مثبّت" else "تثبيت 15 ن",
+                                        text = if (item.pinned) "مثبّت" else "تثبيت 15 عملة 🪙",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (item.pinned) HarajTextSecondary else HarajPinnedAmber
                                     )
@@ -1219,7 +1222,7 @@ fun ProfileWalletScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "لا توجد عمليات مسجلة في محفظتك بعد. اشحن النقاط أو شاهد إعلاناً لتربح 5 نقاط مجاناً!",
+                            text = "لا توجد عمليات مسجلة في محفظتك بعد. اشحن العملات الذهبية أو شاهد إعلاناً لتربح 5 عملات مجاناً!",
                             style = MaterialTheme.typography.bodySmall,
                             color = HarajTextSecondary,
                             modifier = Modifier.padding(14.dp)
@@ -1243,7 +1246,7 @@ fun ProfileWalletScreen(
                         ) {
                             Icon(
                                 imageVector = if (isCredit) Icons.Filled.AddCircle else Icons.Filled.RemoveCircle,
-                                contentDescription = if (isCredit) "إضافة نقاط" else "خصم نقاط",
+                                contentDescription = if (isCredit) "إضافة عملات ذهبية" else "خصم عملات ذهبية",
                                 tint = accent,
                                 modifier = Modifier.size(22.dp)
                             )
@@ -1260,7 +1263,7 @@ fun ProfileWalletScreen(
                                 color = accent.copy(alpha = 0.14f)
                             ) {
                                 Text(
-                                    text = if (isCredit) "+${log.delta} ن" else "${log.delta} ن",
+                                    text = if (isCredit) "+${log.delta} عملة" else "${log.delta} عملة",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = accent,

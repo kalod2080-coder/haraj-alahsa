@@ -348,9 +348,9 @@ fun HarajDrawerContent(
 
             DrawerMenuRow(
                 icon = Icons.Filled.AccountBalanceWallet,
-                label = "المحفظة ونقاط التثبيت",
-                iconTint = HarajPriceGreen,
-                badgeText = if (isGuest) null else "$walletPoints ن",
+                label = "محفظة العملات الذهبية 🪙",
+                iconTint = Color(0xFFFFD166),
+                badgeText = if (isGuest) null else "$walletPoints عملة 🪙",
                 testTag = "drawer_wallet",
                 onClick = onOpenWallet
             )
@@ -393,7 +393,7 @@ fun HarajDrawerContent(
                     isPendingReview -> "قيد المراجعة ⏳"
                     effectiveVerified -> "موثّق ✓"
                     isRevoked -> "موقوف 🚫"
-                    else -> "150 ن"
+                    else -> "150 عملة 🪙"
                 },
                 testTag = "drawer_verify",
                 onClick = { showVerificationDialog = true }
@@ -474,7 +474,7 @@ fun HarajDrawerContent(
                     label = "تسجيل الدخول / إنشاء حساب",
                     iconTint = HarajBlue,
                     testTag = "drawer_sign_in",
-                    onClick = { onRequestAuth("سجّل دخولك أو أنشئ حساباً جديداً واحصل على 50 نقطة ترحيبية.") }
+                    onClick = { onRequestAuth("سجّل دخولك أو أنشئ حساباً جديداً واحصل على 50 عملة ذهبية ترحيبية 🎁") }
                 )
             } else {
                 DrawerMenuRow(
@@ -613,7 +613,7 @@ private fun VerificationDialog(
                                     isVerified -> "عضويتك موثقة وتظهر بالشارة الخضراء ✓"
                                     isPendingReview -> "قيد المراجعة ⏳ — طلب توثيق بانتظار اعتماد الإدارة"
                                     isRevoked -> "تم إيقاف التوثيق من الإدارة 🚫"
-                                    else -> "احصل على الشارة الخضراء ✓ مقابل 150 نقطة (30 يوماً)"
+                                    else -> "احصل على الشارة الخضراء ✓ مقابل 150 عملة ذهبية (30 يوماً)"
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -629,9 +629,9 @@ private fun VerificationDialog(
                     ) {
                         Text(
                             text = if (hasEnoughPoints) {
-                                "رصيدك الحالي: $walletPoints نقطة • سيتم خصم 150 نقطة فوراً وإرسال الطلب للمالك للمراجعة والاعتماد."
+                                "رصيدك الحالي: 🪙 $walletPoints عملة ذهبية • سيتم خصم 150 عملة ذهبية فوراً وإرسال الطلب للمالك للمراجعة والاعتماد."
                             } else {
-                                "رصيدك الحالي: $walletPoints نقطة • يتطلب التوثيق 150 نقطة (ينقصك ${150L - walletPoints} نقطة)."
+                                "رصيدك الحالي: 🪙 $walletPoints عملة ذهبية • يتطلب التوثيق 150 عملة ذهبية (ينقصك ${150L - walletPoints} عملة ذهبية)."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             fontWeight = FontWeight.Medium,
@@ -661,8 +661,8 @@ private fun VerificationDialog(
                         text = when {
                             isGuest -> "تسجيل الدخول أولاً"
                             isVerified -> "باقات التجار VIP"
-                            !hasEnoughPoints -> "شحن المحفظة (150 ن)"
-                            else -> "طلب التوثيق وخصم 150 نقطة ✅"
+                            !hasEnoughPoints -> "شحن العملات الذهبية (150 عملة)"
+                            else -> "طلب التوثيق وخصم 150 عملة ذهبية ✅"
                         },
                         fontWeight = FontWeight.Bold,
                         maxLines = 1
