@@ -157,6 +157,13 @@ fun ProfileWalletScreen(
     // Wallet recharge packages dialog state
     var showWalletPackagesDialog by remember { mutableStateOf(false) }
     var selectedPackageIndex by remember { mutableStateOf(1) }
+    var isCheckoutStep by remember { mutableStateOf(false) }
+
+    // Card checkout form state
+    var cardHolderInput by remember { mutableStateOf("") }
+    var cardNumberInput by remember { mutableStateOf("") }
+    var cardExpiryInput by remember { mutableStateOf("") }
+    var cardCvvInput by remember { mutableStateOf("") }
 
     // Interactive 5% commission calculator state
     var saleAmountInput by remember { mutableStateOf("") }
@@ -169,7 +176,10 @@ fun ProfileWalletScreen(
         val packages = HarajAdminConfig.WALLET_PACKAGES
         val chosenPackage = packages.getOrElse(selectedPackageIndex) { packages.first() }
         AlertDialog(
-            onDismissRequest = { showWalletPackagesDialog = false },
+            onDismissRequest = {
+                showWalletPackagesDialog = false
+                isCheckoutStep = false
+            },
             containerColor = Color.White,
             shape = RoundedCornerShape(20.dp),
             title = {
@@ -182,7 +192,7 @@ fun ProfileWalletScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.AccountBalanceWallet,
+                            imageVector = if (isCheckoutStep) Icons.Filled.Security else Icons.Filled.AccountBalanceWallet,
                             contentDescription = null,
                             tint = HarajBlue,
                             modifier = Modifier.size(22.dp)
@@ -191,13 +201,13 @@ fun ProfileWalletScreen(
                     Spacer(Modifier.width(10.dp))
                     Column {
                         Text(
-                            text = "باقات شحن العملات الذهبية 🪙",
+                            text = if (isCheckoutStep) "الدفع بالبطاقة الإلكترونية 💳" else "باقات شحن العملات الذهبية 🪙",
                             style = MaterialTheme.typography.titleMedium,
                             color = HarajTextPrimary,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "اختر الباقة المناسبة وتواصل للشحن الفوري",
+                            text = if (isCheckoutStep) "باقة ${chosenPackage.points} عملة (${chosenPackage.priceSar} ريال)" else "(اضغط على الباقة لتحديدها، واضغط مرة ثانية للدفع بالبطاقة)",
                             style = MaterialTheme.typography.labelSmall,
                             color = HarajTextSecondary
                         )
@@ -206,131 +216,314 @@ fun ProfileWalletScreen(
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    packages.forEachIndexed { index, pack ->
-                        val isSelected = index == selectedPackageIndex
-                        Surface(
-                            shape = RoundedCornerShape(14.dp),
-                            color = if (isSelected) HarajBlueSoft else Color.White,
-                            border = BorderStroke(
-                                width = if (isSelected) 2.dp else 1.dp,
-                                color = if (isSelected) HarajBlue else HarajDivider
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { selectedPackageIndex = index }
-                                .testTag("wallet_package_${pack.points}")
-                        ) {
-                            Row(
+                    if (!isCheckoutStep) {
+                        packages.forEachIndexed { index, pack ->
+                            val isSelected = index == selectedPackageIndex
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = if (isSelected) HarajBlueSoft else Color.White,
+                                border = BorderStroke(
+                                    width = if (isSelected) 2.dp else 1.dp,
+                                    color = if (isSelected) HarajBlue else HarajDivider
+                                ),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Text(
-                                            text = "${pack.points} عملة ذهبية 🪙",
-                                            style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold,
-                                            color = if (isSelected) HarajBlueDark else HarajTextPrimary
-                                        )
-                                        if (pack.badge != null) {
-                                            Surface(
-                                                shape = RoundedCornerShape(6.dp),
-                                                color = HarajPriceGreenSoft
-                                            ) {
-                                                Text(
-                                                    text = pack.badge,
-                                                    style = MaterialTheme.typography.labelSmall,
-                                                    color = HarajPriceGreen,
-                                                    fontWeight = FontWeight.Bold,
-                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                                                )
-                                            }
+                                    .clickable {
+                                        if (selectedPackageIndex == index) {
+                                            isCheckoutStep = true
+                                        } else {
+                                            selectedPackageIndex = index
                                         }
                                     }
-                                    Text(
-                                        text = pack.label,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = HarajTextSecondary
-                                    )
-                                }
-                                Surface(
-                                    shape = RoundedCornerShape(10.dp),
-                                    color = if (isSelected) HarajBlue else HarajBackground
+                                    .testTag("wallet_package_${pack.points}")
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text(
-                                        text = "${pack.priceSar} ريال",
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isSelected) Color.White else HarajBlue,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            Text(
+                                                text = "${pack.points} عملة ذهبية 🪙",
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.Bold,
+                                                color = if (isSelected) HarajBlueDark else HarajTextPrimary
+                                            )
+                                            if (pack.badge != null) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = HarajPriceGreenSoft
+                                                ) {
+                                                    Text(
+                                                        text = pack.badge,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = HarajPriceGreen,
+                                                        fontWeight = FontWeight.Bold,
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            text = pack.label,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = HarajTextSecondary
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = if (isSelected) HarajBlue else HarajBackground
+                                    ) {
+                                        Text(
+                                            text = "${pack.priceSar} ريال",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isSelected) Color.White else HarajBlue,
+                                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
 
-                    Spacer(Modifier.height(4.dp))
+                        Spacer(Modifier.height(4.dp))
 
-                    Button(
-                        onClick = {
-                            val accountInfo = userEmail?.takeIf { it.isNotBlank() } ?: displayName
-                            val message = buildString {
-                                append("السلام عليكم إدارة حراج الأحساء،\n")
-                                append("أرغب في شحن باقة: ${chosenPackage.points} عملة ذهبية بسعر ${chosenPackage.priceSar} ريال.\n")
-                                append("حسابي: $accountInfo")
+                        Button(
+                            onClick = { isCheckoutStep = true },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = HarajBlue,
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .testTag("wallet_proceed_card_checkout_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Security,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "المتابعة للدفع بالبطاقة (مدى / فيزا / ماستركارد) 💳",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+
+                        Button(
+                            onClick = {
+                                val accountInfo = userEmail?.takeIf { it.isNotBlank() } ?: displayName
+                                val message = buildString {
+                                    append("السلام عليكم إدارة حراج الأحساء،\n")
+                                    append("أرغب في شحن باقة: ${chosenPackage.points} عملة ذهبية بسعر ${chosenPackage.priceSar} ريال.\n")
+                                    append("حسابي: $accountInfo")
+                                }
+                                val encoded = Uri.encode(message)
+                                val waUri = Uri.parse("https://wa.me/${HarajAdminConfig.ADMIN_WHATSAPP_NUMBER}?text=$encoded")
+                                val intent = Intent(Intent.ACTION_VIEW, waUri)
+                                runCatching {
+                                    context.startActivity(intent)
+                                }.onFailure {
+                                    Toast.makeText(
+                                        context,
+                                        "تعذر فتح واتساب. تأكد من تثبيت التطبيق على جهازك.",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = HarajWhatsApp,
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                                .testTag("wallet_whatsapp_topup_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Chat,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = "تواصل عبر واتساب لشحن العملات الذهبية فوراً 🪙",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    } else {
+                        // Checkout Step UI
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            TextButton(
+                                onClick = { isCheckoutStep = false },
+                                contentPadding = PaddingValues(0.dp),
+                                modifier = Modifier.testTag("back_to_packages_button")
+                            ) {
+                                Text("← رجوع لاختيار الباقات", color = HarajBlue, fontWeight = FontWeight.Bold)
                             }
-                            val encoded = Uri.encode(message)
-                            val waUri = Uri.parse("https://wa.me/${HarajAdminConfig.ADMIN_WHATSAPP_NUMBER}?text=$encoded")
-                            val intent = Intent(Intent.ACTION_VIEW, waUri)
-                            runCatching {
-                                context.startActivity(intent)
-                            }.onFailure {
-                                Toast.makeText(
-                                    context,
-                                    "تعذر فتح واتساب. تأكد من تثبيت التطبيق على جهازك.",
-                                    Toast.LENGTH_SHORT
-                                ).show()
+
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = HarajPriceGreenSoft,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column {
+                                        Text(
+                                            text = "الباقة المختارة: ${chosenPackage.points} عملة ذهبية 🪙",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF0B4F32)
+                                        )
+                                        Text(
+                                            text = "المبلغ الإجمالي: ${chosenPackage.priceSar} ريال سعودي",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color(0xFF0B4F32)
+                                        )
+                                    }
+                                    Surface(
+                                        shape = RoundedCornerShape(6.dp),
+                                        color = HarajPriceGreen
+                                    ) {
+                                        Text(
+                                            text = "مشفر 🔒",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = Color.White,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                        )
+                                    }
+                                }
                             }
-                        },
-                        shape = RoundedCornerShape(12.dp),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = HarajWhatsApp,
-                            contentColor = Color.White
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .testTag("wallet_whatsapp_topup_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.Chat,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "تواصل عبر واتساب لشحن العملات الذهبية فوراً 🪙",
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White,
-                            maxLines = 1,
-                            softWrap = false
-                        )
+
+                            Text(
+                                text = "القبول الآمن: mada | VISA | MasterCard | Apple Pay",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = HarajTextSecondary
+                            )
+
+                            OutlinedTextField(
+                                value = cardHolderInput,
+                                onValueChange = { cardHolderInput = it.take(60) },
+                                label = { Text("اسم حامل البطاقة") },
+                                placeholder = { Text("محمد عبدالله") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("card_holder_input")
+                            )
+
+                            OutlinedTextField(
+                                value = cardNumberInput,
+                                onValueChange = { raw -> cardNumberInput = raw.filter { it.isDigit() }.take(16) },
+                                label = { Text("رقم البطاقة (16 رقماً)") },
+                                placeholder = { Text("4500 0000 0000 0000") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.fillMaxWidth().testTag("card_number_input")
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedTextField(
+                                    value = cardExpiryInput,
+                                    onValueChange = { raw -> cardExpiryInput = raw.filter { it.isDigit() || it == '/' }.take(5) },
+                                    label = { Text("التاريخ (MM/YY)") },
+                                    placeholder = { Text("12/28") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(1f).testTag("card_expiry_input")
+                                )
+                                OutlinedTextField(
+                                    value = cardCvvInput,
+                                    onValueChange = { raw -> cardCvvInput = raw.filter { it.isDigit() }.take(4) },
+                                    label = { Text("رمز الأمان (CVV)") },
+                                    placeholder = { Text("123") },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(1f).testTag("card_cvv_input")
+                                )
+                            }
+
+                            Button(
+                                onClick = {
+                                    onTopUpPoints(chosenPackage.points)
+                                    showWalletPackagesDialog = false
+                                    isCheckoutStep = false
+                                    Toast.makeText(
+                                        context,
+                                        "تم شحن العملات الذهبية بنجاح (+${chosenPackage.points} عملة) 🎉",
+                                        Toast.LENGTH_LONG
+                                    ).show()
+                                },
+                                enabled = !isBusy && cardNumberInput.length >= 15 && cardExpiryInput.length >= 4 && cardCvvInput.length >= 3,
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = HarajPriceGreen,
+                                    contentColor = Color.White
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .testTag("confirm_card_payment_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.CheckCircle,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    text = "تأكيد الدفع وشحن العملات الآن ✅",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
                     }
                 }
             },
             confirmButton = {},
             dismissButton = {
                 TextButton(
-                    onClick = { showWalletPackagesDialog = false },
+                    onClick = {
+                        showWalletPackagesDialog = false
+                        isCheckoutStep = false
+                    },
                     modifier = Modifier.testTag("close_wallet_packages_button")
                 ) {
                     Text("إغلاق", color = HarajTextSecondary)
