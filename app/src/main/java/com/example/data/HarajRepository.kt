@@ -705,7 +705,7 @@ class HarajRepository(
         var path = "users"
         return try {
             val uid = requireUserId()
-            require(amount in 1L..500L) { "قيمة الشحن غير صالحة." }
+            require(amount in 1L..3000L) { "قيمة الشحن غير صالحة." }
             val userRef = db.collection("users").document(uid)
             path = userRef.path
             db.runTransaction { tx ->

@@ -28,8 +28,10 @@ object HarajAdminConfig {
 
     val WALLET_PACKAGES = listOf(
         WalletPackage(points = 50L, priceSar = 15, label = "باقة البداية"),
-        WalletPackage(points = 150L, priceSar = 39, label = "الأكثر طلباً", badge = "توفير 26%"),
-        WalletPackage(points = 500L, priceSar = 99, label = "باقة المعارض والوسطاء", badge = "أفضل قيمة")
+        WalletPackage(points = 150L, priceSar = 39, label = "الباقة الاقتصادية", badge = "توفير 26%"),
+        WalletPackage(points = 500L, priceSar = 99, label = "الباقة الذهبية", badge = "أفضل قيمة"),
+        WalletPackage(points = 1200L, priceSar = 199, label = "باقة التجار المميزة", badge = "مميز"),
+        WalletPackage(points = 3000L, priceSar = 399, label = "باقة المعارض الكبرى", badge = "VIP")
     )
 
     val ADMIN_EMAILS = setOf(

@@ -245,8 +245,8 @@ service cloud.firestore {
                            (!('subscriptionTier' in incoming()) || incoming().subscriptionTier == 'none') &&
                            (!('expiresAt' in incoming()) || incoming().expiresAt == 0))
                         ) &&
-                        (!('walletPoints' in existing()) || !('walletPoints' in incoming()) || incoming().walletPoints <= existing().walletPoints + 500) &&
-                        (!('walletPoints' in existing()) || !('points' in incoming()) || incoming().points <= existing().walletPoints + 500)) ||
+                        (!('walletPoints' in existing()) || !('walletPoints' in incoming()) || incoming().walletPoints <= existing().walletPoints + 5000) &&
+                        (!('walletPoints' in existing()) || !('points' in incoming()) || incoming().points <= existing().walletPoints + 5000)) ||
                        (isAdmin() &&
                         isValidUserProfile(incoming(), userId) &&
                         (!('userId' in existing()) || !('userId' in incoming()) || incoming().userId == existing().userId) &&
@@ -368,6 +368,14 @@ service cloud.firestore {
       allow update: if docId == 'settings' && isAdmin() &&
                        isValidAppSettings(incoming()) &&
                        incoming().diff(existing()).affectedKeys().hasOnly(['minVersion', 'minVersionName', 'updateUrl', 'updateMessage', 'updatedBy', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // --- /app_settings/{docId} (Publicly readable dynamic packages & gateway settings, admin writable) ---
+    match /app_settings/{docId} {
+      allow get: if docId in ['packages', 'payment_gateway'];
+      allow list: if false;
+      allow create, update: if docId in ['packages', 'payment_gateway'] && isAdmin();
       allow delete: if false;
     }
 
