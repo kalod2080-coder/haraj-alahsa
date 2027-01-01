@@ -14,7 +14,20 @@ import java.util.Locale
 import kotlin.math.abs
 
 const val PIN_COST_POINTS = 15L
+const val PIN_PRICE_SAR = 5
+const val BANNER_COST_POINTS = 200L
+const val BANNER_PRICE_SAR = 59
+const val COMMISSION_POINTS_PER_SAR = 3L
 const val COMMISSION_PERCENT = 5
+
+object PlayProductIds {
+    const val VIP_SILVER = "haraj_vip_silver"
+    const val VIP_GOLD = "haraj_vip_gold"
+    const val VIP_SHOWROOM = "haraj_vip_showroom"
+    const val PIN_AD = "haraj_pin_ad"
+    const val BANNER_AD = "haraj_banner_ad"
+    const val COMMISSION_PAYMENT = "haraj_commission_payment"
+}
 
 data class WalletPackage(
     val points: Long,

@@ -3,6 +3,7 @@ package com.example.ui
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.PlayPurchaseTarget
 import com.example.core.SubscriptionTier
 import com.example.core.isOfflineOrTransientError
 import com.example.data.AdminNotification
@@ -511,6 +512,7 @@ class HarajViewModel(
         pinListing: Boolean,
         commissionPledged: Boolean,
         verifiedSeller: Boolean = false,
+        pinPaidViaCard: Boolean = false,
         onPublished: (String) -> Unit
     ) {
         viewModelScope.launch {
@@ -527,11 +529,15 @@ class HarajViewModel(
                 longitude = longitude,
                 pinListing = pinListing,
                 commissionPledged = commissionPledged,
-                verifiedSeller = verifiedSeller
+                verifiedSeller = verifiedSeller,
+                pinPaidViaCard = pinPaidViaCard
             ).onSuccess { newId ->
                 _events.tryEmit(
-                    if (pinListing) "تم نشر إعلانك وتثبيته في المقدمة (خُصم 15 عملة ذهبية 🪙)."
-                    else "تم نشر إعلانك بنجاح في حراج الأحساء!"
+                    when {
+                        pinPaidViaCard -> "تم نشر إعلانك وتثبيته في المقدمة (دفع مباشر بالبطاقة 👑)."
+                        pinListing -> "تم نشر إعلانك وتثبيته في المقدمة (خُصم 15 عملة ذهبية 🪙)."
+                        else -> "تم نشر إعلانك بنجاح في حراج الأحساء!"
+                    }
                 )
                 onPublished(newId)
             }.onFailure { e ->
@@ -731,23 +737,72 @@ class HarajViewModel(
         }
     }
 
-    fun recordGooglePlayPurchase(
-        pack: WalletPackage,
-        productId: String,
-        orderId: String,
-        purchaseToken: String,
-        onRecorded: () -> Unit
+    fun bookBannerWithPoints(
+        title: String,
+        subtitle: String,
+        imageKey: String,
+        imageUrl: String,
+        targetUrl: String,
+        themeKey: String,
+        onDone: () -> Unit
     ) {
         viewModelScope.launch {
             _isBusy.value = true
-            repository.recordVerifiedPlayPurchase(pack, productId, orderId, purchaseToken)
-                .onSuccess { creditedImmediately ->
-                    onRecorded()
-                    if (creditedImmediately) {
-                        _events.tryEmit("تم الدفع بنجاح وتفعيل اشتراكك وشحن عملاتك الذهبية 🎉")
-                    } else {
-                        _events.tryEmit("تم تأكيد الدفع عبر Google Play وحفظ الإيصال. سيتم شحن العملات تلقائياً فور التحقق من الخادم ✅")
+            repository.bookBannerWithPoints(title, subtitle, imageKey, imageUrl, targetUrl, themeKey)
+                .onSuccess {
+                    onDone()
+                    _events.tryEmit("تم حجز ونشر بنرك الإعلاني في الرئيسية بنجاح 📢🎉")
+                }
+                .onFailure { e ->
+                    _events.tryEmit(e.localizedMessage ?: "تعذر حجز البنر الإعلاني.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun payCommissionWithPoints(
+        amountSar: Long,
+        senderName: String,
+        listingSerial: String,
+        note: String,
+        onCleared: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.payCommissionWithPoints(amountSar, senderName, listingSerial, note)
+                .onSuccess {
+                    onCleared()
+                    _events.tryEmit("تم سداد العمولة ($amountSar ر.س) وتوثيق براءة الذمة في سجلك ✅🎉")
+                }
+                .onFailure { e ->
+                    _events.tryEmit(e.localizedMessage ?: "تعذر سداد العمولة بالعملات الذهبية.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun recordGooglePlayPurchase(
+        target: PlayPurchaseTarget,
+        productId: String,
+        orderId: String,
+        purchaseToken: String,
+        onRecorded: (Boolean) -> Unit
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.recordVerifiedPlayPurchase(target, productId, orderId, purchaseToken)
+                .onSuccess { appliedImmediately ->
+                    onRecorded(appliedImmediately)
+                    val msg = when {
+                        !appliedImmediately -> "تم تأكيد الدفع عبر Google Play وحفظ الإيصال. سيتم التفعيل تلقائياً فور التحقق من الخادم ✅"
+                        target is PlayPurchaseTarget.WalletCoins -> "تم الدفع بنجاح وتفعيل اشتراكك وشحن عملاتك الذهبية 🎉"
+                        target is PlayPurchaseTarget.VipSubscription -> "تم الدفع وتفعيل ${target.tier.titleAr} لمدة 30 يوماً بنجاح 🎉"
+                        target is PlayPurchaseTarget.PinListing -> "تم الدفع وتثبيت إعلانك في مقدمة الرئيسية بنجاح 👑"
+                        target is PlayPurchaseTarget.BannerBooking -> "تم الدفع ونشر بنرك الإعلاني في الرئيسية بنجاح 📢🎉"
+                        target is PlayPurchaseTarget.CommissionSettlement -> "تم سداد العمولة وتوثيق براءة الذمة بنجاح ✅🎉"
+                        else -> "تم تأكيد الدفع عبر Google Play بنجاح ✅"
                     }
+                    _events.tryEmit(msg)
                 }
                 .onFailure { e ->
                     _events.tryEmit(e.localizedMessage ?: "تمت عملية الشراء ولكن تعذر حفظ الإيصال، يرجى التواصل مع الدعم.")

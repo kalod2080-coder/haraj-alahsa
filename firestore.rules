@@ -97,7 +97,7 @@ service cloud.firestore {
     function isValidWalletLog(data, ownerUid) {
       return data.userId is string && data.userId == ownerUid &&
              data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
-             data.delta is int && data.delta >= -1000 && data.delta <= 100000 &&
+             data.delta is int && data.delta >= -100000 && data.delta <= 100000 &&
              isValidTimestamp(data.createdAt);
     }
 
@@ -362,10 +362,11 @@ service cloud.firestore {
       }
     }
 
-    // --- /banners/{bannerId} (Publicly readable animated banners, admin writable) ---
+    // --- /banners/{bannerId} (Publicly readable animated banners, admin or paid merchant booking writable) ---
     match /banners/{bannerId} {
       allow get, list: if true;
-      allow create: if isValidId(bannerId) && isAdmin() &&
+      allow create: if isValidId(bannerId) &&
+                       (isAdmin() || (isSignedIn() && incoming().createdBy == request.auth.uid && incoming().active == true)) &&
                        incoming().keys().hasAll(['title', 'subtitle', 'imageKey', 'themeKey', 'active', 'createdBy', 'createdAt']) &&
                        incoming().keys().hasOnly(['title', 'subtitle', 'imageKey', 'imageUrl', 'targetUrl', 'themeKey', 'active', 'createdBy', 'createdAt']) &&
                        isValidBanner(incoming());
@@ -497,7 +498,7 @@ service cloud.firestore {
                        incoming().orderId is string && incoming().orderId.size() <= 128 &&
                        incoming().purchaseToken is string && incoming().purchaseToken.size() >= 1 && incoming().purchaseToken.size() <= 512 &&
                        incoming().packageLabel is string && incoming().packageLabel.size() >= 1 && incoming().packageLabel.size() <= 80 &&
-                       incoming().points is int && incoming().points >= 1 && incoming().points <= 100000 &&
+                       incoming().points is int && incoming().points >= 0 && incoming().points <= 100000 &&
                        incoming().priceSar is int && incoming().priceSar >= 1 && incoming().priceSar <= 100000 &&
                        incoming().status == 'pending_server_verification' &&
                        isValidFlexibleTimestamp(incoming().createdAt);

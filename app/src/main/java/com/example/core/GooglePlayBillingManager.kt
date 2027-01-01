@@ -14,15 +14,75 @@ import com.android.billingclient.api.Purchase
 import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
+import com.example.data.BANNER_PRICE_SAR
 import com.example.data.HarajAdminConfig
+import com.example.data.PIN_PRICE_SAR
+import com.example.data.PlayProductIds
 import com.example.data.WalletPackage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.ConcurrentHashMap
 
+sealed interface PlayPurchaseTarget {
+    val productId: String
+    val label: String
+    val priceSar: Long
+    val pointsAwarded: Long
+
+    data class WalletCoins(val pack: WalletPackage) : PlayPurchaseTarget {
+        override val productId: String = pack.productId
+        override val label: String = pack.label
+        override val priceSar: Long = pack.priceSar.toLong()
+        override val pointsAwarded: Long = pack.points
+    }
+
+    data class VipSubscription(val tier: SubscriptionTier) : PlayPurchaseTarget {
+        override val productId: String = tier.playProductId()
+        override val label: String = tier.titleAr
+        override val priceSar: Long = tier.priceSarPerMonth.toLong()
+        override val pointsAwarded: Long = 0L
+    }
+
+    data class PinListing(
+        val listingId: String?,
+        val listingTitle: String
+    ) : PlayPurchaseTarget {
+        override val productId: String = PlayProductIds.PIN_AD
+        override val label: String = "تثبيت إعلان: ${listingTitle.ifBlank { "إعلان جديد" }}"
+        override val priceSar: Long = PIN_PRICE_SAR.toLong()
+        override val pointsAwarded: Long = 0L
+    }
+
+    data class BannerBooking(
+        val title: String,
+        val subtitle: String,
+        val imageKey: String,
+        val imageUrl: String,
+        val targetUrl: String,
+        val themeKey: String
+    ) : PlayPurchaseTarget {
+        override val productId: String = PlayProductIds.BANNER_AD
+        override val label: String = "حجز بنر إعلاني: ${title.take(40)}"
+        override val priceSar: Long = BANNER_PRICE_SAR.toLong()
+        override val pointsAwarded: Long = 0L
+    }
+
+    data class CommissionSettlement(
+        val amountSar: Long,
+        val senderName: String,
+        val listingSerial: String,
+        val note: String
+    ) : PlayPurchaseTarget {
+        override val productId: String = PlayProductIds.COMMISSION_PAYMENT
+        override val label: String = "سداد عمولة 5% ($amountSar ر.س)"
+        override val priceSar: Long = amountSar.coerceAtLeast(1L)
+        override val pointsAwarded: Long = 0L
+    }
+}
+
 data class VerifiedPlayPurchase(
-    val walletPackage: WalletPackage,
+    val target: PlayPurchaseTarget,
     val productId: String,
     val orderId: String,
     val purchaseToken: String,
@@ -30,14 +90,17 @@ data class VerifiedPlayPurchase(
 )
 
 /**
- * Official Google Play Billing Library (9.x) manager for consumable gold coin packages.
+ * Unified Google Play Billing Library (9.x) manager for:
+ * - Gold coin wallet packages (haraj_coins_50 .. haraj_coins_3000)
+ * - VIP merchant tiers (haraj_vip_silver, haraj_vip_gold, haraj_vip_showroom)
+ * - Direct listing pin (haraj_pin_ad)
+ * - Home promo banner booking (haraj_banner_ad)
+ * - Commission 5% settlement (haraj_commission_payment)
  *
  * Security & Policy:
  * - Zero manual card inputs or mock payment successes.
  * - A purchase callback is ONLY dispatched when Google Play returns BillingResponseCode.OK
  *   with Purchase.PurchaseState.PURCHASED and consumption succeeds.
- * - For production hardening, verify purchaseToken on a backend Cloud Function via the
- *   Google Play Developer API before crediting wallet balances server-side.
  */
 class GooglePlayBillingManager(
     context: Context,
@@ -46,6 +109,16 @@ class GooglePlayBillingManager(
 ) {
     companion object {
         private const val TAG = "PlayBilling"
+
+        val ALL_INAPP_PRODUCT_IDS: List<String> = buildList {
+            addAll(HarajAdminConfig.WALLET_PACKAGES.map { it.productId })
+            add(PlayProductIds.VIP_SILVER)
+            add(PlayProductIds.VIP_GOLD)
+            add(PlayProductIds.VIP_SHOWROOM)
+            add(PlayProductIds.PIN_AD)
+            add(PlayProductIds.BANNER_AD)
+            add(PlayProductIds.COMMISSION_PAYMENT)
+        }.distinct()
     }
 
     private val appContext = context.applicationContext
@@ -59,7 +132,7 @@ class GooglePlayBillingManager(
     val isProcessing: StateFlow<Boolean> = _isProcessing.asStateFlow()
 
     @Volatile
-    private var pendingPackage: WalletPackage? = null
+    private var pendingTarget: PlayPurchaseTarget? = null
 
     private val purchasesUpdatedListener = PurchasesUpdatedListener { billingResult, purchases ->
         when (billingResult.responseCode) {
@@ -118,7 +191,7 @@ class GooglePlayBillingManager(
             override fun onBillingSetupFinished(billingResult: BillingResult) {
                 if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
                     _isReady.value = true
-                    queryAllCoinProducts()
+                    queryAllProducts()
                     restoreAndConsumePendingPurchases()
                     onConnected?.invoke()
                 } else {
@@ -134,14 +207,14 @@ class GooglePlayBillingManager(
         })
     }
 
-    private fun queryAllCoinProducts(onFinished: (() -> Unit)? = null) {
+    private fun queryAllProducts(onFinished: (() -> Unit)? = null) {
         if (!billingClient.isReady) {
             onFinished?.invoke()
             return
         }
-        val productList = HarajAdminConfig.WALLET_PACKAGES.map { pack ->
+        val productList = ALL_INAPP_PRODUCT_IDS.map { productId ->
             QueryProductDetailsParams.Product.newBuilder()
-                .setProductId(pack.productId)
+                .setProductId(productId)
                 .setProductType(BillingClient.ProductType.INAPP)
                 .build()
         }
@@ -151,8 +224,7 @@ class GooglePlayBillingManager(
 
         billingClient.queryProductDetailsAsync(params) { billingResult, queryProductDetailsResult ->
             if (billingResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                val list = queryProductDetailsResult.productDetailsList
-                list.forEach { details ->
+                queryProductDetailsResult.productDetailsList.forEach { details ->
                     productDetailsCache[details.productId] = details
                 }
                 if (queryProductDetailsResult.unfetchedProductList.isNotEmpty()) {
@@ -169,23 +241,30 @@ class GooglePlayBillingManager(
     }
 
     fun launchPurchase(activity: Activity?, pack: WalletPackage) {
+        launchTargetPurchase(activity, PlayPurchaseTarget.WalletCoins(pack))
+    }
+
+    fun launchTargetPurchase(activity: Activity?, target: PlayPurchaseTarget) {
         if (activity == null) {
             onMessage("تعذر فتح نافذة الدفع الرسمية حالياً.")
             return
         }
+        if (target.productId.isBlank()) {
+            onMessage("الباقة غير صالحة للدفع المباشر.")
+            return
+        }
         if (_isProcessing.value) return
         _isProcessing.value = true
-        pendingPackage = pack
+        pendingTarget = target
 
         if (!billingClient.isReady) {
             startConnection(
                 onConnected = {
-                    queryAllCoinProducts {
-                        launchWithCachedProduct(activity, pack)
+                    queryAllProducts {
+                        launchWithCachedProduct(activity, target)
                     }
                 }
             )
-            // If connection fails synchronously or stays unready, notify after brief check
             activity.window?.decorView?.postDelayed({
                 if (!billingClient.isReady && _isProcessing.value) {
                     _isProcessing.value = false
@@ -195,22 +274,22 @@ class GooglePlayBillingManager(
             return
         }
 
-        val cached = productDetailsCache[pack.productId]
+        val cached = productDetailsCache[target.productId]
         if (cached != null) {
             launchFlow(activity, cached)
         } else {
-            queryAllCoinProducts {
-                launchWithCachedProduct(activity, pack)
+            queryAllProducts {
+                launchWithCachedProduct(activity, target)
             }
         }
     }
 
-    private fun launchWithCachedProduct(activity: Activity, pack: WalletPackage) {
-        val details = productDetailsCache[pack.productId]
+    private fun launchWithCachedProduct(activity: Activity, target: PlayPurchaseTarget) {
+        val details = productDetailsCache[target.productId]
         if (details == null) {
             _isProcessing.value = false
             onMessage(
-                "الباقة (${pack.productId}) غير مفعّلة بعد في Google Play Console. أضف معرفات الباقات لتفعيل الدفع الفوري، أو استخدم التواصل عبر واتساب."
+                "المنتج (${target.productId}) غير مفعّل بعد في Google Play Console. أضف معرف المنتج لتفعيل الدفع المباشر بالبطاقة، أو ادفع بالعملات الذهبية."
             )
             return
         }
@@ -233,6 +312,22 @@ class GooglePlayBillingManager(
         }
     }
 
+    private fun resolveTarget(productId: String): PlayPurchaseTarget? {
+        val pending = pendingTarget
+        if (pending != null && pending.productId == productId) return pending
+        HarajAdminConfig.WALLET_PACKAGES.firstOrNull { it.productId == productId }?.let {
+            return PlayPurchaseTarget.WalletCoins(it)
+        }
+        return when (productId) {
+            PlayProductIds.VIP_SILVER -> PlayPurchaseTarget.VipSubscription(SubscriptionTier.SILVER)
+            PlayProductIds.VIP_GOLD -> PlayPurchaseTarget.VipSubscription(SubscriptionTier.GOLD)
+            PlayProductIds.VIP_SHOWROOM -> PlayPurchaseTarget.VipSubscription(SubscriptionTier.SHOWROOM)
+            PlayProductIds.PIN_AD -> PlayPurchaseTarget.PinListing(null, "إعلان")
+            PlayProductIds.COMMISSION_PAYMENT -> PlayPurchaseTarget.CommissionSettlement(0L, "", "", "")
+            else -> null
+        }
+    }
+
     private fun handlePurchase(purchase: Purchase) {
         when (purchase.purchaseState) {
             Purchase.PurchaseState.PENDING -> {
@@ -247,12 +342,11 @@ class GooglePlayBillingManager(
                     return
                 }
                 val productId = purchase.products.firstOrNull().orEmpty()
-                val matchedPackage = HarajAdminConfig.WALLET_PACKAGES.firstOrNull { it.productId == productId }
-                    ?: pendingPackage
-                if (matchedPackage == null) {
+                val matchedTarget = resolveTarget(productId)
+                if (matchedTarget == null) {
                     handledTokens.remove(token)
                     _isProcessing.value = false
-                    onMessage("تم استلام الدفع لكن لم يُعثر على الباقة المطابقة ($productId).")
+                    onMessage("تم استلام الدفع لكن لم يُعثر على الخدمة المطابقة ($productId).")
                     return
                 }
 
@@ -263,14 +357,15 @@ class GooglePlayBillingManager(
                 billingClient.consumeAsync(consumeParams) { consumeResult, _ ->
                     _isProcessing.value = false
                     if (consumeResult.responseCode == BillingClient.BillingResponseCode.OK) {
-                        val verified = VerifiedPlayPurchase(
-                            walletPackage = matchedPackage,
-                            productId = productId.ifBlank { matchedPackage.productId },
-                            orderId = purchase.orderId.orEmpty(),
-                            purchaseToken = token,
-                            purchaseTimeMs = purchase.purchaseTime
+                        onPurchaseVerified(
+                            VerifiedPlayPurchase(
+                                target = matchedTarget,
+                                productId = productId.ifBlank { matchedTarget.productId },
+                                orderId = purchase.orderId.orEmpty(),
+                                purchaseToken = token,
+                                purchaseTimeMs = purchase.purchaseTime
+                            )
                         )
-                        onPurchaseVerified(verified)
                     } else {
                         handledTokens.remove(token)
                         Log.w(TAG, "consumeAsync failed: ${consumeResult.responseCode} ${consumeResult.debugMessage}")

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LocationOn
@@ -84,6 +85,7 @@ import com.example.data.HarajAdminConfig
 import com.example.data.HarajConstants
 import com.example.data.Listing
 import com.example.data.PIN_COST_POINTS
+import com.example.data.PIN_PRICE_SAR
 import com.example.data.UserProfile
 import com.example.data.WalletLog
 import com.example.ui.components.HarajListingCard
@@ -119,6 +121,7 @@ fun ProfileWalletScreen(
     onListingClick: (Listing) -> Unit,
     onEditListing: (listing: Listing, title: String, description: String, price: Long, district: String, onDone: () -> Unit) -> Unit = { _, _, _, _, _, _ -> },
     onPinListing: (Listing) -> Unit = {},
+    onPinListingWithCard: (Listing) -> Unit = {},
     onToggleListingSold: (Listing) -> Unit = {},
     onDeleteListing: (Listing) -> Unit = {},
     isAdmin: Boolean = false,
@@ -155,6 +158,9 @@ fun ProfileWalletScreen(
     // Delete confirmation state
     var listingToDelete by remember { mutableStateOf<Listing?>(null) }
 
+    // Dual-option Pin dialog state (15 Gold Coins OR 5 SAR Google Play Card)
+    var listingToPin by remember { mutableStateOf<Listing?>(null) }
+
     // Wallet recharge packages dialog state
     var showWalletPackagesDialog by remember { mutableStateOf(false) }
     var selectedPackageIndex by remember { mutableStateOf(1) }
@@ -166,6 +172,85 @@ fun ProfileWalletScreen(
     val commissionAmount = (saleAmount * 0.05).roundToLong()
     val sellerNetAmount = (saleAmount - commissionAmount).coerceAtLeast(0L)
     val numFormat = remember { NumberFormat.getNumberInstance(Locale.US) }
+
+    val pinCandidate = listingToPin
+    if (pinCandidate != null) {
+        val canAffordPin = points >= PIN_COST_POINTS
+        AlertDialog(
+            onDismissRequest = { listingToPin = null },
+            containerColor = Color.White,
+            shape = RoundedCornerShape(20.dp),
+            title = {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Icon(Icons.Filled.PushPin, contentDescription = null, tint = HarajPinnedAmber)
+                    Text("تثبيت الإعلان في المقدمة 👑", fontWeight = FontWeight.Bold, color = HarajTextPrimary)
+                }
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "اختر طريقة الدفع لتثبيت «${pinCandidate.title.take(40)}» بإطار ذهبي أعلى الصفحة الرئيسية:",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = HarajTextSecondary
+                    )
+                    Button(
+                        onClick = {
+                            if (canAffordPin) {
+                                listingToPin = null
+                                onPinListing(pinCandidate)
+                            } else {
+                                Toast.makeText(
+                                    context,
+                                    "رصيدك ($points عملة) غير كافٍ — المطلوب $PIN_COST_POINTS عملة ذهبية.",
+                                    Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        },
+                        enabled = !isBusy,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = HarajBlue, contentColor = Color.White),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("dialog_pin_coins_button")
+                    ) {
+                        Text(
+                            text = "تثبيت بـ $PIN_COST_POINTS عملة ذهبية 🪙 (رصيدك: $points)",
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                    Button(
+                        onClick = {
+                            listingToPin = null
+                            onPinListingWithCard(pinCandidate)
+                        },
+                        enabled = !isBusy,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0066CC), contentColor = Color.White),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("dialog_pin_card_button")
+                    ) {
+                        Icon(Icons.Filled.CreditCard, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "تثبيت مباشر بالبطاقة ($PIN_PRICE_SAR ريال) 💳",
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { listingToPin = null }) {
+                    Text("إلغاء", color = HarajTextSecondary)
+                }
+            }
+        )
+    }
 
     if (showWalletPackagesDialog) {
         val packages = HarajAdminConfig.WALLET_PACKAGES
@@ -1335,7 +1420,7 @@ fun ProfileWalletScreen(
                                 }
 
                                 TextButton(
-                                    onClick = { onPinListing(item) },
+                                    onClick = { listingToPin = item },
                                     enabled = !isBusy && !item.pinned,
                                     modifier = Modifier.weight(1.3f).testTag("pin_my_ad_${item.id}")
                                 ) {
@@ -1347,7 +1432,7 @@ fun ProfileWalletScreen(
                                     )
                                     Spacer(Modifier.width(3.dp))
                                     Text(
-                                        text = if (item.pinned) "مثبّت" else "تثبيت 15 عملة 🪙",
+                                        text = if (item.pinned) "مثبّت" else "تثبيت 👑",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = if (item.pinned) HarajTextSecondary else HarajPinnedAmber
                                     )

@@ -36,9 +36,12 @@ import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.CreditCard
+import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,7 +64,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.core.HarajBankAccounts
+import com.example.data.COMMISSION_POINTS_PER_SAR
 import com.example.data.HarajAdminConfig
 import com.example.ui.theme.HarajBlue
 import com.example.ui.theme.HarajPriceGreen
@@ -75,6 +80,12 @@ import kotlin.math.roundToLong
 fun CommissionPaymentScreen(
     userDisplayName: String,
     userEmail: String?,
+    walletPoints: Long = 0L,
+    isBusy: Boolean = false,
+    isGuest: Boolean = false,
+    onRequireAuth: (String) -> Unit = {},
+    onPayWithPoints: (amountSar: Long, senderName: String, listingSerial: String, note: String, onCleared: () -> Unit) -> Unit = { _, _, _, _, _ -> },
+    onPayWithCard: (amountSar: Long, senderName: String, listingSerial: String, note: String, onCleared: () -> Unit) -> Unit = { _, _, _, _, _ -> },
     onBack: () -> Unit,
     onSubmitTransfer: (senderName: String, amountSar: Long, listingSerial: String, note: String) -> Unit
 ) {
@@ -91,6 +102,7 @@ fun CommissionPaymentScreen(
     var listingSerialInput by remember { mutableStateOf("") }
     var noteInput by remember { mutableStateOf("") }
     var submittedSuccess by remember { mutableStateOf(false) }
+    var clearanceSuccessMessage by remember { mutableStateOf<String?>(null) }
 
     fun copyToClipboard(label: String, value: String) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -193,6 +205,9 @@ fun CommissionPaymentScreen(
                         )
 
                         if (saleAmount > 0L) {
+                            val requiredCoins = (commissionAmount * COMMISSION_POINTS_PER_SAR).coerceAtLeast(COMMISSION_POINTS_PER_SAR)
+                            val canAffordCoins = !isGuest && walletPoints >= requiredCoins
+
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -212,6 +227,148 @@ fun CommissionPaymentScreen(
                                     fontWeight = FontWeight.Bold,
                                     color = HarajPriceGreen
                                 )
+                            }
+
+                            if (clearanceSuccessMessage != null) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = Color(0xFFDCFCE7),
+                                    border = BorderStroke(1.2.dp, HarajPriceGreen),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = HarajPriceGreen)
+                                        Text(
+                                            text = clearanceSuccessMessage.orEmpty(),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF065F46)
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (commissionAmount > 0L) {
+                                Text(
+                                    text = "سداد فوري وإصدار براءة ذمة (1 ريال = $COMMISSION_POINTS_PER_SAR عملات ذهبية):",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            when {
+                                                isGuest -> onRequireAuth("سجّل دخولك أولاً لسداد العمولة من رصيد العملات الذهبية.")
+                                                !canAffordCoins -> Toast.makeText(
+                                                    context,
+                                                    "رصيدك ($walletPoints عملة) غير كافٍ، المطلوب $requiredCoins عملة ذهبية.",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                                else -> onPayWithPoints(
+                                                    commissionAmount,
+                                                    senderName.ifBlank { userDisplayName },
+                                                    listingSerialInput.trim(),
+                                                    noteInput.trim()
+                                                ) {
+                                                    clearanceSuccessMessage = "براءة ذمة ✅ تم سداد عمولة ${numFormat.format(commissionAmount)} ر.س ($requiredCoins عملة ذهبية 🪙) وتوثيقها في سجلك."
+                                                }
+                                            }
+                                        },
+                                        enabled = !isBusy,
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = HarajBlue,
+                                            contentColor = Color.White
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(58.dp)
+                                            .testTag("commission_pay_points_button")
+                                    ) {
+                                        if (isBusy) {
+                                            CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
+                                        } else {
+                                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                                ) {
+                                                    Icon(Icons.Filled.MonetizationOn, contentDescription = null, tint = Color(0xFFF5DC7A), modifier = Modifier.size(14.dp))
+                                                    Text(
+                                                        text = "سداد بالعملات الذهبية 🪙",
+                                                        fontSize = 11.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                                Text(
+                                                    text = "${numFormat.format(requiredCoins)} عملة (رصيدك: ${numFormat.format(walletPoints)})",
+                                                    fontSize = 9.sp,
+                                                    color = Color(0xFFF5DC7A),
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    Button(
+                                        onClick = {
+                                            if (isGuest) {
+                                                onRequireAuth("سجّل دخولك أولاً لسداد العمولة مباشرة عبر Google Play.")
+                                            } else {
+                                                onPayWithCard(
+                                                    commissionAmount,
+                                                    senderName.ifBlank { userDisplayName },
+                                                    listingSerialInput.trim(),
+                                                    noteInput.trim()
+                                                ) {
+                                                    clearanceSuccessMessage = "براءة ذمة ✅ تم سداد عمولة ${numFormat.format(commissionAmount)} ر.س عبر Google Play وتوثيقها في سجلك."
+                                                }
+                                            }
+                                        },
+                                        enabled = !isBusy,
+                                        shape = RoundedCornerShape(12.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = Color(0xFF0066CC),
+                                            contentColor = Color.White
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(58.dp)
+                                            .testTag("commission_pay_card_button")
+                                    ) {
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                Icon(Icons.Filled.CreditCard, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                                Text(
+                                                    text = "سداد عبر Google Play 💳",
+                                                    fontSize = 11.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                            Text(
+                                                text = "${numFormat.format(commissionAmount)} ر.س • براءة ذمة فورية",
+                                                fontSize = 9.sp,
+                                                color = Color.White.copy(alpha = 0.92f),
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

@@ -1,6 +1,7 @@
 package com.example.data
 
 import com.example.core.OperationType
+import com.example.core.PlayPurchaseTarget
 import com.example.core.SUBSCRIPTION_DURATION_MS
 import com.example.core.SubscriptionTier
 import com.example.core.handleFirestoreError
@@ -306,7 +307,8 @@ class HarajRepository(
         longitude: Double,
         pinListing: Boolean,
         commissionPledged: Boolean,
-        verifiedSeller: Boolean = false
+        verifiedSeller: Boolean = false,
+        pinPaidViaCard: Boolean = false
     ): Result<String> {
         var path = "listings"
         return try {
@@ -324,6 +326,9 @@ class HarajRepository(
             val userRef = db.collection("users").document(uid)
             path = listingRef.path
 
+            val shouldPin = pinListing || pinPaidViaCard
+            val shouldDeductPointsForPin = pinListing && !pinPaidViaCard
+
             val payload = mutableMapOf<String, Any>(
                 "userId" to uid,
                 "sellerName" to currentDisplayName(),
@@ -337,7 +342,7 @@ class HarajRepository(
                 "viewsCount" to 1L,
                 "latitude" to latitude,
                 "longitude" to longitude,
-                "pinned" to pinListing,
+                "pinned" to shouldPin,
                 "commissionPledged" to true,
                 "verifiedSeller" to verifiedSeller,
                 "status" to "active",
@@ -350,7 +355,7 @@ class HarajRepository(
                 payload["contactPhone"] = contactPhone.trim().take(24)
             }
 
-            if (pinListing) {
+            if (shouldDeductPointsForPin) {
                 try {
                     db.runTransaction { tx ->
                         val userSnap = tx.get(userRef)
@@ -1865,16 +1870,210 @@ class HarajRepository(
         }
     }
 
-    // --- Official Google Play Billing Purchase Recording ---
+    // --- Merchant Banner Booking (Coins or Google Play Billing) ---
+
+    suspend fun bookBannerWithPoints(
+        title: String,
+        subtitle: String,
+        imageKey: String,
+        imageUrl: String,
+        targetUrl: String,
+        themeKey: String
+    ): Result<String> {
+        val bannerId = "bnr_${System.currentTimeMillis()}_${UUID.randomUUID().toString().replace("-", "").take(6)}"
+        val path = "banners/$bannerId"
+        return try {
+            val uid = requireUserId()
+            val cleanTitle = title.trim()
+            require(cleanTitle.length in 2..100) { "عنوان البنر يجب أن يكون بين حرفين و100 حرف." }
+            val cleanImgUrl = imageUrl.trim()
+            val cleanTargetUrl = targetUrl.trim()
+            require(cleanImgUrl.isEmpty() || HarajAdminConfig.isSafeHttpUrl(cleanImgUrl)) {
+                "رابط الصورة يجب أن يبدأ بـ https:// أو http://"
+            }
+            require(cleanTargetUrl.isEmpty() || HarajAdminConfig.isSafeHttpUrl(cleanTargetUrl)) {
+                "رابط التوجيه يجب أن يبدأ بـ https:// أو http://"
+            }
+            val safeTheme = if (themeKey in listOf("blue", "green", "amber", "navy")) themeKey else "green"
+            val userRef = db.collection("users").document(uid)
+            val bannerRef = db.collection("banners").document(bannerId)
+            val logRef = userRef.collection("wallet_logs")
+                .document("bnr_${UUID.randomUUID().toString().replace("-", "").take(10)}")
+
+            var customerName = currentDisplayName()
+            var customerPhone = ""
+            var customerEmail = auth.currentUser?.email?.trim()?.lowercase().orEmpty()
+
+            db.runTransaction { tx ->
+                val userSnap = tx.get(userRef)
+                val current = userSnap.getLong("walletPoints") ?: userSnap.getLong("points") ?: 0L
+                if (current < BANNER_COST_POINTS) {
+                    throw IllegalStateException("رصيدك غير كافٍ ($current عملة ذهبية). المطلوب $BANNER_COST_POINTS عملة ذهبية لحجز البنر.")
+                }
+                val snapName = userSnap.getString("name").orEmpty().ifBlank { userSnap.getString("displayName").orEmpty() }
+                if (snapName.isNotBlank()) customerName = snapName.take(80)
+                customerPhone = userSnap.getString("phone").orEmpty().take(24)
+                val snapEmail = userSnap.getString("email").orEmpty()
+                if (snapEmail.isNotBlank()) customerEmail = snapEmail.trim().lowercase().take(160)
+
+                val updated = current - BANNER_COST_POINTS
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "walletPoints" to updated,
+                        "points" to updated,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                tx.set(
+                    logRef,
+                    mapOf(
+                        "userId" to uid,
+                        "title" to "حجز بنر إعلاني في الرئيسية: ${cleanTitle.take(45)}".take(140),
+                        "delta" to -BANNER_COST_POINTS,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                val bannerPayload = mutableMapOf<String, Any>(
+                    "title" to cleanTitle,
+                    "subtitle" to subtitle.trim().take(200),
+                    "imageKey" to imageKey.ifBlank { "img_ahsa_villa" }.take(80),
+                    "themeKey" to safeTheme,
+                    "active" to true,
+                    "createdBy" to uid,
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+                if (cleanImgUrl.isNotEmpty()) bannerPayload["imageUrl"] = cleanImgUrl.take(500)
+                if (cleanTargetUrl.isNotEmpty()) bannerPayload["targetUrl"] = cleanTargetUrl.take(500)
+                tx.set(bannerRef, bannerPayload)
+            }.await()
+
+            emitGenericAdminSaleNotification(
+                uid = uid,
+                title = "حجز بنر إعلاني جديد بالعملات 📢",
+                body = "قام $customerName بحجز بنر «$cleanTitle» في الرئيسية بخصم $BANNER_COST_POINTS عملة ذهبية ✅",
+                customerName = customerName,
+                customerPhone = customerPhone,
+                customerEmail = customerEmail
+            )
+            Result.success(bannerId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, path)
+            Result.failure(e)
+        }
+    }
+
+    // --- Commission Settlement with Gold Coins ---
+
+    suspend fun payCommissionWithPoints(
+        amountSar: Long,
+        senderName: String,
+        listingSerial: String,
+        note: String
+    ): Result<Long> {
+        var path = "users"
+        return try {
+            val uid = requireUserId()
+            require(amountSar >= 1L) { "أدخل مبلغ عمولة صحيح." }
+            val requiredPoints = amountSar * COMMISSION_POINTS_PER_SAR
+            val userRef = db.collection("users").document(uid)
+            path = userRef.path
+            val logRef = userRef.collection("wallet_logs")
+                .document("com_${UUID.randomUUID().toString().replace("-", "").take(10)}")
+
+            var customerName = senderName.trim().ifBlank { currentDisplayName() }.take(80)
+            var customerPhone = ""
+            var customerEmail = auth.currentUser?.email?.trim()?.lowercase().orEmpty()
+
+            val newBalance = db.runTransaction { tx ->
+                val userSnap = tx.get(userRef)
+                val current = userSnap.getLong("walletPoints") ?: userSnap.getLong("points") ?: 0L
+                if (current < requiredPoints) {
+                    throw IllegalStateException("رصيدك غير كافٍ ($current عملة ذهبية). المطلوب $requiredPoints عملة ذهبية لسداد عمولة $amountSar ر.س.")
+                }
+                val snapName = userSnap.getString("name").orEmpty().ifBlank { userSnap.getString("displayName").orEmpty() }
+                if (customerName.isBlank() && snapName.isNotBlank()) customerName = snapName.take(80)
+                customerPhone = userSnap.getString("phone").orEmpty().take(24)
+                val snapEmail = userSnap.getString("email").orEmpty()
+                if (snapEmail.isNotBlank()) customerEmail = snapEmail.trim().lowercase().take(160)
+
+                val updated = current - requiredPoints
+                tx.update(
+                    userRef,
+                    mapOf(
+                        "walletPoints" to updated,
+                        "points" to updated,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                val serialPart = if (listingSerial.isNotBlank()) " - إعلان #$listingSerial" else ""
+                tx.set(
+                    logRef,
+                    mapOf(
+                        "userId" to uid,
+                        "title" to "براءة ذمة: سداد عمولة 5% ($amountSar ر.س)$serialPart".take(140),
+                        "delta" to -requiredPoints,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                )
+                updated
+            }.await()
+
+            val serialText = if (listingSerial.isNotBlank()) " (إعلان #$listingSerial)" else ""
+            emitGenericAdminSaleNotification(
+                uid = uid,
+                title = "سداد عمولة 5% بالعملات الذهبية ✅",
+                body = "سدد $customerName عمولة $amountSar ر.س$serialText بخصم $requiredPoints عملة ذهبية (براءة ذمة). ${note.take(120)}",
+                customerName = customerName,
+                customerPhone = customerPhone,
+                customerEmail = customerEmail
+            )
+            Result.success(newBalance)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    private suspend fun emitGenericAdminSaleNotification(
+        uid: String,
+        title: String,
+        body: String,
+        customerName: String,
+        customerPhone: String,
+        customerEmail: String
+    ) {
+        val nowMs = System.currentTimeMillis()
+        val notifId = "sale_${nowMs}_${UUID.randomUUID().toString().replace("-", "").take(8)}"
+        val payload = mapOf(
+            "userId" to uid,
+            "title" to title.take(140),
+            "body" to body.take(500),
+            "userName" to customerName.trim().ifBlank { "عميل" }.take(80),
+            "userPhone" to customerPhone.trim().take(24),
+            "userEmail" to customerEmail.trim().lowercase().take(160),
+            "timestamp" to nowMs,
+            "isRead" to false
+        )
+        runCatching {
+            db.collection("admin_notifications").document(notifId).set(payload).await()
+        }
+    }
+
+    // --- Official Google Play Billing Purchase Recording (All Products) ---
 
     suspend fun recordVerifiedPlayPurchase(
-        pack: WalletPackage,
+        target: PlayPurchaseTarget,
         productId: String,
         orderId: String,
         purchaseToken: String
     ): Result<Boolean> {
         val safeTokenHash = purchaseToken.hashCode().toUInt().toString(16)
-        val purchaseId = "gp_${safeTokenHash}"
+        val purchaseId = "gp_$safeTokenHash"
         val path = "play_purchases/$purchaseId"
         return try {
             val uid = requireUserId()
@@ -1885,8 +2084,7 @@ class HarajRepository(
             val safeEmail = (userSnap?.getString("email")?.takeIf { it.isNotBlank() }
                 ?: auth.currentUser?.email.orEmpty()).trim().lowercase().take(160)
             val safePhone = userSnap?.getString("phone").orEmpty().trim().take(24)
-            val safeLabel = pack.label.trim().take(80).ifBlank { "باقة عملات ذهبية" }
-            val nowMs = System.currentTimeMillis()
+            val safeLabel = target.label.trim().take(80).ifBlank { "شراء عبر Google Play" }
 
             val receiptPayload = mapOf(
                 "uid" to uid,
@@ -1896,62 +2094,133 @@ class HarajRepository(
                 "orderId" to orderId.take(128),
                 "purchaseToken" to purchaseToken.take(512),
                 "packageLabel" to safeLabel,
-                "points" to pack.points,
-                "priceSar" to pack.priceSar.toLong(),
+                "points" to target.pointsAwarded,
+                "priceSar" to target.priceSar,
                 "status" to "pending_server_verification",
                 "createdAt" to FieldValue.serverTimestamp()
             )
             db.collection("play_purchases").document(purchaseId).set(receiptPayload).await()
 
-            // Emit immediate owner alert for the confirmed Google Play purchase
-            val notifId = "gpsale_${nowMs}_${UUID.randomUUID().toString().replace("-", "").take(8)}"
-            val body = "شراء مؤكد عبر Google Play من $safeName - $safeLabel (${pack.points} عملة ذهبية / ${pack.priceSar} ر.س)".take(500)
-            val alertPayload = mapOf(
-                "userId" to uid,
-                "title" to "عملية شراء ناجحة عبر Google Play 🎉",
-                "body" to body,
-                "userName" to safeName,
-                "userPhone" to safePhone,
-                "userEmail" to safeEmail,
-                "timestamp" to nowMs,
-                "isRead" to false
+            emitGenericAdminSaleNotification(
+                uid = uid,
+                title = "عملية شراء ناجحة عبر Google Play 🎉",
+                body = "شراء مؤكد من $safeName - $safeLabel (${target.priceSar} ر.س)",
+                customerName = safeName,
+                customerPhone = safePhone,
+                customerEmail = safeEmail
             )
-            runCatching {
-                db.collection("admin_notifications").document(notifId).set(alertPayload).await()
+
+            val userRef = db.collection("users").document(uid)
+            val appliedImmediately = when (target) {
+                is PlayPurchaseTarget.WalletCoins -> {
+                    runCatching {
+                        db.runTransaction { tx ->
+                            val snap = tx.get(userRef)
+                            val current = snap.getLong("walletPoints") ?: snap.getLong("points") ?: 0L
+                            val next = (current + target.pack.points).coerceAtMost(1000000L)
+                            tx.update(
+                                userRef,
+                                mapOf(
+                                    "walletPoints" to next,
+                                    "points" to next,
+                                    "updatedAt" to FieldValue.serverTimestamp()
+                                )
+                            )
+                            val logRef = userRef.collection("wallet_logs").document("gp_$safeTokenHash")
+                            tx.set(
+                                logRef,
+                                mapOf(
+                                    "userId" to uid,
+                                    "title" to "شحن عبر Google Play: $safeLabel (+${target.pack.points} عملة ذهبية 🪙)".take(140),
+                                    "delta" to target.pack.points,
+                                    "createdAt" to FieldValue.serverTimestamp()
+                                )
+                            )
+                        }.await()
+                        true
+                    }.getOrDefault(false)
+                }
+
+                is PlayPurchaseTarget.VipSubscription -> {
+                    val exp = System.currentTimeMillis() + SUBSCRIPTION_DURATION_MS
+                    runCatching {
+                        userRef.update(
+                            mapOf(
+                                "isVerified" to true,
+                                "verificationStatus" to "approved",
+                                "subscriptionTier" to target.tier.storageKey,
+                                "expiresAt" to exp,
+                                "subscriptionExpiresAt" to exp,
+                                "updatedAt" to FieldValue.serverTimestamp()
+                            )
+                        ).await()
+                        syncUserListingsVerifiedFlag(uid = uid, verified = true)
+                        true
+                    }.getOrDefault(false)
+                }
+
+                is PlayPurchaseTarget.PinListing -> {
+                    val targetId = target.listingId
+                    if (!targetId.isNullOrBlank()) {
+                        runCatching {
+                            db.collection("listings").document(targetId)
+                                .update(
+                                    mapOf(
+                                        "pinned" to true,
+                                        "updatedAt" to FieldValue.serverTimestamp()
+                                    )
+                                ).await()
+                            true
+                        }.getOrDefault(false)
+                    } else {
+                        true
+                    }
+                }
+
+                is PlayPurchaseTarget.BannerBooking -> {
+                    val bannerId = "bnr_${System.currentTimeMillis()}_${UUID.randomUUID().toString().replace("-", "").take(6)}"
+                    val safeTheme = if (target.themeKey in listOf("blue", "green", "amber", "navy")) target.themeKey else "green"
+                    val payload = mutableMapOf<String, Any>(
+                        "title" to target.title.trim().take(100),
+                        "subtitle" to target.subtitle.trim().take(200),
+                        "imageKey" to target.imageKey.ifBlank { "img_ahsa_villa" }.take(80),
+                        "themeKey" to safeTheme,
+                        "active" to true,
+                        "createdBy" to uid,
+                        "createdAt" to FieldValue.serverTimestamp()
+                    )
+                    val cleanImgUrl = target.imageUrl.trim()
+                    val cleanTargetUrl = target.targetUrl.trim()
+                    if (cleanImgUrl.isNotEmpty() && HarajAdminConfig.isSafeHttpUrl(cleanImgUrl)) {
+                        payload["imageUrl"] = cleanImgUrl.take(500)
+                    }
+                    if (cleanTargetUrl.isNotEmpty() && HarajAdminConfig.isSafeHttpUrl(cleanTargetUrl)) {
+                        payload["targetUrl"] = cleanTargetUrl.take(500)
+                    }
+                    runCatching {
+                        db.collection("banners").document(bannerId).set(payload).await()
+                        true
+                    }.getOrDefault(false)
+                }
+
+                is PlayPurchaseTarget.CommissionSettlement -> {
+                    val serialPart = if (target.listingSerial.isNotBlank()) " - إعلان #${target.listingSerial}" else ""
+                    runCatching {
+                        userRef.collection("wallet_logs").document("gpcom_$safeTokenHash")
+                            .set(
+                                mapOf(
+                                    "userId" to uid,
+                                    "title" to "براءة ذمة (Google Play): عمولة ${target.amountSar} ر.س$serialPart".take(140),
+                                    "delta" to 0L,
+                                    "createdAt" to FieldValue.serverTimestamp()
+                                )
+                            ).await()
+                        true
+                    }.getOrDefault(false)
+                }
             }
 
-            // Attempt wallet credit if permitted (e.g., admin account or after Cloud Function setup).
-            // For non-admin production users, Firestore rules intentionally require server-side
-            // purchaseToken verification via Cloud Function before increasing walletPoints > +5.
-            val userRef = db.collection("users").document(uid)
-            val creditedImmediately = runCatching {
-                db.runTransaction { tx ->
-                    val snap = tx.get(userRef)
-                    val current = snap.getLong("walletPoints") ?: snap.getLong("points") ?: 0L
-                    val next = (current + pack.points).coerceAtMost(1000000L)
-                    tx.update(
-                        userRef,
-                        mapOf(
-                            "walletPoints" to next,
-                            "points" to next,
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                    val logRef = userRef.collection("wallet_logs").document("gp_$safeTokenHash")
-                    tx.set(
-                        logRef,
-                        mapOf(
-                            "userId" to uid,
-                            "title" to "شحن عبر Google Play: $safeLabel (+${pack.points} عملة ذهبية 🪙)".take(140),
-                            "delta" to pack.points,
-                            "createdAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                }.await()
-                true
-            }.getOrDefault(false)
-
-            Result.success(creditedImmediately)
+            Result.success(appliedImmediately)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -1960,4 +2229,5 @@ class HarajRepository(
         }
     }
 }
+
 

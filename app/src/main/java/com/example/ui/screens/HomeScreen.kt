@@ -90,6 +90,7 @@ import com.example.ui.components.HarajBannerAd
 import com.example.ui.components.HarajListingCard
 import com.example.ui.components.PromoBannerCarousel
 import com.example.ui.theme.HarajBlue
+import com.example.ui.theme.HarajPinnedAmber
 import com.example.ui.theme.HarajPriceGreen
 
 private data class QuickStory(
@@ -126,6 +127,7 @@ fun HomeScreen(
     onOpenWallet: () -> Unit,
     unreadNotificationsCount: Int = 0,
     onOpenNotifications: () -> Unit = {},
+    onOpenBannerBooking: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showDistrictMenu by remember { mutableStateOf(false) }
@@ -664,6 +666,48 @@ fun HomeScreen(
                 )
             }
         }
+
+        // Merchant Banner Booking Entry Strip (48dp accessible touch target)
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = Color(0xFFFFFBEB),
+            border = BorderStroke(1.dp, HarajPinnedAmber.copy(alpha = 0.75f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 2.dp)
+                .height(48.dp)
+                .clickable { onOpenBannerBooking() }
+                .testTag("home_book_banner_strip")
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = "احجز بنرك الإعلاني في الرئيسية 📢",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF78350F),
+                        maxLines = 1
+                    )
+                }
+                Text(
+                    text = "200 🪙 أو 59 ر.س ←",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color(0xFF0B4F32),
+                    maxLines = 1
+                )
+            }
+        }
+
 
         // 6. Full-Width Stacked Haraj Listing Rows (NO outer side padding, NO rounded card corners)
         Box(

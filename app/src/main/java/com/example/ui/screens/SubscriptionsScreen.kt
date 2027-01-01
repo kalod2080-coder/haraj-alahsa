@@ -24,7 +24,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Storefront
@@ -78,6 +80,8 @@ fun SubscriptionsScreen(
     isBusy: Boolean = false,
     onRequireAuth: (String) -> Unit = {},
     onSubscribeWithPoints: (SubscriptionTier) -> Unit = {},
+    onSubscribeWithCard: (SubscriptionTier) -> Unit = {},
+    onOpenBannerBooking: () -> Unit = {},
     onOpenWalletRecharge: () -> Unit = {},
     onSubscriptionExpired: () -> Unit = {},
     onBack: () -> Unit
@@ -402,6 +406,74 @@ fun SubscriptionsScreen(
                 }
             }
 
+            // Merchant Banner Booking Promo Card
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color(0xFFFFFBEB),
+                    border = BorderStroke(1.3.dp, HarajPinnedAmber),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("subscriptions_banner_booking_card")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(HarajPinnedAmber.copy(alpha = 0.2f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Campaign,
+                                contentDescription = null,
+                                tint = Color(0xFF92400E),
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "احجز بنرك الإعلاني في الرئيسية 📢",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF78350F)
+                            )
+                            Text(
+                                text = "أظهر متجرك أو عرضك في الشريط المتحرك أعلى التطبيق (200 عملة ذهبية أو 59 ر.س)",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF92400E)
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                if (isGuest) {
+                                    onRequireAuth("سجّل دخولك أولاً لحجز بنرك الإعلاني في الصفحة الرئيسية.")
+                                } else {
+                                    onOpenBannerBooking()
+                                }
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFF92400E),
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("subscriptions_open_banner_booking_button")
+                        ) {
+                            Text("احجز الآن", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                        }
+                    }
+                }
+            }
+
             items(tiers, key = { it.storageKey }) { tier ->
                 val isCurrent = currentTier == tier && verificationStatus != "pending" && verificationStatus != "revoked"
                 val isPendingAny = !isGuest && verificationStatus == "pending"
@@ -548,56 +620,108 @@ fun SubscriptionsScreen(
                             }
                         }
 
-                        Button(
-                            onClick = {
-                                when {
-                                    isGuest -> onRequireAuth("سجّل دخولك أولاً للاشتراك في باقات التجار والحصول على شارة التوثيق الخضراء.")
-                                    !canAfford -> insufficientTier = tier
-                                    else -> pendingConfirmTier = tier
-                                }
-                            },
-                            enabled = !isBusy && !isPendingAny,
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = when {
-                                    isPendingThisTier -> HarajPinnedAmber
-                                    isPendingAny -> MaterialTheme.colorScheme.surfaceVariant
-                                    subscriptionActive -> Color(0xFF0B4F32)
-                                    else -> Color(0xFF0066CC)
-                                },
-                                contentColor = Color.White,
-                                disabledContainerColor = if (isPendingThisTier) HarajPinnedAmber.copy(alpha = 0.85f) else Color(0xFF94A3B8),
-                                disabledContentColor = Color.White
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp)
-                                .testTag("subscribe_tier_${tier.storageKey}")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            if (isBusy) {
-                                CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
-                            } else {
-                                Icon(
-                                    imageVector = if (isPendingThisTier) Icons.Filled.HourglassTop else Icons.Filled.Verified,
-                                    contentDescription = null,
-                                    tint = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    text = when {
-                                        isPendingThisTier -> "بانتظار اعتماد الإدارة ⏳"
-                                        isPendingAny -> "لديك طلب قيد المراجعة ⏳"
-                                        subscriptionActive -> "مشترك ومفعّل ✓ (تجديد الباقة)"
-                                        else -> "اشتراك الآن (${tier.pointsCost} عملة ذهبية)"
+                            Button(
+                                onClick = {
+                                    when {
+                                        isGuest -> onRequireAuth("سجّل دخولك أولاً للاشتراك في باقات التجار والحصول على شارة التوثيق الخضراء.")
+                                        !canAfford -> insufficientTier = tier
+                                        else -> pendingConfirmTier = tier
+                                    }
+                                },
+                                enabled = !isBusy && !isPendingAny,
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = when {
+                                        isPendingThisTier -> HarajPinnedAmber
+                                        isPendingAny -> MaterialTheme.colorScheme.surfaceVariant
+                                        subscriptionActive -> Color(0xFF0B4F32)
+                                        else -> HarajBlue
                                     },
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
+                                    contentColor = Color.White,
+                                    disabledContainerColor = if (isPendingThisTier) HarajPinnedAmber.copy(alpha = 0.85f) else Color(0xFF94A3B8),
+                                    disabledContentColor = Color.White
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(54.dp)
+                                    .testTag("subscribe_tier_${tier.storageKey}")
+                            ) {
+                                if (isBusy) {
+                                    CircularProgressIndicator(modifier = Modifier.size(16.dp), color = Color.White, strokeWidth = 2.dp)
+                                } else {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            text = when {
+                                                isPendingThisTier -> "بانتظار الاعتماد ⏳"
+                                                isPendingAny -> "طلب قيد المراجعة"
+                                                else -> "تفعيل بالعملات الذهبية 🪙"
+                                            },
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = "${tier.pointsCost} عملة",
+                                            fontSize = 10.sp,
+                                            color = Color(0xFFF5DC7A),
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+
+                            Button(
+                                onClick = {
+                                    if (isGuest) {
+                                        onRequireAuth("سجّل دخولك أولاً للدفع عبر Google Play وتفعيل الباقة فوراً.")
+                                    } else {
+                                        onSubscribeWithCard(tier)
+                                    }
+                                },
+                                enabled = !isBusy,
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = Color(0xFF0066CC),
+                                    contentColor = Color.White
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(54.dp)
+                                    .testTag("subscribe_tier_card_${tier.storageKey}")
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.CreditCard,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = "دفع مباشر بالبطاقة 💳",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    Text(
+                                        text = "${tier.priceSarPerMonth} ريال • تفعيل فوري",
+                                        fontSize = 10.sp,
+                                        color = Color.White.copy(alpha = 0.92f),
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }

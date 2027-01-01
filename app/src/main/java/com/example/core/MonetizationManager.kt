@@ -97,6 +97,13 @@ enum class SubscriptionTier(
         fun fromKey(key: String?): SubscriptionTier =
             entries.firstOrNull { it.storageKey.equals(key, ignoreCase = true) } ?: NONE
     }
+
+    fun playProductId(): String = when (this) {
+        SILVER -> "haraj_vip_silver"
+        GOLD -> "haraj_vip_gold"
+        SHOWROOM -> "haraj_vip_showroom"
+        NONE -> ""
+    }
 }
 
 data class MerchantSubscription(

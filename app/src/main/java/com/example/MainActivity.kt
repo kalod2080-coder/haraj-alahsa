@@ -89,6 +89,7 @@ import com.example.core.GooglePlayBillingManager
 import com.example.core.ListingMediaStore
 import com.example.core.MonetizationManager
 import com.example.core.OwnerEarningCategory
+import com.example.core.PlayPurchaseTarget
 import com.example.core.SUBSCRIPTION_DURATION_MS
 import com.example.core.SubscriptionNotificationHelper
 import com.example.core.SubscriptionTier
@@ -107,6 +108,7 @@ import com.example.data.PromoBanner
 import com.example.ui.HarajViewModel
 import com.example.ui.MainTab
 import com.example.ui.UiState
+import com.example.ui.components.BannerBookingDialog
 import com.example.ui.components.ForceUpdateDialog
 import com.example.ui.components.HarajDrawerContent
 import com.example.ui.components.findActivity
@@ -520,6 +522,8 @@ private fun HarajGuestShell(
                         CommissionPaymentScreen(
                             userDisplayName = "زائر حراج الأحساء",
                             userEmail = null,
+                            isGuest = true,
+                            onRequireAuth = onRequireAuth,
                             onBack = { overlay = AppOverlay.None },
                             onSubmitTransfer = { sender, amount, serial, note ->
                                 monetization.submitCommissionTransfer(sender, "", amount, serial, note)
@@ -566,7 +570,10 @@ private fun HarajGuestShell(
                                 onOpenWallet = {
                                     onRequireAuth("سجّل دخولك للوصول إلى حسابك ومحفظتك والحصول على 50 عملة ذهبية ترحيبية 🎁.")
                                 },
-                                onOpenNotifications = { activeGuestTab = MainTab.NOTIFICATIONS }
+                                onOpenNotifications = { activeGuestTab = MainTab.NOTIFICATIONS },
+                                onOpenBannerBooking = {
+                                    onRequireAuth("سجّل دخولك أولاً لحجز بنرك الإعلاني في الصفحة الرئيسية.")
+                                }
                             )
                         }
 
@@ -681,21 +688,78 @@ private fun HarajMainShell(
     val searchedUser by viewModel.searchedUser.collectAsStateWithLifecycle()
     val searchUserMessage by viewModel.searchUserMessage.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
+    var showBannerBookingDialog by remember { mutableStateOf(false) }
+    var pendingDirectPinCallback by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var pendingCommissionClearedCallback by remember { mutableStateOf<(() -> Unit)?>(null) }
+
     val billingManager = remember(context, currentUserId) {
         GooglePlayBillingManager(
             context = context,
             onPurchaseVerified = { verified ->
                 scope.launch {
                     viewModel.recordGooglePlayPurchase(
-                        pack = verified.walletPackage,
+                        target = verified.target,
                         productId = verified.productId,
                         orderId = verified.orderId,
                         purchaseToken = verified.purchaseToken
-                    ) {
-                        monetization.addManualEarnings(
-                            OwnerEarningCategory.POINTS,
-                            verified.walletPackage.priceSar.toLong()
-                        )
+                    ) { applied ->
+                        if (applied) {
+                            when (val t = verified.target) {
+                                is PlayPurchaseTarget.WalletCoins -> {
+                                    monetization.addManualEarnings(
+                                        OwnerEarningCategory.POINTS,
+                                        t.priceSar
+                                    )
+                                }
+                                is PlayPurchaseTarget.VipSubscription -> {
+                                    val exp = System.currentTimeMillis() + SUBSCRIPTION_DURATION_MS
+                                    monetization.setSubscription(
+                                        email = userEmail.orEmpty(),
+                                        tier = t.tier,
+                                        verified = true,
+                                        expiresAtMillis = exp,
+                                        userId = currentUserId,
+                                        creditOwnerEarnings = true
+                                    )
+                                    isVerifiedMember = true
+                                    prefs.edit().putBoolean("$KEY_VERIFIED_PREFIX$currentUserId", true).apply()
+                                    SubscriptionNotificationHelper.showVerificationApprovedNotification(context, t.tier)
+                                }
+                                is PlayPurchaseTarget.PinListing -> {
+                                    monetization.addManualEarnings(
+                                        OwnerEarningCategory.POINTS,
+                                        t.priceSar
+                                    )
+                                    if (t.listingId.isNullOrBlank()) {
+                                        pendingDirectPinCallback?.invoke()
+                                        pendingDirectPinCallback = null
+                                    }
+                                }
+                                is PlayPurchaseTarget.BannerBooking -> {
+                                    monetization.addManualEarnings(
+                                        OwnerEarningCategory.POINTS,
+                                        t.priceSar
+                                    )
+                                    showBannerBookingDialog = false
+                                }
+                                is PlayPurchaseTarget.CommissionSettlement -> {
+                                    val tr = monetization.submitCommissionTransfer(
+                                        senderName = t.senderName,
+                                        userEmail = userEmail.orEmpty(),
+                                        amountSar = t.amountSar,
+                                        listingSerial = t.listingSerial,
+                                        note = t.note.ifBlank { "سداد مباشر عبر Google Play" }
+                                    )
+                                    monetization.updateTransferStatus(tr.id, "approved")
+                                    monetization.addManualEarnings(
+                                        OwnerEarningCategory.COMMISSION,
+                                        t.amountSar
+                                    )
+                                    pendingCommissionClearedCallback?.invoke()
+                                    pendingCommissionClearedCallback = null
+                                }
+                            }
+                        }
                     }
                 }
             },
@@ -1322,8 +1386,15 @@ private fun HarajMainShell(
                             verificationStatus = verificationStatus,
                             requestedTier = requestedTier,
                             isGuest = false,
-                            isBusy = isBusy,
+                            isBusy = isBusy || billingProcessing,
                             onSubscribeWithPoints = submitVerificationOrSubscription,
+                            onSubscribeWithCard = { tier ->
+                                billingManager.launchTargetPurchase(
+                                    context.findActivity(),
+                                    PlayPurchaseTarget.VipSubscription(tier)
+                                )
+                            },
+                            onOpenBannerBooking = { showBannerBookingDialog = true },
                             onOpenWalletRecharge = {
                                 overlay = AppOverlay.None
                                 activeTab = MainTab.PROFILE
@@ -1337,6 +1408,38 @@ private fun HarajMainShell(
                         CommissionPaymentScreen(
                             userDisplayName = profile?.displayName?.ifBlank { "عضو حراج الأحساء" } ?: "عضو حراج الأحساء",
                             userEmail = userEmail,
+                            walletPoints = walletPoints,
+                            isBusy = isBusy || billingProcessing,
+                            isGuest = false,
+                            onPayWithPoints = { amountSar, sender, serial, note, onCleared ->
+                                viewModel.payCommissionWithPoints(amountSar, sender, serial, note) {
+                                    val tr = monetization.submitCommissionTransfer(
+                                        senderName = sender,
+                                        userEmail = userEmail.orEmpty(),
+                                        amountSar = amountSar,
+                                        listingSerial = serial,
+                                        note = note.ifBlank { "سداد فوري من رصيد العملات الذهبية" }
+                                    )
+                                    monetization.updateTransferStatus(tr.id, "approved")
+                                    monetization.addManualEarnings(
+                                        OwnerEarningCategory.COMMISSION,
+                                        amountSar
+                                    )
+                                    onCleared()
+                                }
+                            },
+                            onPayWithCard = { amountSar, sender, serial, note, onCleared ->
+                                pendingCommissionClearedCallback = onCleared
+                                billingManager.launchTargetPurchase(
+                                    context.findActivity(),
+                                    PlayPurchaseTarget.CommissionSettlement(
+                                        amountSar = amountSar,
+                                        senderName = sender,
+                                        listingSerial = serial,
+                                        note = note
+                                    )
+                                )
+                            },
                             onBack = { overlay = AppOverlay.None },
                             onSubmitTransfer = { sender, amount, serial, note ->
                                 monetization.submitCommissionTransfer(sender, userEmail.orEmpty(), amount, serial, note)
@@ -1347,15 +1450,37 @@ private fun HarajMainShell(
                     is AppOverlay.AddListing -> {
                         AddListingScreen(
                             walletPoints = walletPoints,
-                            isBusy = isBusy,
+                            isBusy = isBusy || billingProcessing,
                             isDraftBusy = draftBusy,
                             onBack = { overlay = AppOverlay.None },
                             onGenerateAiDraft = { rawTitle, cat, dist, onDone ->
                                 viewModel.generateAiDraft(rawTitle, cat, dist, onDone)
                             },
-                            onPublish = { title, desc, price, cat, dist, imgKey, phone, lat, lng, pin, pledged, photoUris, videoUri ->
+                            onPayDirectPinWithCard = { adTitle, onPaid ->
+                                pendingDirectPinCallback = onPaid
+                                billingManager.launchTargetPurchase(
+                                    context.findActivity(),
+                                    PlayPurchaseTarget.PinListing(
+                                        listingId = null,
+                                        listingTitle = adTitle
+                                    )
+                                )
+                            },
+                            onPublish = { title, desc, price, cat, dist, imgKey, phone, lat, lng, pin, pinPaidByCard, pledged, photoUris, videoUri ->
                                 viewModel.publishListing(
-                                    title, desc, price, cat, dist, imgKey, phone, lat, lng, pin, pledged, effectiveVerifiedMember
+                                    title = title,
+                                    description = desc,
+                                    price = price,
+                                    category = cat,
+                                    district = dist,
+                                    imageKey = imgKey,
+                                    contactPhone = phone,
+                                    latitude = lat,
+                                    longitude = lng,
+                                    pinListing = pin,
+                                    commissionPledged = pledged,
+                                    verifiedSeller = effectiveVerifiedMember,
+                                    pinPaidViaCard = pinPaidByCard
                                 ) { newId ->
                                     if (photoUris.isNotEmpty() || videoUri != null) {
                                         ListingMediaStore.saveMedia(context, newId, photoUris, videoUri)
@@ -1501,7 +1626,8 @@ private fun HarajMainShell(
                                 onOpenAiAssistant = { overlay = AppOverlay.AiAssistant },
                                 onOpenWallet = { activeTab = MainTab.PROFILE },
                                 unreadNotificationsCount = totalBellBadgeCount,
-                                onOpenNotifications = { activeTab = MainTab.NOTIFICATIONS }
+                                onOpenNotifications = { activeTab = MainTab.NOTIFICATIONS },
+                                onOpenBannerBooking = { showBannerBookingDialog = true }
                             )
 
                             MainTab.FAVORITES -> FavoritesScreen(
@@ -1595,7 +1721,10 @@ private fun HarajMainShell(
                                 onTopUpPoints = viewModel::topUpWallet,
                                 onOfficialPlayPurchase = { pack, onClose ->
                                     onClose()
-                                    billingManager.launchPurchase(context.findActivity(), pack)
+                                    billingManager.launchTargetPurchase(
+                                        context.findActivity(),
+                                        PlayPurchaseTarget.WalletCoins(pack)
+                                    )
                                 },
                                 onUpdateProfile = viewModel::updateProfile,
                                 onListingClick = { item ->
@@ -1606,6 +1735,15 @@ private fun HarajMainShell(
                                     viewModel.updateListingDetails(item, title, desc, price, dist, onDone)
                                 },
                                 onPinListing = { item -> viewModel.pinExistingListing(item) },
+                                onPinListingWithCard = { item ->
+                                    billingManager.launchTargetPurchase(
+                                        context.findActivity(),
+                                        PlayPurchaseTarget.PinListing(
+                                            listingId = item.id,
+                                            listingTitle = item.title
+                                        )
+                                    )
+                                },
                                 onToggleListingSold = { item -> viewModel.toggleListingSold(item) },
                                 onDeleteListing = { item -> viewModel.deleteListing(item) {} },
                                 isAdmin = isAdmin,
@@ -1648,6 +1786,40 @@ private fun HarajMainShell(
                             modifier = Modifier.align(Alignment.BottomCenter)
                         )
                     }
+                }
+
+                if (showBannerBookingDialog) {
+                    BannerBookingDialog(
+                        walletPoints = walletPoints,
+                        isBusy = isBusy || billingProcessing,
+                        isGuest = false,
+                        onRequireAuth = {},
+                        onDismiss = { showBannerBookingDialog = false },
+                        onBookWithPoints = { title, subtitle, imageKey, imageUrl, targetUrl, themeKey ->
+                            viewModel.bookBannerWithPoints(
+                                title = title,
+                                subtitle = subtitle,
+                                imageKey = imageKey,
+                                imageUrl = imageUrl,
+                                targetUrl = targetUrl,
+                                themeKey = themeKey,
+                                onDone = { showBannerBookingDialog = false }
+                            )
+                        },
+                        onBookWithPlayBilling = { title, subtitle, imageKey, imageUrl, targetUrl, themeKey ->
+                            billingManager.launchTargetPurchase(
+                                context.findActivity(),
+                                PlayPurchaseTarget.BannerBooking(
+                                    title = title,
+                                    subtitle = subtitle,
+                                    imageKey = imageKey,
+                                    imageUrl = imageUrl,
+                                    targetUrl = targetUrl,
+                                    themeKey = themeKey
+                                )
+                            )
+                        }
+                    )
                 }
             }
         }

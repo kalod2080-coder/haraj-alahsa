@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.PlayCircle
@@ -106,6 +107,7 @@ import com.example.core.ListingMediaStore
 import com.example.data.AiListingDraft
 import com.example.data.HarajConstants
 import com.example.data.PIN_COST_POINTS
+import com.example.data.PIN_PRICE_SAR
 import com.example.ui.components.AhsaMapCard
 import com.example.ui.theme.HarajBlue
 import com.example.ui.theme.HarajBlueSoft
@@ -132,6 +134,7 @@ fun AddListingScreen(
     isDraftBusy: Boolean,
     onBack: () -> Unit,
     onGenerateAiDraft: (String, String, String, (AiListingDraft) -> Unit) -> Unit,
+    onPayDirectPinWithCard: (title: String, onPaid: () -> Unit) -> Unit = { _, _ -> },
     onPublish: (
         title: String,
         description: String,
@@ -143,6 +146,7 @@ fun AddListingScreen(
         latitude: Double,
         longitude: Double,
         pinListing: Boolean,
+        pinPaidViaCard: Boolean,
         commissionPledged: Boolean,
         photoUris: List<Uri>,
         videoUri: Uri?
@@ -178,6 +182,7 @@ fun AddListingScreen(
 
     var commissionPledged by remember { mutableStateOf(false) }
     var pinListing by remember { mutableStateOf(false) }
+    var directPinPaid by remember { mutableStateOf(false) }
     var aiTip by remember { mutableStateOf<String?>(null) }
     var stepValidationError by remember { mutableStateOf<String?>(null) }
 
@@ -991,46 +996,110 @@ fun AddListingScreen(
                         )
                     }
 
-                    // Pin Offer Toggle (-15 points)
+                    // Pin Offer Dual Options: 15 Gold Coins OR 5 SAR Direct Google Play Card
                     Surface(
                         shape = RoundedCornerShape(16.dp),
-                        color = if (pinListing) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surface,
+                        color = if (pinListing || directPinPaid) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surface,
                         border = BorderStroke(
-                            1.dp,
-                            if (pinListing) HarajPinnedAmber else MaterialTheme.colorScheme.outline
+                            1.2.dp,
+                            if (pinListing || directPinPaid) HarajPinnedAmber else MaterialTheme.colorScheme.outline
                         ),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable(enabled = canAffordPin) { pinListing = !pinListing }
                                 .padding(14.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(Icons.Filled.PushPin, contentDescription = null, tint = HarajPinnedAmber, modifier = Modifier.size(26.dp))
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "تثبيت العرض في المقدمة (15 عملة ذهبية) 👑",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Text(
-                                    text = if (canAffordPin) "يظهر عرضك أول القائمة بإطار ذهبي مميز (رصيدك: 🪙 $walletPoints عملة)"
-                                    else "رصيدك (🪙 $walletPoints عملة) غير كافٍ — اشحن من المحفظة",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (canAffordPin) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
-                                )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Filled.PushPin, contentDescription = null, tint = HarajPinnedAmber, modifier = Modifier.size(24.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "تثبيت العرض في مقدمة الرئيسية 👑",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = when {
+                                            directPinPaid -> "تم الدفع بنجاح عبر Google Play — سيُنشر إعلانك مثبّتاً بإطار ذهبي ✓"
+                                            pinListing -> "سيُخصم $PIN_COST_POINTS عملة ذهبية عند النشر (رصيدك: 🪙 $walletPoints)"
+                                            else -> "اختر طريقة التثبيت لإبراز إعلانك بإطار ذهبي أعلى القائمة"
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (directPinPaid || pinListing) Color(0xFF0B4F32) else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
                             }
-                            Switch(
-                                checked = pinListing,
-                                onCheckedChange = { if (canAffordPin) pinListing = it },
-                                enabled = canAffordPin,
-                                colors = SwitchDefaults.colors(checkedTrackColor = HarajPinnedAmber),
-                                modifier = Modifier.testTag("pin_listing_switch")
-                            )
+
+                            if (!directPinPaid) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            if (canAffordPin) {
+                                                pinListing = !pinListing
+                                            } else {
+                                                Toast.makeText(
+                                                    context,
+                                                    "رصيدك ($walletPoints عملة) غير كافٍ، المطلوب $PIN_COST_POINTS عملة ذهبية.",
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = if (pinListing) HarajPinnedAmber else HarajBlue,
+                                            contentColor = Color.White
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(52.dp)
+                                            .testTag("pin_listing_switch")
+                                    ) {
+                                        Text(
+                                            text = if (pinListing) "✓ مُفعّل (-15 عملة 🪙)" else "تثبيت بـ $PIN_COST_POINTS عملة ذهبية 🪙",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
+                                    }
+
+                                    Button(
+                                        onClick = {
+                                            onPayDirectPinWithCard(title.ifBlank { "إعلان جديد" }) {
+                                                directPinPaid = true
+                                                pinListing = false
+                                            }
+                                        },
+                                        enabled = !isBusy,
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = Color(0xFF0066CC),
+                                            contentColor = Color.White
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(52.dp)
+                                            .testTag("pin_listing_card_button")
+                                    ) {
+                                        Icon(Icons.Filled.CreditCard, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = "تثبيت مباشر ($PIN_PRICE_SAR ريال) 💳",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
 
@@ -1065,7 +1134,11 @@ fun AddListingScreen(
                                 )
                                 Spacer(Modifier.width(6.dp))
                                 val priceSummary = if (parsedPrice > 0L) "${numFormat.format(parsedPrice)} ر.س" else "على السوم"
-                                val pinSummary = if (pinListing) " • مثبّت (-15 عملة 🪙)" else ""
+                                val pinSummary = when {
+                                    directPinPaid -> " • مثبّت (مدفوع بالبطاقة 👑)"
+                                    pinListing -> " • مثبّت (-15 عملة 🪙)"
+                                    else -> ""
+                                }
                                 Text(
                                     text = "$title • $selectedDistrict • $priceSummary$pinSummary",
                                     style = MaterialTheme.typography.labelMedium,
@@ -1408,7 +1481,7 @@ fun AddListingScreen(
                                         description.trim().length < 5 -> {
                                             stepValidationError = "يرجى كتابة وصف للعرض (5 أحرف على الأقل) قبل الانتقال للمعاهدة."
                                         }
-                                        pinListing && !canAffordPin -> {
+                                        pinListing && !directPinPaid && !canAffordPin -> {
                                             stepValidationError = "رصيدك غير كافٍ لتثبيت الإعلان (المطلوب 15 عملة ذهبية)."
                                         }
                                         else -> {
@@ -1470,7 +1543,7 @@ fun AddListingScreen(
                                             stepValidationError = "يرجى كتابة وصف للعرض (5 أحرف على الأقل)."
                                             currentStep = 2
                                         }
-                                        pinListing && !canAffordPin -> {
+                                        pinListing && !directPinPaid && !canAffordPin -> {
                                             stepValidationError = "رصيدك غير كافٍ لتثبيت الإعلان (المطلوب 15 عملة ذهبية)."
                                             currentStep = 2
                                         }
@@ -1486,7 +1559,8 @@ fun AddListingScreen(
                                                 phone,
                                                 latitude,
                                                 longitude,
-                                                pinListing,
+                                                pinListing && !directPinPaid,
+                                                directPinPaid,
                                                 commissionPledged,
                                                 pickedPhotoUris.toList(),
                                                 pickedVideoUri
@@ -1514,6 +1588,7 @@ fun AddListingScreen(
                                     Text(
                                         text = when {
                                             !commissionPledged -> "تعهّد بالعمولة للنشر"
+                                            directPinPaid -> "نشر الإعلان مثبّتاً 👑"
                                             pinListing -> "نشر وتثبيت (-15 عملة 🪙)"
                                             else -> "نشر الإعلان الآن"
                                         },
