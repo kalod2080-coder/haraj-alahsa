@@ -1,5 +1,7 @@
 package com.example.data
 
+import com.google.firebase.Timestamp
+
 const val SEED_LISTING_PREFIX = "seed_v1_"
 
 data class SeedListingSpec(
@@ -749,4 +751,37 @@ object SeedCatalog {
             verifiedSeller = false
         )
     )
+
+    fun toListingList(ownerUid: String = "demo_catalog_owner"): List<Listing> {
+        val baseSeconds = 1_767_225_600L // Fixed baseline epoch so relative ordering stays stable across launches
+        return ITEMS.mapIndexed { index, spec ->
+            val district = HarajConstants.districtByName(spec.district)
+            val ts = Timestamp(baseSeconds - (index * 180L), 0)
+            Listing(
+                id = spec.id,
+                userId = ownerUid,
+                sellerName = spec.sellerName,
+                title = spec.title,
+                description = spec.description,
+                price = spec.price,
+                category = spec.category,
+                district = spec.district,
+                imageKey = spec.imageKey,
+                contactPhone = "",
+                serialNumber = spec.serialNumber,
+                viewsCount = spec.viewsCount,
+                latitude = district.latitude,
+                longitude = district.longitude,
+                pinned = spec.pinned,
+                commissionPledged = true,
+                verifiedSeller = spec.verifiedSeller,
+                isDemoAd = true,
+                status = "active",
+                highestBid = 0L,
+                repliesCount = 0L,
+                createdAt = ts,
+                updatedAt = ts
+            )
+        }
+    }
 }

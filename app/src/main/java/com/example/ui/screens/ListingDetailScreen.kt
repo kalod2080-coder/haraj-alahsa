@@ -206,8 +206,57 @@ fun ListingDetailScreen(
 
     val cleanPhone = listing.contactPhone.trim()
     val hasPhone = cleanPhone.isNotBlank()
+    val isDemoOrNoPhone = listing.isDemoListing() || !hasPhone
     val waPhone = cleanPhone.replaceFirst(Regex("^0"), "966").replace("+", "")
     val shareFormattedText = remember(listing) { HarajConstants.formatShareText(listing) }
+    var showDemoContactDialog by remember { mutableStateOf(false) }
+
+    if (showDemoContactDialog) {
+        AlertDialog(
+            onDismissRequest = { showDemoContactDialog = false },
+            containerColor = Color.White,
+            icon = {
+                Icon(
+                    imageVector = Icons.Filled.Message,
+                    contentDescription = null,
+                    tint = HarajBlue,
+                    modifier = Modifier.size(30.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = "إعلان تجريبي",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = HarajTextPrimary
+                )
+            },
+            text = {
+                Text(
+                    text = "هذا العرض تجريبي، يمكنك مراسلة المعلن عبر المحادثة داخل التطبيق 💬",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = HarajTextSecondary
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDemoContactDialog = false
+                        if (isGuest) onRequireAuth("سجّل دخولك لبدء محادثة مباشرة مع البائع.")
+                        else onStartChat()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = HarajBlue)
+                ) {
+                    Text("مراسلة داخل التطبيق", fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDemoContactDialog = false }) {
+                    Text("حسناً")
+                }
+            }
+        )
+    }
 
     val shareViaWhatsApp: () -> Unit = {
         val encoded = Uri.encode(shareFormattedText)
@@ -887,67 +936,55 @@ fun ListingDetailScreen(
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (hasPhone) {
-                        Button(
-                            onClick = {
+                    Button(
+                        onClick = {
+                            if (isDemoOrNoPhone) {
+                                showDemoContactDialog = true
+                            } else {
                                 val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$cleanPhone"))
                                 runCatching { context.startActivity(intent) }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = HarajBlue),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("call_seller_button")
-                        ) {
-                            Icon(Icons.Filled.Call, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("اتصال", style = MaterialTheme.typography.labelLarge)
-                        }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = HarajBlue),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("call_seller_button")
+                    ) {
+                        Icon(Icons.Filled.Call, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("اتصال", style = MaterialTheme.typography.labelLarge)
+                    }
 
-                        Button(
-                            onClick = {
+                    Button(
+                        onClick = {
+                            if (isDemoOrNoPhone) {
+                                showDemoContactDialog = true
+                            } else {
                                 val msg = Uri.encode("السلام عليكم، بخصوص إعلانك رقم #${listing.effectiveSerialNumber()} في حراج الأحساء: ${listing.title}")
                                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse("https://wa.me/$waPhone?text=$msg"))
                                 runCatching { context.startActivity(intent) }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = HarajWhatsApp),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("whatsapp_seller_button")
-                        ) {
-                            Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("واتساب", style = MaterialTheme.typography.labelLarge)
-                        }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = HarajWhatsApp),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("whatsapp_seller_button")
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("واتساب", style = MaterialTheme.typography.labelLarge)
+                    }
 
-                        Button(
-                            onClick = {
-                                if (isGuest) onRequireAuth("سجّل دخولك لبدء محادثة مباشرة مع البائع.")
-                                else onStartChat()
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = HarajPriceGreen),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.weight(1f).height(48.dp).testTag("chat_seller_button")
-                        ) {
-                            Icon(Icons.Filled.Message, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(5.dp))
-                            Text("محادثة", style = MaterialTheme.typography.labelLarge)
-                        }
-                    } else {
-                        Button(
-                            onClick = {
-                                if (isGuest) onRequireAuth("سجّل دخولك لبدء محادثة مباشرة مع البائع.")
-                                else onStartChat()
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = HarajBlue),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth().height(50.dp).testTag("chat_seller_button")
-                        ) {
-                            Icon(Icons.Filled.Message, contentDescription = null, modifier = Modifier.size(20.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                "مراسلة البائع داخل التطبيق 💬",
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                    Button(
+                        onClick = {
+                            if (isGuest) onRequireAuth("سجّل دخولك لبدء محادثة مباشرة مع البائع.")
+                            else onStartChat()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = HarajPriceGreen),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).height(48.dp).testTag("chat_seller_button")
+                    ) {
+                        Icon(Icons.Filled.Message, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("محادثة", style = MaterialTheme.typography.labelLarge)
                     }
                 }
             }

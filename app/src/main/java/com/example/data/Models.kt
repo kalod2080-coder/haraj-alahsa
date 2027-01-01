@@ -237,136 +237,9 @@ object HarajConstants {
         "محتوى مسيء أو غير لائق"
     )
 
-    val GUEST_CATALOG_LISTINGS = listOf(
-        Listing(
-            id = "seed_ahsa_landcruiser",
-            userId = "guest_preview_seller_1",
-            sellerName = "معرض واحة الأحساء للسيارات",
-            title = "تويوتا شاص لاندكروزر نظيف جداً - وكالة",
-            description = "سيارة بحالة ممتازة وممشى خفيف جداً، استخدام شخصي في الأحساء. بودي وكالة بدون رش، كفرات جديدة، ومكيف ثلاجة. الفحص والاستمارة سارية.",
-            price = 138000L,
-            category = "سيارات",
-            district = "الهفوف",
-            imageKey = "img_ahsa_car",
-            contactPhone = "0501234567",
-            serialNumber = 1048291L,
-            viewsCount = 412L,
-            latitude = 25.3800,
-            longitude = 49.5888,
-            pinned = true,
-            commissionPledged = true,
-            verifiedSeller = true,
-            status = "active",
-            highestBid = 132000L,
-            repliesCount = 1L
-        ),
-        Listing(
-            id = "seed_ahsa_villa",
-            userId = "guest_preview_seller_2",
-            sellerName = "مكتب عقار المبرز الموثق",
-            title = "فيلا مودرن فاخرة حي المحاسن بالمبرز",
-            description = "فيلا دورين وملحق بمساحة 450 متر مربع على شارع 20، تشطيب راقي بحجر الرياض ونوافذ مشربية عصرية، حديقة أمامية ونخيل، قريبة من الخدمات والمدارس.",
-            price = 1450000L,
-            category = "عقارات",
-            district = "محاسن",
-            imageKey = "img_ahsa_villa",
-            contactPhone = "0552345678",
-            serialNumber = 1048284L,
-            viewsCount = 689L,
-            latitude = 25.4211,
-            longitude = 49.5819,
-            pinned = true,
-            commissionPledged = true,
-            verifiedSeller = true,
-            status = "active",
-            highestBid = 0L,
-            repliesCount = 0L
-        ),
-        Listing(
-            id = "seed_ahsa_dates",
-            userId = "guest_preview_seller_3",
-            sellerName = "مزارع العيون للتمور",
-            title = "تمر خلاص الأحساء فاخر حبة كبيرة - إنتاج المزرعة",
-            description = "خلاص أحسائي صافي ومفرز يدوياً من مزارع العيون، مضغوط طبيعي بدون أي إضافات. متوفر بالكرتون والسلة التراثية مع توصيل داخل الأحساء.",
-            price = 180L,
-            category = "تمر الأحساء ومنتجات زراعية",
-            district = "العيون",
-            imageKey = "img_ahsa_dates",
-            contactPhone = "0543456789",
-            serialNumber = 1048270L,
-            viewsCount = 245L,
-            latitude = 25.6050,
-            longitude = 49.5750,
-            pinned = false,
-            commissionPledged = true,
-            status = "active",
-            highestBid = 160L,
-            repliesCount = 0L
-        ),
-        Listing(
-            id = "seed_ahsa_tech",
-            userId = "guest_preview_seller_4",
-            sellerName = "أبو خالد للإلكترونيات",
-            title = "جوال تيتانيوم ولابتوب ألمنيوم أخو الجديد",
-            description = "طقم عمل متكامل استخدام خفيف مع كامل الكراتين والشواحن الأصلية والضمان الساري. التسليم يد بيد في العمران أو الهفوف بعد المعاينة.",
-            price = 6400L,
-            category = "أجهزة وإلكترونيات",
-            district = "العمران",
-            imageKey = "img_ahsa_electronics",
-            contactPhone = "0564567890",
-            serialNumber = 1048259L,
-            viewsCount = 193L,
-            latitude = 25.4150,
-            longitude = 49.7180,
-            pinned = false,
-            commissionPledged = true,
-            status = "active",
-            highestBid = 5900L,
-            repliesCount = 0L
-        ),
-        Listing(
-            id = "seed_ahsa_majlis",
-            userId = "guest_preview_seller_5",
-            sellerName = "مفروشات الجفر التراثية",
-            title = "خدمة تنسيق وتأثيث مجالس أحسائية تراثية",
-            description = "تفصيل وتنجيد مجالس شعبية ومودرن بلمسات أحسائية أصيلة، خشب ممتاز وإسفنج ضغط عالي مع سرعة في الإنجاز والتوصيل للجفر والقرى الشرقية.",
-            price = 0L,
-            category = "أثاث ومفروشات",
-            district = "الجفر",
-            imageKey = "img_ahsa_villa",
-            contactPhone = "0535678901",
-            serialNumber = 1048231L,
-            viewsCount = 138L,
-            latitude = 25.3770,
-            longitude = 49.7210,
-            pinned = false,
-            commissionPledged = true,
-            status = "active",
-            highestBid = 0L,
-            repliesCount = 0L
-        ),
-        Listing(
-            id = "seed_ahsa_farm_dates",
-            userId = "guest_preview_seller_6",
-            sellerName = "نوادر القارة الشرقية",
-            title = "سلال خوص أحسائي تراثية مع تمر خلاص وشيشي",
-            description = "صناعة يدوية متقنة من خوص نخيل القرى الشرقية، هدية فاخرة للمناسبات والضيافة مع تعبئة طازجة من خلاص وشيشي الأحساء الفاخر.",
-            price = 260L,
-            category = "تمر الأحساء ومنتجات زراعية",
-            district = "القارة",
-            imageKey = "img_ahsa_dates",
-            contactPhone = "0596789012",
-            serialNumber = 1048215L,
-            viewsCount = 176L,
-            latitude = 25.3400,
-            longitude = 49.6550,
-            pinned = false,
-            commissionPledged = true,
-            status = "active",
-            highestBid = 0L,
-            repliesCount = 0L
-        )
-    )
+    val GUEST_CATALOG_LISTINGS: List<Listing> by lazy {
+        SeedCatalog.toListingList()
+    }
 
     val DEFAULT_PROMO_BANNERS = listOf(
         PromoBanner(
@@ -635,6 +508,7 @@ data class Listing(
     val pinned: Boolean = false,
     val commissionPledged: Boolean = true,
     val verifiedSeller: Boolean = false,
+    @get:PropertyName("isDemoAd") @PropertyName("isDemoAd") val isDemoAd: Boolean = false,
     val status: String = "active",
     val highestBid: Long = 0L,
     val repliesCount: Long = 0L,
@@ -645,6 +519,8 @@ data class Listing(
         if (serialNumber > 0L) return serialNumber
         return 1000000L + (abs(id.hashCode().toLong()) % 899999L)
     }
+
+    fun isDemoListing(): Boolean = isDemoAd || id.startsWith(SEED_LISTING_PREFIX)
 }
 
 data class PendingProfileDraft(

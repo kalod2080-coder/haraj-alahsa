@@ -717,7 +717,7 @@ private fun AdminModerationSection(
     var showDeleteSeedsConfirm by remember { mutableStateOf(false) }
 
     val seedCount = remember(listings) {
-        listings.count { it.id.startsWith(SEED_LISTING_PREFIX) }
+        listings.count { it.isDemoListing() }
     }
 
     if (showDeleteSeedsConfirm) {

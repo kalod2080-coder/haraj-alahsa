@@ -251,45 +251,41 @@ class HarajRepository(
     }
 
     private suspend fun seedInitialAhsaListings(ownerUid: String, sellerName: String) {
+        val demoEnabled = runCatching {
+            val doc = db.collection("app_settings").document("demo_ads").get().await()
+            !doc.exists() || (doc.getBoolean("enabled") ?: true)
+        }.getOrDefault(true)
+        if (!demoEnabled) return
+
         val batch = db.batch()
-        HarajConstants.GUEST_CATALOG_LISTINGS.forEach { sample ->
-            val payload = mutableMapOf<String, Any>(
+        SeedCatalog.ITEMS.forEach { spec ->
+            val district = HarajConstants.districtByName(spec.district)
+            val payload = mapOf<String, Any>(
                 "userId" to ownerUid,
-                "sellerName" to sellerName,
-                "title" to sample.title,
-                "description" to sample.description,
-                "price" to sample.price,
-                "category" to sample.category,
-                "district" to sample.district,
-                "imageKey" to sample.imageKey,
-                "contactPhone" to sample.contactPhone,
-                "serialNumber" to sample.serialNumber,
-                "viewsCount" to sample.viewsCount,
-                "latitude" to sample.latitude,
-                "longitude" to sample.longitude,
-                "pinned" to sample.pinned,
+                "sellerName" to spec.sellerName.take(80),
+                "title" to spec.title.take(120),
+                "description" to spec.description.take(2500),
+                "price" to spec.price,
+                "category" to spec.category,
+                "district" to spec.district,
+                "imageKey" to spec.imageKey,
+                "contactPhone" to "",
+                "serialNumber" to spec.serialNumber,
+                "viewsCount" to spec.viewsCount,
+                "latitude" to district.latitude,
+                "longitude" to district.longitude,
+                "pinned" to spec.pinned,
                 "commissionPledged" to true,
+                "verifiedSeller" to spec.verifiedSeller,
+                "isDemoAd" to true,
                 "status" to "active",
-                "highestBid" to sample.highestBid,
-                "repliesCount" to sample.repliesCount,
+                "highestBid" to 0L,
+                "repliesCount" to 0L,
                 "createdAt" to FieldValue.serverTimestamp(),
                 "updatedAt" to FieldValue.serverTimestamp()
             )
-            batch.set(db.collection("listings").document(sample.id), payload)
+            batch.set(db.collection("listings").document(spec.id), payload)
         }
-        batch.set(
-            db.collection("listings").document("seed_ahsa_landcruiser")
-                .collection("replies").document("seed_reply_1"),
-            mapOf(
-                "listingId" to "seed_ahsa_landcruiser",
-                "listingOwnerId" to ownerUid,
-                "userId" to ownerUid,
-                "authorName" to "أبو عبدالله الأحسائي",
-                "text" to "ما شاء الله تبارك الله، أسوم بـ 132 ألف ريال وصامل بعد الفحص.",
-                "bidAmount" to 132000L,
-                "createdAt" to FieldValue.serverTimestamp()
-            )
-        )
         batch.commit().await()
     }
 
@@ -2241,6 +2237,11 @@ class HarajRepository(
 
     // --- Owner Seed & Cleanup Controls (50 Realistic Phone-Free Listings) ---
 
+    fun observeDemoAdsEnabled(): Flow<Boolean> =
+        db.collection("app_settings").document("demo_ads")
+            .snapshots()
+            .map { snap -> !snap.exists() || (snap.getBoolean("enabled") ?: true) }
+
     suspend fun seedRealisticListings(): Result<Int> {
         val path = "listings"
         return try {
@@ -2257,10 +2258,6 @@ class HarajRepository(
                 .toSet()
 
             val toCreate = SeedCatalog.ITEMS.filter { it.id !in existingSeedIds }
-            if (toCreate.isEmpty()) {
-                return Result.success(0)
-            }
-
             val batch = db.batch()
             toCreate.forEach { spec ->
                 val district = HarajConstants.districtByName(spec.district)
@@ -2281,6 +2278,7 @@ class HarajRepository(
                     "pinned" to spec.pinned,
                     "commissionPledged" to true,
                     "verifiedSeller" to spec.verifiedSeller,
+                    "isDemoAd" to true,
                     "status" to "active",
                     "highestBid" to 0L,
                     "repliesCount" to 0L,
@@ -2289,6 +2287,11 @@ class HarajRepository(
                 )
                 batch.set(db.collection("listings").document(spec.id), payload)
             }
+            batch.set(
+                db.collection("app_settings").document("demo_ads"),
+                mapOf("enabled" to true, "updatedAt" to FieldValue.serverTimestamp()),
+                SetOptions.merge()
+            )
             batch.commit().await()
             Result.success(toCreate.size)
         } catch (e: CancellationException) {
@@ -2310,16 +2313,28 @@ class HarajRepository(
                 .get()
                 .await()
                 .documents
-                .filter { it.id.startsWith(SEED_LISTING_PREFIX) }
+                .filter { it.id.startsWith(SEED_LISTING_PREFIX) || it.getBoolean("isDemoAd") == true }
 
+            val toggleRef = db.collection("app_settings").document("demo_ads")
             if (docsToDelete.isEmpty()) {
+                toggleRef.set(
+                    mapOf("enabled" to false, "updatedAt" to FieldValue.serverTimestamp()),
+                    SetOptions.merge()
+                ).await()
                 return Result.success(0)
             }
 
-            docsToDelete.chunked(450).forEach { chunk ->
+            docsToDelete.chunked(450).forEachIndexed { idx, chunk ->
                 val batch = db.batch()
                 chunk.forEach { doc ->
                     batch.delete(doc.reference)
+                }
+                if (idx == 0) {
+                    batch.set(
+                        toggleRef,
+                        mapOf("enabled" to false, "updatedAt" to FieldValue.serverTimestamp()),
+                        SetOptions.merge()
+                    )
                 }
                 batch.commit().await()
             }

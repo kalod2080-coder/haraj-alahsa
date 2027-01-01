@@ -152,6 +152,7 @@ service cloud.firestore {
              data.pinned is bool &&
              data.commissionPledged == true &&
              (!('verifiedSeller' in data) || data.verifiedSeller is bool) &&
+             (!('isDemoAd' in data) || data.isDemoAd is bool) &&
              data.status in ['active', 'sold'] &&
              data.highestBid is int && data.highestBid >= 0 && data.highestBid <= 100000000 &&
              data.repliesCount is int && data.repliesCount >= 0 &&
@@ -336,7 +337,7 @@ service cloud.firestore {
                        incoming().keys().hasOnly([
                          'userId', 'sellerName', 'title', 'description', 'price',
                          'category', 'district', 'imageKey', 'contactPhone', 'serialNumber', 'viewsCount',
-                         'latitude', 'longitude', 'pinned', 'commissionPledged', 'verifiedSeller', 'status',
+                         'latitude', 'longitude', 'pinned', 'commissionPledged', 'verifiedSeller', 'isDemoAd', 'status',
                          'highestBid', 'repliesCount', 'createdAt', 'updatedAt'
                        ]) &&
                        isValidListing(incoming());
@@ -416,9 +417,9 @@ service cloud.firestore {
 
     // --- /app_settings/{docId} (Publicly readable dynamic packages & gateway settings, admin writable) ---
     match /app_settings/{docId} {
-      allow get: if docId in ['packages', 'payment_gateway'];
+      allow get: if docId in ['packages', 'payment_gateway', 'demo_ads'];
       allow list: if false;
-      allow create, update: if docId in ['packages', 'payment_gateway'] && isAdmin();
+      allow create, update: if docId in ['packages', 'payment_gateway', 'demo_ads'] && isAdmin();
       allow delete: if false;
     }
 

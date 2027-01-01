@@ -159,24 +159,42 @@ class HarajViewModel(
         }
     }
 
-    // Two-tier error unwrapping for snapshots() streams with offline cache resilience
-    val listingsState: StateFlow<UiState<List<Listing>>> = repository.observeListings()
-        .map<List<Listing>, UiState<List<Listing>>> { list ->
-            UiState.Success(if (list.isNotEmpty()) list else HarajConstants.GUEST_CATALOG_LISTINGS)
-        }
+    private val demoAdsEnabled: StateFlow<Boolean> = repository.observeDemoAdsEnabled()
         .catch { error ->
             val fsError = generateSequence(error) { it.cause }
                 .filterIsInstance<FirebaseFirestoreException>()
                 .firstOrNull()
             if (fsError == null && error is CancellationException) throw error
-            val root = fsError ?: error
-            Log.w(TAG, "Error observing listings (falling back gracefully)", root)
-            if (isOfflineOrTransientError(root)) {
-                emit(UiState.Success(HarajConstants.GUEST_CATALOG_LISTINGS))
-            } else {
-                emit(UiState.Success(HarajConstants.GUEST_CATALOG_LISTINGS))
-            }
+            emit(true)
         }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
+
+    // Two-tier error unwrapping for snapshots() streams with automatic 50-item demo catalog merge
+    val listingsState: StateFlow<UiState<List<Listing>>> = combine(
+        repository.observeListings()
+            .catch { error ->
+                val fsError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (fsError == null && error is CancellationException) throw error
+                val root = fsError ?: error
+                Log.w(TAG, "Error observing listings (falling back gracefully)", root)
+                emit(emptyList())
+            },
+        demoAdsEnabled
+    ) { remoteList, showDemoAds ->
+        val merged = if (showDemoAds) {
+            val remoteIds = remoteList.mapTo(mutableSetOf()) { it.id }
+            val missingDemo = HarajConstants.GUEST_CATALOG_LISTINGS.filter { it.id !in remoteIds }
+            (remoteList + missingDemo).sortedWith(
+                compareByDescending<Listing> { it.pinned }
+                    .thenByDescending { it.createdAt?.toDate()?.time ?: 0L }
+            )
+        } else {
+            remoteList.filter { !it.isDemoListing() }
+        }
+        UiState.Success(merged)
+    }
         .stateIn(
             viewModelScope,
             SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS),
@@ -1261,9 +1279,9 @@ class HarajViewModel(
             repository.deleteSeedListings()
                 .onSuccess { count ->
                     if (count == 0) {
-                        _events.tryEmit("لا توجد إعلانات افتراضية لحذفها حالياً.")
+                        _events.tryEmit("تم إخفاء جميع الإعلانات الافتراضية من الصفحة الرئيسية بنجاح 🗑️")
                     } else {
-                        _events.tryEmit("تم حذف $count إعلاناً افتراضياً بنجاح 🗑️")
+                        _events.tryEmit("تم حذف $count إعلاناً افتراضياً وإخفاؤها من الرئيسية بنجاح 🗑️")
                     }
                 }
                 .onFailure { e ->
