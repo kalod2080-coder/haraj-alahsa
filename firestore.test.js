@@ -547,3 +547,59 @@ test("Account owner can permanently delete own users profile, wallet logs, selle
   await assertSucceeds(aliceDb.collection("users").doc(ALICE_UID).delete());
 });
 
+test("Signed-in user can publish to /ads with Base64 imageData & reply, and 3rd admin can update commission_rate", async () => {
+  const aliceDb = testEnv.authenticatedContext(ALICE_UID, { email: "alice@example.com" }).firestore();
+  const bobDb = testEnv.authenticatedContext(BOB_UID, { email: "bob@example.com" }).firestore();
+  const thirdAdminDb = testEnv.authenticatedContext("admin_3", { email: "qwert.199432@gmail.com" }).firestore();
+  const ts = new Date(Date.now() - 2000);
+
+  // Alice publishes new listing into /ads collection with imageData and emulator GPS coords
+  await assertSucceeds(
+    aliceDb.collection("ads").doc("ad_new_1").set({
+      ...validListingPayload(ALICE_UID),
+      latitude: 37.421998,
+      longitude: -122.084,
+      imageData: "ZmFrZV9iYXNlNjRfaW1hZ2U=",
+      imageUrl: "",
+    })
+  );
+
+  // Public/Bob can read active ad in /ads and post a reply/bid
+  await assertSucceeds(bobDb.collection("ads").doc("ad_new_1").get());
+  await assertSucceeds(
+    bobDb.collection("ads").doc("ad_new_1").collection("replies").doc("rep_1").set({
+      listingId: "ad_new_1",
+      listingOwnerId: ALICE_UID,
+      userId: BOB_UID,
+      authorName: "سالم",
+      text: "أسوم بـ 86000",
+      bidAmount: 86000,
+      createdAt: ts,
+    })
+  );
+
+  // Non-admin cannot change commission_rate
+  await assertFails(
+    aliceDb.collection("app_settings").doc("general").set({
+      commission_rate: 1.5,
+    })
+  );
+
+  // 3rd authorized admin qwert.199432@gmail.com CAN set commission_rate and read/moderate
+  await assertSucceeds(
+    thirdAdminDb.collection("app_settings").doc("general").set({
+      commission_rate: 2.5,
+      updatedBy: "qwert.199432@gmail.com",
+    })
+  );
+  await assertSucceeds(bobDb.collection("app_settings").doc("general").get());
+
+  // Out-of-bounds commission rate is rejected
+  await assertFails(
+    thirdAdminDb.collection("app_settings").doc("general").set({
+      commission_rate: 80,
+    })
+  );
+});
+
+

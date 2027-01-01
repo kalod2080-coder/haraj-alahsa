@@ -72,10 +72,11 @@ sealed interface PlayPurchaseTarget {
         val amountSar: Long,
         val senderName: String,
         val listingSerial: String,
-        val note: String
+        val note: String,
+        val ratePercentLabel: String = "2.5%"
     ) : PlayPurchaseTarget {
         override val productId: String = PlayProductIds.COMMISSION_PAYMENT
-        override val label: String = "سداد عمولة 5% ($amountSar ر.س)"
+        override val label: String = "سداد عمولة $ratePercentLabel ($amountSar ر.س)"
         override val priceSar: Long = amountSar.coerceAtLeast(1L)
         override val pointsAwarded: Long = 0L
     }
@@ -95,7 +96,7 @@ data class VerifiedPlayPurchase(
  * - VIP merchant tiers (haraj_vip_silver, haraj_vip_gold, haraj_vip_showroom)
  * - Direct listing pin (haraj_pin_ad)
  * - Home promo banner booking (haraj_banner_ad)
- * - Commission 5% settlement (haraj_commission_payment)
+ * - Commission settlement (haraj_commission_payment)
  *
  * Security & Policy:
  * - Zero manual card inputs or mock payment successes.

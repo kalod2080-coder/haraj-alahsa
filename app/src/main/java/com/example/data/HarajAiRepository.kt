@@ -56,7 +56,7 @@ class HarajAiRepository {
         val numberRegex = Regex("""\d[\d,]*""")
         val candidates = numberRegex.findAll(text)
             .mapNotNull { it.value.replace(",", "").toLongOrNull() }
-            .filter { it > 0L && it != 5L }
+            .filter { it > 0L }
             .toList()
 
         return candidates.maxOrNull()
@@ -105,13 +105,14 @@ class HarajAiRepository {
         }
     }
 
-    private fun buildCommissionReply(amountSar: Long): String {
-        val commission = (amountSar * 0.05).roundToLong()
+    private fun buildCommissionReply(amountSar: Long, commissionRate: Double = DEFAULT_COMMISSION_RATE): String {
+        val commission = calculateCommissionSar(amountSar, commissionRate)
+        val rateLabel = formatCommissionPercent(commissionRate)
         val net = (amountSar - commission).coerceAtLeast(0L)
         return buildString {
-            appendLine("حساب عمولة حراج الأحساء (5%):")
+            appendLine("حساب عمولة حراج الأحساء ($rateLabel):")
             appendLine("• مبلغ البيع: ${numberFormat.format(amountSar)} ر.س")
-            appendLine("• العمولة المستحقة (5%): ${numberFormat.format(commission)} ر.س")
+            appendLine("• العمولة المستحقة ($rateLabel): ${numberFormat.format(commission)} ر.س")
             appendLine("• صافي المبلغ للبائع: ${numberFormat.format(net)} ر.س")
             appendLine()
             appendLine("التسليم خلال 7 أيام من إتمام البيع، وبذمة البائع.")
@@ -154,7 +155,7 @@ class HarajAiRepository {
             "مواشي" -> listOf(
                 "المعاينة: متاحة على الطبيعة في $district بالأحساء قبل الاتفاق.",
                 "البيع: للصامل والسوم برقم الجوال للجدية.",
-                "العمولة: على المشتري أو حسب الاتفاق، ونلتزم بعمولة التطبيق 5%."
+                "العمولة: على المشتري أو حسب الاتفاق، ونلتزم بعمولة التطبيق الرسمية."
             )
             "أثاث" -> listOf(
                 "النظافة: خالٍ من الكسور أو العيوب الكبيرة وبحالة مرتبة.",
@@ -248,6 +249,7 @@ class HarajAiRepository {
 
     suspend fun streamBidAdvice(
         listing: Listing,
+        commissionRate: Double = DEFAULT_COMMISSION_RATE,
         onPartial: (String) -> Unit
     ): Result<String> = try {
         val asking = listing.price
@@ -257,6 +259,7 @@ class HarajAiRepository {
             asking > 0L -> asking
             else -> 0L
         }
+        val rateLabel = formatCommissionPercent(commissionRate)
 
         val advice = buildString {
             appendLine("تحليل سريع لإعلان «${listing.title}» (${listing.district}):")
@@ -272,8 +275,8 @@ class HarajAiRepository {
                 appendLine("• أعلى سوم حالي: ${numberFormat.format(currentBid)} ر.س (يفضّل الزيادة بفارق معقول لإثبات الجدية).")
             }
             if (baseAmount > 0L) {
-                val comm = (baseAmount * 0.05).roundToLong()
-                appendLine("• عمولة التطبيق (5%) عند هذا السعر: ${numberFormat.format(comm)} ر.س.")
+                val comm = calculateCommissionSar(baseAmount, commissionRate)
+                appendLine("• عمولة التطبيق ($rateLabel) عند هذا السعر: ${numberFormat.format(comm)} ر.س.")
             }
             appendLine("• نصيحة المعاينة: تم اللقاء في مكان عام داخل ${listing.district} وعاين السلعة جيداً قبل تحويل المبلغ.")
         }.trim()
@@ -286,56 +289,64 @@ class HarajAiRepository {
         Result.failure(e)
     }
 
-    private fun stripPercentageFive(text: String): String =
-        text.replace(Regex("""5\s*[%٪]"""), " ")
+    private fun stripPercentageValues(text: String): String =
+        normalizeDigits(text).replace(Regex("""\d+(?:[.,٫]\d+)?\s*[%٪]"""), " ")
 
-    private fun buildMarketPricesReply(normalized: String): String = when {
-        listOf("سيار", "كامري", "هايلكس", "شاص", "لاند", "موتر").any { it in normalized } -> buildString {
-            appendLine("متوسط أسعار السيارات في سوق حراج الأحساء:")
-            appendLine("• سيارات السيدان الاقتصادية (كامري / إلنترا / أكسنت 2020–2023): غالباً بين 45,000 و 88,000 ر.س حسب الممشى والبدي.")
-            appendLine("• سيارات البر والدفع الرباعي (هايلكس / شاص / لاندكروزر): تحظى بطلب عالٍ في الأحساء وتتراوح بين 75,000 و 195,000 ر.س حسب الموديل والنظافة.")
-            appendLine("• نصيحة التسعير: اذكر الممشى، حالة البدي والمحركات، وسريان الفحص والاستمارة لتجذب المشتري الصامل.")
-            append("أرسل لي مبلغ البيع لأحسب لك العمولة (5%) فوراً!")
-        }.trim()
+    private fun buildMarketPricesReply(
+        normalized: String,
+        commissionRate: Double = DEFAULT_COMMISSION_RATE
+    ): String {
+        val rateLabel = formatCommissionPercent(commissionRate)
+        return when {
+            listOf("سيار", "كامري", "هايلكس", "شاص", "لاند", "موتر").any { it in normalized } -> buildString {
+                appendLine("متوسط أسعار السيارات في سوق حراج الأحساء:")
+                appendLine("• سيارات السيدان الاقتصادية (كامري / إلنترا / أكسنت 2020–2023): غالباً بين 45,000 و 88,000 ر.س حسب الممشى والبدي.")
+                appendLine("• سيارات البر والدفع الرباعي (هايلكس / شاص / لاندكروزر): تحظى بطلب عالٍ في الأحساء وتتراوح بين 75,000 و 195,000 ر.س حسب الموديل والنظافة.")
+                appendLine("• نصيحة التسعير: اذكر الممشى، حالة البدي والمحركات، وسريان الفحص والاستمارة لتجذب المشتري الصامل.")
+                append("أرسل لي مبلغ البيع لأحسب لك العمولة ($rateLabel) فوراً!")
+            }.trim()
 
-        listOf("عقار", "فيلا", "أرض", "ارض", "شقة", "شقه", "مزرع", "دور", "سكن", "أحياء", "احياء").any { it in normalized } -> buildString {
-            appendLine("مؤشر أسعار العقار في أبرز أحياء الأحساء:")
-            appendLine("• الهفوف (السلمانية، الخالدية، المزروعية، جنوب الهفوف): تتراوح الفلل والدوبلكسات غالباً بين 850,000 و 1,450,000 ر.س، والأراضي السكنية حسب المخطط وعرض الشارع.")
-            appendLine("• المبرز (المحاسن، محاسن أرامكو، الراشدية، اليمامة): طلب نشط على الشقق التمليك (350,000 – 550,000 ر.س) والدبلكسات الحديثة.")
-            appendLine("• القرى الشرقية والعيون والعمران والجفر: خيارات ممتازة للمزارع والاستراحات والأراضي الواسعة بأسعار منافسة.")
-            append("تستطيع تحديد الحي على الخريطة عند إضافة عرضك لرفع وصول المشترين القريبين!")
-        }.trim()
+            listOf("عقار", "فيلا", "أرض", "ارض", "شقة", "شقه", "مزرع", "دور", "سكن", "أحياء", "احياء").any { it in normalized } -> buildString {
+                appendLine("مؤشر أسعار العقار في أبرز أحياء الأحساء:")
+                appendLine("• الهفوف (السلمانية، الخالدية، المزروعية، جنوب الهفوف): تتراوح الفلل والدوبلكسات غالباً بين 850,000 و 1,450,000 ر.س، والأراضي السكنية حسب المخطط وعرض الشارع.")
+                appendLine("• المبرز (المحاسن، محاسن أرامكو، الراشدية، اليمامة): طلب نشط على الشقق التمليك (350,000 – 550,000 ر.س) والدبلكسات الحديثة.")
+                appendLine("• القرى الشرقية والعيون والعمران والجفر: خيارات ممتازة للمزارع والاستراحات والأراضي الواسعة بأسعار منافسة.")
+                append("تستطيع تحديد الحي على الخريطة عند إضافة عرضك لرفع وصول المشترين القريبين!")
+            }.trim()
 
-        listOf("تمر", "خلاص", "شيشي", "رطب", "دبس").any { it in normalized } -> buildString {
-            appendLine("أسعار التمور ومنتجات النخيل في الأحساء:")
-            appendLine("• تمر خلاص الأحساء الفاخر (المكنوز/المبرد): يبدأ الكرتون الفاخر غالباً من 90 إلى 220 ر.س حسب الفرز والوزن والمزرعة.")
-            appendLine("• الرطب والدبس الأحسائي الطبيعي: يختلف السعر بحسب الموسم والكمية ونوع التعبئة.")
-            append("اكتب «صياغة إعلان تمر خلاص الأحساء» وسأجهز لك إعلاناً جذاباً للنشر!")
-        }.trim()
+            listOf("تمر", "خلاص", "شيشي", "رطب", "دبس").any { it in normalized } -> buildString {
+                appendLine("أسعار التمور ومنتجات النخيل في الأحساء:")
+                appendLine("• تمر خلاص الأحساء الفاخر (المكنوز/المبرد): يبدأ الكرتون الفاخر غالباً من 90 إلى 220 ر.س حسب الفرز والوزن والمزرعة.")
+                appendLine("• الرطب والدبس الأحسائي الطبيعي: يختلف السعر بحسب الموسم والكمية ونوع التعبئة.")
+                append("اكتب «صياغة إعلان تمر خلاص الأحساء» وسأجهز لك إعلاناً جذاباً للنشر!")
+            }.trim()
 
-        else -> buildString {
-            appendLine("دليل الأسعار وسوق حراج الأحساء:")
-            appendLine("• السيارات المستعملة النظيفة في الهفوف والمبرز تلقى سرعة في البيع عند تسعيرها بقيمة السوق الواقعية.")
-            appendLine("• العقارات: السلمانية والمحاسن والخالدية من أكثر الأحياء طلباً للسكن، والقرى الشرقية للمزارع والاستراحات.")
-            appendLine("• الأجهزة والإلكترونيات: السوم العادل مع ذكر نسبة البطارية والضمان يختصر وقت التفاوض.")
-            append("اسألني عن أي قسم (سيارات، عقار، تمور، أجهزة) أو أرسل مبلغاً لحساب عمولة 5% فوراً!")
-        }.trim()
+            else -> buildString {
+                appendLine("دليل الأسعار وسوق حراج الأحساء:")
+                appendLine("• السيارات المستعملة النظيفة في الهفوف والمبرز تلقى سرعة في البيع عند تسعيرها بقيمة السوق الواقعية.")
+                appendLine("• العقارات: السلمانية والمحاسن والخالدية من أكثر الأحياء طلباً للسكن، والقرى الشرقية للمزارع والاستراحات.")
+                appendLine("• الأجهزة والإلكترونيات: السوم العادل مع ذكر نسبة البطارية والضمان يختصر وقت التفاوض.")
+                append("اسألني عن أي قسم (سيارات، عقار، تمور، أجهزة) أو أرسل مبلغاً لحساب عمولة $rateLabel فوراً!")
+            }.trim()
+        }
     }
 
     suspend fun sendAssistantMessage(
         history: List<AiChatMessage>,
         userMessage: String,
+        commissionRate: Double = DEFAULT_COMMISSION_RATE,
         onPartial: (String) -> Unit
     ): Result<String> = try {
         val trimmed = userMessage.trim()
         val normalized = normalizeDigits(trimmed).lowercase(Locale.ROOT)
-        val amount = extractAmountSar(stripPercentageFive(trimmed))
+        val amount = extractAmountSar(stripPercentageValues(trimmed))
+        val rateLabel = formatCommissionPercent(commissionRate)
 
         val isIslamicSalam = listOf("السلام عليكم", "سلام عليكم", "سلام").any { it in normalized }
         val asksWelcomeOnly = isIslamicSalam || listOf("هلا", "مرحبا", "اهلا", "أهلا", "مساء الخير", "صباح الخير", "حياك").any { it in normalized }
         val asksHowAreYou = listOf("كيف حالك", "شلونك", "شخبارك", "أخبارك", "اخبارك", "علومك", "عساك بخير", "كيفك", "وش اخبارك").any { it in normalized }
         val asksThanks = listOf("شكرا", "شكراً", "مشكور", "يعطيك العافية", "يعطيك العافيه", "الله يعافيك", "جزاك الله خير", "تسلم", "ما قصرت").any { it in normalized }
-        val asksCommission = listOf("عمولة", "عموله", "نسبة", "نسبه", "حساب", "احسب", "أحسب", "بعت", "كم عمول", "5%", "5٪").any { it in normalized }
+        val asksCommission = listOf("عمولة", "عموله", "نسبة", "نسبه", "حساب", "احسب", "أحسب", "بعت", "كم عمول", "2.5%", "2.5٪", "5%", "5٪", "%", "٪").any { it in normalized }
         val asksDraft = listOf("صياغة", "صياغه", "اكتب", "أكتب", "صيغ", "نسق", "تسويق", "اعلان جذاب", "إعلان جذاب", "اكتب لي اعلان", "اكتب لي إعلان").any { it in normalized }
         val asksPin = listOf("تثبيت", "مثبت", "مثبّت", "عملة", "عملات", "ذهبية", "نقاط", "محفظة", "محفظه", "شحن", "اشتراك", "باقة", "باقه").any { it in normalized }
         val asksSafety = listOf("نصب", "احتيال", "آمن", "امن", "أمان", "نصائح البيع", "نصائح الشراء", "معاينة", "معاينه", "تحويل", "ضمان", "عربون", "أمان الصفقة").any { it in normalized }
@@ -364,10 +375,10 @@ class HarajAiRepository {
                 "العمر كله بطاعة الله! أنا مساعدك الذكي في حراج الأحساء، تخصصي السيارات والعقار والسلع في الهفوف والمبرز والعيون والقرى، وأبشر باللي يخدمك فيها."
             }
             mentionedOtherCity != null && amount == null && !asksDraft && !asksCommission -> {
-                "ونعم بأهلنا في $mentionedOtherCity وكل مناطق المملكة! أنا مساعدك المتخصص في سوق حراج الأحساء (الهفوف، المبرز، العيون، العمران، الجفر، والقرى)، وأبشر بأي استفسار عن الأسعار أو صياغة إعلانك أو حساب عمولة 5%."
+                "ونعم بأهلنا في $mentionedOtherCity وكل مناطق المملكة! أنا مساعدك المتخصص في سوق حراج الأحساء (الهفوف، المبرز، العيون، العمران، الجفر، والقرى)، وأبشر بأي استفسار عن الأسعار أو صياغة إعلانك أو حساب عمولة $rateLabel."
             }
             asksIdentity -> {
-                "أنا مساعد حراج الأحساء الذكي! مهمتي أخدمك في تسعير السلع في الأحساء، صياغة إعلانات احترافية، حساب عمولة 5% بدقة، وتقديم نصائح البيع والشراء الآمن."
+                "أنا مساعد حراج الأحساء الذكي! مهمتي أخدمك في تسعير السلع في الأحساء، صياغة إعلانات احترافية، حساب عمولة $rateLabel بدقة، وتقديم نصائح البيع والشراء الآمن."
             }
             asksHowAreYou && !asksDraft && !asksCommission && amount == null -> {
                 val salamPrefix = if (isIslamicSalam) {
@@ -378,14 +389,14 @@ class HarajAiRepository {
                     appendLine("بخير ونعمة الله يسعدك ويبارك فيك! حياك الله في حراج الأحساء.")
                     appendLine("أبشر بالمساعدة في أي وقت — سواءً في:")
                     appendLine("• معرفة أسعار سوق الأحساء (سيارات، عقار، تمور، أجهزة، مواشي).")
-                    appendLine("• حساب عمولة التطبيق (5%) لأي مبلغ بيع.")
+                    appendLine("• حساب عمولة التطبيق ($rateLabel) لأي مبلغ بيع.")
                     appendLine("• صياغة إعلان جذاب يزيد مبيعاتك، أو نصائح البيع الآمن.")
                     append("سمّ وآمر، وش حاب نبدأ فيه؟")
                 }.trim()
             }
             amount != null && (asksCommission || normalized.length <= 24 || "ريال" in normalized || "ر.س" in normalized || "سعر" in normalized) -> {
                 val prefix = if (isIslamicSalam) "وعليكم السلام ورحمة الله وبركاته، يا هلا ومسهلا بك!\n\n" else ""
-                prefix + buildCommissionReply(amount)
+                prefix + buildCommissionReply(amount, commissionRate)
             }
             asksToSell -> {
                 val category = detectCategoryFromText(trimmed)
@@ -427,8 +438,9 @@ class HarajAiRepository {
                 }.trim()
             }
             asksCommission -> {
+                val exampleComm = numberFormat.format(calculateCommissionSar(1000L, commissionRate))
                 buildString {
-                    appendLine("عمولة تطبيق حراج الأحساء هي 5% من قيمة البيع (مثال: كل 1,000 ر.س عليها 50 ر.س).")
+                    appendLine("عمولة تطبيق حراج الأحساء هي $rateLabel من قيمة البيع (مثال: كل 1,000 ر.س عليها $exampleComm ر.س).")
                     appendLine("أرسل لي أي مبلغ (مثلاً: 45000 أو 120 ألف) وسأحسب لك العمولة وصافي البائع فوراً.")
                     appendLine()
                     append("قال تعالى: ﴿وَأَوْفُوا بِالْعَهْدِ ۖ إِنَّ الْعَهْدَ كَانَ مَسْئُولًا﴾ [سورة الإسراء: 34]")
@@ -446,7 +458,7 @@ class HarajAiRepository {
             }
             asksMarketPrices -> {
                 val prefix = if (isIslamicSalam) "وعليكم السلام ورحمة الله وبركاته، يا هلا بك!\n\n" else ""
-                prefix + buildMarketPricesReply(normalized)
+                prefix + buildMarketPricesReply(normalized, commissionRate)
             }
             asksPin -> {
                 buildString {
@@ -465,14 +477,14 @@ class HarajAiRepository {
             asksWelcomeOnly && trimmed.length <= 36 -> {
                 "يا هلا ومسهلا بك في حراج الأحساء! أبشر بسعدك، كيف أقدر أخدمك اليوم؟"
             }
-            amount != null -> buildCommissionReply(amount)
+            amount != null -> buildCommissionReply(amount, commissionRate)
             else -> {
                 buildString {
                     appendLine("حياك الله ويا هلا بسؤالك! يسعدني أساعدك في أي وقت داخل حراج الأحساء.")
                     appendLine("أنا متخصص في خدمتك بـ:")
                     appendLine("• تسعير وعرض السلع (اكتب مثلاً: عندي سيارة للبيع أو عندي بكرة للبيع).")
                     appendLine("• معرفة أسعار سوق الأحساء وأبرز الأحياء في الهفوف والمبرز والقرى.")
-                    appendLine("• حساب عمولة 5% لأي مبلغ فوراً بمجرد كتابة الرقم (مثلاً: 65000).")
+                    appendLine("• حساب عمولة $rateLabel لأي مبلغ فوراً بمجرد كتابة الرقم (مثلاً: 65000).")
                     append("• صياغة إعلان جذاب ونصائح البيع الآمن — وش حاب تستفسر عنه؟")
                 }.trim()
             }

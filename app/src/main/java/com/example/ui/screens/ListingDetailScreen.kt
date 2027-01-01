@@ -94,10 +94,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
 import com.example.core.AdMobConfig
+import com.example.core.ChatMediaHelper
 import com.example.core.ListingMediaStore
+import com.example.data.DEFAULT_COMMISSION_RATE
+import com.example.data.HarajAdminConfig
 import com.example.data.HarajConstants
 import com.example.data.Listing
 import com.example.data.Reply
+import com.example.data.formatCommissionPercent
 import com.example.ui.components.AhsaMapCard
 import com.example.ui.components.HarajBannerAd
 import com.example.ui.components.HarajPriceWithRiyal
@@ -119,6 +123,7 @@ import com.example.ui.theme.HarajWhatsApp
 fun ListingDetailScreen(
     listing: Listing,
     currentUserId: String,
+    commissionRate: Double = DEFAULT_COMMISSION_RATE,
     isGuest: Boolean = false,
     isVerifiedSellerOverride: Boolean? = null,
     isFavorite: Boolean,
@@ -159,9 +164,16 @@ fun ListingDetailScreen(
     }
 
     val attachedMedia = remember(listing.id) { ListingMediaStore.getMedia(context, listing.id) }
-    val galleryModels: List<Any> = remember(listing.imageKey, attachedMedia.photoUris) {
+    val decodedBitmap = remember(listing.imageData) {
+        if (listing.imageData.isNotBlank()) ChatMediaHelper.decodeBase64Bitmap(listing.imageData) else null
+    }
+    val galleryModels: List<Any> = remember(listing.imageKey, attachedMedia.photoUris, decodedBitmap, listing.imageUrl) {
         if (attachedMedia.photoUris.isNotEmpty()) {
             attachedMedia.photoUris
+        } else if (decodedBitmap != null) {
+            listOf(decodedBitmap, HarajConstants.drawableForKey("img_ahsa_dates"))
+        } else if (listing.imageUrl.isNotBlank() && HarajAdminConfig.isSafeHttpUrl(listing.imageUrl)) {
+            listOf(listing.imageUrl, HarajConstants.drawableForKey("img_ahsa_dates"))
         } else {
             val main = HarajConstants.drawableForKey(listing.imageKey)
             listOf(main, HarajConstants.drawableForKey("img_ahsa_dates"))
@@ -661,7 +673,7 @@ fun ListingDetailScreen(
                                     ) {
                                         Icon(Icons.Filled.VerifiedUser, null, tint = HarajPriceGreen, modifier = Modifier.size(12.dp))
                                         Spacer(Modifier.width(3.dp))
-                                        Text("متعهد بالعمولة 5%", style = MaterialTheme.typography.labelSmall, color = HarajPriceGreen)
+                                        Text("متعهد بالعمولة ${formatCommissionPercent(commissionRate)}", style = MaterialTheme.typography.labelSmall, color = HarajPriceGreen)
                                     }
                                 }
                             }

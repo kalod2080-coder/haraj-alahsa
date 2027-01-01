@@ -98,6 +98,7 @@ import com.example.core.MonetizationManager
 import com.example.core.OwnerEarningCategory
 import com.example.core.SubscriptionTier
 import com.example.data.AppSettings
+import com.example.data.DEFAULT_COMMISSION_RATE
 import com.example.data.HarajConstants
 import com.example.data.Listing
 import com.example.data.ListingReport
@@ -105,6 +106,7 @@ import com.example.data.PaymentRequest
 import com.example.data.PromoBanner
 import com.example.data.SEED_LISTING_PREFIX
 import com.example.data.UserProfile
+import com.example.data.formatCommissionPercent
 import com.example.ui.components.HarajPriceWithRiyal
 import com.example.ui.components.SaudiRiyalIcon
 import com.example.ui.components.SubscriptionCountdownCompact
@@ -145,6 +147,8 @@ fun AdminPanelScreen(
     subscriptions: List<MerchantSubscription> = emptyList(),
     commissionTransfers: List<CommissionTransfer> = emptyList(),
     manualEarnings: ManualOwnerEarnings = ManualOwnerEarnings(),
+    commissionRate: Double = DEFAULT_COMMISSION_RATE,
+    onSaveCommissionRate: (Double) -> Unit = {},
     onSaveAdConfig: (AdMobConfig) -> Unit = {},
     onActivateSubscription: (email: String, tier: SubscriptionTier, verified: Boolean) -> Unit = { _, _, _ -> },
     onUpdateTransferStatus: (transferId: String, status: String) -> Unit = { _, _ -> },
@@ -361,6 +365,9 @@ fun AdminPanelScreen(
                 commissionTransfers = commissionTransfers,
                 manualEarnings = manualEarnings,
                 searchedUser = searchedUser,
+                commissionRate = commissionRate,
+                onSaveCommissionRate = onSaveCommissionRate,
+                isBusy = isBusy,
                 onSaveAdConfig = onSaveAdConfig,
                 onActivateSubscription = onActivateSubscription,
                 onUpdateTransferStatus = onUpdateTransferStatus,
@@ -1126,6 +1133,9 @@ private fun AdminRevenueSection(
     commissionTransfers: List<CommissionTransfer>,
     manualEarnings: ManualOwnerEarnings,
     searchedUser: UserProfile?,
+    commissionRate: Double = DEFAULT_COMMISSION_RATE,
+    onSaveCommissionRate: (Double) -> Unit = {},
+    isBusy: Boolean = false,
     onSaveAdConfig: (AdMobConfig) -> Unit,
     onActivateSubscription: (email: String, tier: SubscriptionTier, verified: Boolean) -> Unit,
     onUpdateTransferStatus: (transferId: String, status: String) -> Unit,
@@ -1212,7 +1222,7 @@ private fun AdminRevenueSection(
             onDismissRequest = { showResetConfirmDialog = false },
             title = { Text("تصفير أرباح المحفظة", fontWeight = FontWeight.Bold) },
             text = {
-                Text("هل أنت متأكد من تصفير إجمالي الأرباح الحالية في محفظة المالك (شحن العملات الذهبية، اشتراكات التوثيق، وعمولات البيع 5%)؟ سيبدأ الحساب من الصفر ابتداءً من الآن.")
+                Text("هل أنت متأكد من تصفير إجمالي الأرباح الحالية في محفظة المالك (شحن العملات الذهبية، اشتراكات التوثيق، وعمولات البيع ${formatCommissionPercent(commissionRate)})؟ سيبدأ الحساب من الصفر ابتداءً من الآن.")
             },
             confirmButton = {
                 Button(
@@ -1310,7 +1320,7 @@ private fun AdminRevenueSection(
                             modifier = Modifier.weight(1f)
                         )
                         OwnerEarningTile(
-                            label = "عمولات 5%",
+                            label = "عمولات ${formatCommissionPercent(commissionRate)}",
                             amountText = formatter.format(summary.commissionsSar),
                             modifier = Modifier.weight(1f)
                         )
@@ -1344,6 +1354,156 @@ private fun AdminRevenueSection(
                             Spacer(Modifier.width(4.dp))
                             Text("تصفير الأرباح", fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false, fontSize = 12.sp)
                         }
+                    }
+                }
+            }
+        }
+
+        // 0.5. Live Commission Rate Management Card
+        item {
+            var commissionInput by remember(commissionRate) {
+                mutableStateOf(
+                    if (commissionRate == commissionRate.toLong().toDouble()) {
+                        commissionRate.toLong().toString()
+                    } else {
+                        commissionRate.toString()
+                    }
+                )
+            }
+            var commissionSavedMsg by remember { mutableStateOf<String?>(null) }
+            val currentRateLabel = remember(commissionRate) { formatCommissionPercent(commissionRate) }
+
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = Color.White,
+                border = BorderStroke(1.dp, HarajPriceGreen.copy(alpha = 0.5f)),
+                shadowElevation = 2.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("admin_commission_rate_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text("📊", fontSize = 20.sp)
+                            Column {
+                                Text(
+                                    text = "نسبة عمولة التطبيق (%)",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = HarajTextPrimary
+                                )
+                                Text(
+                                    text = "تعديل النسبة الرسمية التي تطبق على حاسبة ومعاهدة العمولة",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = HarajTextSecondary
+                                )
+                            }
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = HarajPriceGreenSoft
+                        ) {
+                            Text(
+                                text = "الحالية: $currentRateLabel",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = HarajPriceGreen,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+
+                    // Quick presets chips (1%, 2.5%, 5%)
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "خيارات سريعة:",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = HarajTextSecondary
+                        )
+                        listOf("1", "2.5", "5").forEach { preset ->
+                            val isSel = commissionInput.trim() == preset
+                            FilterChip(
+                                selected = isSel,
+                                onClick = {
+                                    commissionInput = preset
+                                    commissionSavedMsg = null
+                                },
+                                label = { Text("$preset%") },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = HarajPriceGreenSoft,
+                                    selectedLabelColor = HarajPriceGreen
+                                )
+                            )
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = commissionInput,
+                        onValueChange = { raw ->
+                            val filtered = raw.filter { ch -> ch.isDigit() || ch == '.' }
+                            commissionInput = filtered.take(6)
+                            commissionSavedMsg = null
+                        },
+                        label = { Text("نسبة العمولة كنسبة مئوية (مثال: 2.5 أو 5)") },
+                        placeholder = { Text("2.5") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = HarajPriceGreen,
+                            unfocusedBorderColor = HarajDivider
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("admin_commission_rate_input")
+                    )
+
+                    Button(
+                        onClick = {
+                            val parsed = commissionInput.toDoubleOrNull()
+                            if (parsed != null && parsed in 0.0..50.0) {
+                                onSaveCommissionRate(parsed)
+                                commissionSavedMsg = "تم حفظ وتطبيق نسبة العمولة (${formatCommissionPercent(parsed)}) مباشرة ✅"
+                            }
+                        },
+                        enabled = !isBusy && (commissionInput.toDoubleOrNull()?.let { it in 0.0..50.0 } ?: false),
+                        colors = ButtonDefaults.buttonColors(containerColor = HarajPriceGreen, contentColor = Color.White),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("admin_save_commission_rate_button")
+                    ) {
+                        Icon(Icons.Filled.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "حفظ النسبة وتطبيقها فوراً",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+
+                    if (commissionSavedMsg != null) {
+                        Text(
+                            text = commissionSavedMsg!!,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = HarajPriceGreen,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
                 }
             }
@@ -1552,10 +1712,10 @@ private fun AdminRevenueSection(
             }
         }
 
-        // 3. Commission Transfer Reviews (5%)
+        // 3. Commission Transfer Reviews
         item {
             Text(
-                text = "مراجعة واعتماد حوالات العمولة (5%) — (${commissionTransfers.size})",
+                text = "مراجعة واعتماد حوالات العمولة (${formatCommissionPercent(commissionRate)}) — (${commissionTransfers.size})",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = HarajTextPrimary

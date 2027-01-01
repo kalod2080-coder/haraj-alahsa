@@ -42,6 +42,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.data.DEFAULT_COMMISSION_RATE
+import com.example.data.calculateCommissionSar
+import com.example.data.formatCommissionPercent
 import com.example.ui.theme.HarajBackground
 import com.example.ui.theme.HarajBlue
 import com.example.ui.theme.HarajBlueDark
@@ -54,10 +57,13 @@ import com.example.ui.theme.HarajTextSecondary
 
 @Composable
 fun TermsPrivacyScreen(
+    commissionRate: Double = DEFAULT_COMMISSION_RATE,
     onBack: () -> Unit,
     onAcceptAndBack: (() -> Unit)? = null
 ) {
     BackHandler(onBack = onBack)
+    val rateLabel = formatCommissionPercent(commissionRate)
+    val exampleComm = calculateCommissionSar(10_000L, commissionRate)
 
     Column(
         modifier = Modifier
@@ -145,11 +151,11 @@ fun TermsPrivacyScreen(
             PolicySectionCard(
                 icon = Icons.Filled.Handshake,
                 tint = HarajPriceGreen,
-                title = "1. تعهد عمولة التطبيق (5%)",
+                title = "1. تعهد عمولة التطبيق ($rateLabel)",
                 bullets = listOf(
-                    "عمولة حراج الأحساء هي 5% فقط من قيمة البيع، وتُعد أمانة في ذمة البائع عند إتمام البيع بسبب التطبيق أو الإعلان.",
+                    "عمولة حراج الأحساء هي $rateLabel فقط من قيمة البيع، وتُعد أمانة في ذمة البائع عند إتمام البيع بسبب التطبيق أو الإعلان.",
                     "يُرجى سداد العمولة خلال 7 أيام من تاريخ البيع عبر التحويل البنكي ثم رفع تأكيد التحويل من صفحة «محفظتي والعمولة».",
-                    "مثال توضيحي: إذا تم بيع سلعة بقيمة 10,000 ريال تكون العمولة المستحقة 500 ريال فقط.",
+                    "مثال توضيحي: إذا تم بيع سلعة بقيمة 10,000 ريال تكون العمولة المستحقة $exampleComm ريال فقط.",
                     "يتم استخدام العملات الذهبية لشحن ميزات التثبيت والترويج ولا تُستبدل بالعمولة المستحقة."
                 )
             )

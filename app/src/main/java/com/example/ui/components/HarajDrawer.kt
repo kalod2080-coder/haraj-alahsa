@@ -69,12 +69,15 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.SubscriptionTier
+import com.example.data.DEFAULT_COMMISSION_RATE
 import com.example.data.HarajAdminConfig
 import com.example.data.UserProfile
+import com.example.data.formatCommissionPercent
 import com.example.ui.theme.AppThemeMode
 import com.example.ui.theme.HarajBlue
 import com.example.ui.theme.HarajBlueDark
@@ -94,6 +97,7 @@ fun HarajDrawerContent(
     subscriptionTier: SubscriptionTier = SubscriptionTier.NONE,
     themeMode: AppThemeMode,
     walletPoints: Long,
+    commissionRate: Double = DEFAULT_COMMISSION_RATE,
     onChangeTheme: (AppThemeMode) -> Unit,
     onOpenProfile: () -> Unit,
     onOpenAdminPanel: () -> Unit,
@@ -381,7 +385,7 @@ fun HarajDrawerContent(
 
             DrawerMenuRow(
                 icon = Icons.Filled.Calculate,
-                label = "سداد الرسوم والعمولة (5%)",
+                label = "سداد الرسوم والعمولة (${formatCommissionPercent(commissionRate)})",
                 iconTint = HarajPriceGreen,
                 testTag = "drawer_commission",
                 onClick = onOpenCommissionPayment
@@ -497,7 +501,34 @@ fun HarajDrawerContent(
                 )
             }
 
-            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.height(10.dp))
+            HorizontalDivider(
+                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = "جميع الحقوق محفوظة لدى إدارة تطبيق حراج الأحساء ©",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = "yousuf199432@gmail.com",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = HarajBlue.copy(alpha = 0.85f),
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center
+                )
+            }
+            Spacer(Modifier.height(12.dp))
         }
     }
 }

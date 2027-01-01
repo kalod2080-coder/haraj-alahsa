@@ -51,18 +51,22 @@ object ChatMediaHelper {
         return path.endsWith(".mp4") || path.endsWith(".mov") || path.endsWith(".mkv") || path.endsWith(".3gp")
     }
 
-    fun compressImageToBase64(context: Context, uri: Uri): String? {
+    fun compressImageToBase64(
+        context: Context,
+        uri: Uri,
+        maxBase64Chars: Int = MAX_BASE64_CHARS,
+        maxDimension: Int = 720
+    ): String? {
         return runCatching {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             context.contentResolver.openInputStream(uri)?.use { stream ->
                 BitmapFactory.decodeStream(stream, null, bounds)
             }
-            val maxDim = 720
             var sampleSize = 1
             val w = bounds.outWidth
             val h = bounds.outHeight
-            if (w > maxDim || h > maxDim) {
-                while ((w / sampleSize) > maxDim * 2 || (h / sampleSize) > maxDim * 2) {
+            if (w > maxDimension || h > maxDimension) {
+                while ((w / sampleSize) > maxDimension * 2 || (h / sampleSize) > maxDimension * 2) {
                     sampleSize *= 2
                 }
             }
@@ -71,18 +75,19 @@ object ChatMediaHelper {
                 BitmapFactory.decodeStream(stream, null, decodeOpts)
             } ?: return null
 
-            val scaled = scaleBitmapToMax(decoded, maxDim)
+            val scaled = scaleBitmapToMax(decoded, maxDimension)
+            val targetRawBytes = (maxBase64Chars * 3 / 4).coerceAtMost(300_000)
             val baos = ByteArrayOutputStream()
-            var quality = 70
+            var quality = 72
             scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos)
-            while (baos.size() > 300_000 && quality > 30) {
+            while (baos.size() > targetRawBytes && quality > 25) {
                 baos.reset()
-                quality -= 15
+                quality -= 12
                 scaled.compress(Bitmap.CompressFormat.JPEG, quality, baos)
             }
             if (scaled !== decoded) decoded.recycle()
             val encoded = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
-            if (encoded.length <= MAX_BASE64_CHARS) encoded else null
+            if (encoded.length <= maxBase64Chars) encoded else null
         }.getOrNull()
     }
 

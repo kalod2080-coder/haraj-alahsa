@@ -10,6 +10,7 @@ import com.google.firebase.Firebase
 import com.google.firebase.Timestamp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
+import com.google.firebase.firestore.DocumentReference
 import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
@@ -20,9 +21,11 @@ import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 class HarajRepository(
     private val db: FirebaseFirestore,
@@ -55,19 +58,84 @@ class HarajRepository(
         auth.currentUser?.displayName?.takeIf { it.isNotBlank() }?.take(80)
             ?: "عضو حراج الأحساء"
 
+    private val listingCollectionById = ConcurrentHashMap<String, String>()
+
+    private suspend fun resolveListingRef(listingId: String): DocumentReference {
+        val known = listingCollectionById[listingId]
+        if (known == "ads") return db.collection("ads").document(listingId)
+        if (known == "listings") return db.collection("listings").document(listingId)
+        val existsInAds = runCatching {
+            db.collection("ads").document(listingId).get().await().exists()
+        }.getOrDefault(false)
+        return if (existsInAds) {
+            listingCollectionById[listingId] = "ads"
+            db.collection("ads").document(listingId)
+        } else {
+            db.collection("listings").document(listingId)
+        }
+    }
+
     // --- Real-time Streams ---
 
-    fun observeListings(): Flow<List<Listing>> =
+    fun observeListings(): Flow<List<Listing>> = combine(
+        db.collection("ads")
+            .whereIn("status", listOf("active", "sold"))
+            .snapshots(),
         db.collection("listings")
             .whereIn("status", listOf("active", "sold"))
             .snapshots()
-            .map { snapshot ->
-                snapshot.toObjects(Listing::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    .sortedWith(
-                        compareByDescending<Listing> { it.pinned }
-                            .thenByDescending { it.createdAt ?: Timestamp(0, 0) }
-                    )
+    ) { adsSnap, legacySnap ->
+        val merged = linkedMapOf<String, Listing>()
+        adsSnap.toObjects(Listing::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE).forEach { item ->
+            if (item.id.isNotBlank()) {
+                listingCollectionById[item.id] = "ads"
+                merged[item.id] = item
             }
+        }
+        legacySnap.toObjects(Listing::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE).forEach { item ->
+            if (item.id.isNotBlank() && !merged.containsKey(item.id)) {
+                listingCollectionById[item.id] = "listings"
+                merged[item.id] = item
+            }
+        }
+        merged.values.sortedWith(
+            compareByDescending<Listing> { it.pinned }
+                .thenByDescending { it.createdAt ?: Timestamp(0, 0) }
+        )
+    }
+
+    fun observeCommissionRate(): Flow<Double> =
+        db.collection("app_settings").document("general")
+            .snapshots()
+            .map { snap ->
+                val raw = (snap.get("commission_rate") as? Number)?.toDouble()
+                if (raw != null && raw.isFinite()) raw.coerceIn(0.0, 50.0) else DEFAULT_COMMISSION_RATE
+            }
+
+    suspend fun updateCommissionRate(rate: Double): Result<Double> {
+        val path = "app_settings/general"
+        return try {
+            requireAdmin()
+            require(rate.isFinite() && rate in 0.0..50.0) { "يرجى إدخال نسبة عمولة صالحة بين 0% و 50%." }
+            val safeRate = kotlin.math.round(rate * 100.0) / 100.0
+            val adminEmail = auth.currentUser?.email?.trim()?.lowercase().orEmpty()
+            db.collection("app_settings").document("general")
+                .set(
+                    mapOf(
+                        "commission_rate" to safeRate,
+                        "updatedBy" to adminEmail,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    ),
+                    SetOptions.merge()
+                ).await()
+            Result.success(safeRate)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.WRITE, path)
+            Result.failure(e)
+        }
+    }
 
     fun observeUserProfile(userId: String): Flow<UserProfile?> =
         db.collection("users").document(userId)
@@ -94,15 +162,25 @@ class HarajRepository(
                     .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
             }
 
-    fun observeReplies(listingId: String): Flow<List<Reply>> =
+    fun observeReplies(listingId: String): Flow<List<Reply>> = combine(
+        db.collection("ads").document(listingId)
+            .collection("replies")
+            .whereEqualTo("listingId", listingId)
+            .snapshots(),
         db.collection("listings").document(listingId)
             .collection("replies")
             .whereEqualTo("listingId", listingId)
             .snapshots()
-            .map { snap ->
-                snap.toObjects(Reply::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-                    .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
-            }
+    ) { adsReplies, legacyReplies ->
+        val merged = linkedMapOf<String, Reply>()
+        adsReplies.toObjects(Reply::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE).forEach {
+            if (it.id.isNotBlank()) merged[it.id] = it
+        }
+        legacyReplies.toObjects(Reply::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE).forEach {
+            if (it.id.isNotBlank() && !merged.containsKey(it.id)) merged[it.id] = it
+        }
+        merged.values.sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+    }
 
     fun observeConversations(userId: String): Flow<List<Conversation>> =
         db.collection("conversations")
@@ -302,7 +380,7 @@ class HarajRepository(
         batch.commit().await()
     }
 
-    // --- Listing Creation (with mandatory 5% commission pledge & optional 15-point pin deduction) ---
+    // --- Listing Creation (saved to 'ads' collection with mandatory commission pledge & optional pin deduction) ---
 
     suspend fun publishListing(
         title: String,
@@ -317,27 +395,36 @@ class HarajRepository(
         pinListing: Boolean,
         commissionPledged: Boolean,
         verifiedSeller: Boolean = false,
-        pinPaidViaCard: Boolean = false
+        pinPaidViaCard: Boolean = false,
+        imageUrl: String = "",
+        imageData: String = ""
     ): Result<String> {
-        var path = "listings"
+        var path = "ads"
         return try {
             val uid = requireUserId()
-            require(commissionPledged) { "يجب الموافقة على تعهد دفع عمولة 5% قبل نشر الإعلان." }
-            require(title.trim().length in 3..120) { "عنوان الإعلان يجب أن يكون بين 3 و120 حرفاً." }
-            require(description.trim().length in 5..2500) { "وصف الإعلان يجب أن يكون بين 5 و2500 حرف." }
+            require(commissionPledged) { "يجب الموافقة على تعهد دفع عمولة التطبيق قبل نشر الإعلان." }
+            val cleanTitle = title.trim().take(120)
+            val cleanDesc = description.trim().take(2500)
+            require(cleanTitle.length in 3..120) { "عنوان الإعلان يجب أن يكون بين 3 و120 حرفاً." }
+            require(cleanDesc.length in 5..2500) { "وصف الإعلان يجب أن يكون بين 5 و2500 حرف." }
             require(price in 0..100000000) { "السعر المدخل غير صالح." }
-            require(category in HarajConstants.PUBLISH_CATEGORIES) { "التصنيف غير صالح." }
-            require(district in HarajConstants.DISTRICTS.map { it.name }) { "الحي غير صالح." }
+            val safeCategory = if (category in HarajConstants.PUBLISH_CATEGORIES) category else "أخرى"
+            val safeDistrict = if (district in HarajConstants.DISTRICTS.map { it.name }) district else "الهفوف"
+            val fallbackDistrictObj = HarajConstants.districtByName(safeDistrict)
+            val safeLat = if (latitude.isFinite() && latitude in -90.0..90.0) latitude else fallbackDistrictObj.latitude
+            val safeLng = if (longitude.isFinite() && longitude in -180.0..180.0) longitude else fallbackDistrictObj.longitude
+            val safeImageKey = imageKey.trim().ifBlank { defaultImageForCategory(safeCategory) }.take(80)
 
             val listingId = "ad_${UUID.randomUUID().toString().replace("-", "").take(16)}"
             val serialNum = 1050000L + (kotlin.math.abs(listingId.hashCode().toLong()) % 899999L)
-            val listingRef = db.collection("listings").document(listingId)
+            val listingRef = db.collection("ads").document(listingId)
             val userRef = db.collection("users").document(uid)
             path = listingRef.path
+            listingCollectionById[listingId] = "ads"
 
             val callerEmail = auth.currentUser?.email?.trim()?.lowercase().orEmpty()
+            val callerSnap = runCatching { userRef.get().await() }.getOrNull()
             if (!HarajAdminConfig.isAdminEmail(callerEmail)) {
-                val callerSnap = runCatching { userRef.get().await() }.getOrNull()
                 val isBanned = callerSnap?.let {
                     (it.data?.get("isBanned") as? Boolean)
                         ?: (it.data?.get("banned") as? Boolean)
@@ -347,22 +434,27 @@ class HarajRepository(
                 }
             }
 
+            val profileSellerName = callerSnap?.let {
+                (it.getString("displayName") ?: it.getString("name")).orEmpty().trim()
+            }.orEmpty()
+            val safeSellerName = profileSellerName.ifBlank { currentDisplayName() }.ifBlank { "عضو حراج الأحساء" }.take(80)
+
             val shouldPin = pinListing || pinPaidViaCard
             val shouldDeductPointsForPin = pinListing && !pinPaidViaCard
 
             val payload = mutableMapOf<String, Any>(
                 "userId" to uid,
-                "sellerName" to currentDisplayName(),
-                "title" to title.trim(),
-                "description" to description.trim(),
+                "sellerName" to safeSellerName,
+                "title" to cleanTitle,
+                "description" to cleanDesc,
                 "price" to price,
-                "category" to category,
-                "district" to district,
-                "imageKey" to imageKey.ifBlank { defaultImageForCategory(category) },
+                "category" to safeCategory,
+                "district" to safeDistrict,
+                "imageKey" to safeImageKey,
                 "serialNumber" to serialNum,
                 "viewsCount" to 1L,
-                "latitude" to latitude,
-                "longitude" to longitude,
+                "latitude" to safeLat,
+                "longitude" to safeLng,
                 "pinned" to shouldPin,
                 "commissionPledged" to true,
                 "verifiedSeller" to verifiedSeller,
@@ -375,12 +467,20 @@ class HarajRepository(
             if (contactPhone.isNotBlank()) {
                 payload["contactPhone"] = contactPhone.trim().take(24)
             }
+            val cleanImageUrl = imageUrl.trim()
+            if (cleanImageUrl.isNotEmpty() && HarajAdminConfig.isSafeHttpUrl(cleanImageUrl)) {
+                payload["imageUrl"] = cleanImageUrl.take(500)
+            }
+            val cleanImageData = imageData.trim()
+            if (cleanImageData.isNotEmpty() && cleanImageData.length <= 340_000) {
+                payload["imageData"] = cleanImageData
+            }
 
             if (shouldDeductPointsForPin) {
                 try {
                     db.runTransaction { tx ->
                         val userSnap = tx.get(userRef)
-                        val currentPoints = userSnap.getLong("walletPoints") ?: 0L
+                        val currentPoints = userSnap.getLong("walletPoints") ?: userSnap.getLong("points") ?: 0L
                         if (currentPoints < PIN_COST_POINTS) {
                             throw IllegalStateException("رصيد محفظتك غير كافٍ لتثبيت الإعلان (المطلوب 15 عملة ذهبية).")
                         }
@@ -397,7 +497,7 @@ class HarajRepository(
                             logRef,
                             mapOf(
                                 "userId" to uid,
-                                "title" to "تثبيت إعلان: ${title.trim().take(40)}",
+                                "title" to "تثبيت إعلان: ${cleanTitle.take(40)}",
                                 "delta" to -PIN_COST_POINTS,
                                 "createdAt" to FieldValue.serverTimestamp()
                             )
@@ -412,7 +512,7 @@ class HarajRepository(
                         payload.remove("verifiedSeller")
                         db.runTransaction { tx ->
                             val userSnap = tx.get(userRef)
-                            val currentPoints = userSnap.getLong("walletPoints") ?: 0L
+                            val currentPoints = userSnap.getLong("walletPoints") ?: userSnap.getLong("points") ?: 0L
                             if (currentPoints < PIN_COST_POINTS) {
                                 throw IllegalStateException("رصيد محفظتك غير كافٍ لتثبيت الإعلان (المطلوب 15 عملة ذهبية).")
                             }
@@ -487,7 +587,7 @@ class HarajRepository(
         price: Long,
         district: String
     ): Result<Unit> {
-        val path = "listings/${listing.id}"
+        val path = "ads/${listing.id}"
         return try {
             val uid = requireUserId()
             check(listing.userId == uid) { "يمكن للمعلن فقط تعديل الإعلان." }
@@ -496,7 +596,7 @@ class HarajRepository(
             require(price in 0..100000000) { "السعر غير صالح." }
             require(district in HarajConstants.DISTRICTS.map { it.name }) { "الحي غير صالح." }
             val dist = HarajConstants.districtByName(district)
-            db.collection("listings").document(listing.id)
+            resolveListingRef(listing.id)
                 .update(
                     mapOf(
                         "title" to title.trim(),
@@ -518,16 +618,16 @@ class HarajRepository(
     }
 
     suspend fun pinExistingListing(listing: Listing): Result<Unit> {
-        val path = "listings/${listing.id}"
+        val path = "ads/${listing.id}"
         return try {
             val uid = requireUserId()
             check(listing.userId == uid) { "يمكن للمعلن فقط تثبيت إعلانه." }
             check(!listing.pinned) { "هذا الإعلان مثبّت بالفعل." }
             val userRef = db.collection("users").document(uid)
-            val listingRef = db.collection("listings").document(listing.id)
+            val listingRef = resolveListingRef(listing.id)
             db.runTransaction { tx ->
                 val userSnap = tx.get(userRef)
-                val currentPoints = userSnap.getLong("walletPoints") ?: 0L
+                val currentPoints = userSnap.getLong("walletPoints") ?: userSnap.getLong("points") ?: 0L
                 if (currentPoints < PIN_COST_POINTS) {
                     throw IllegalStateException("رصيدك غير كافٍ لتثبيت الإعلان (المطلوب 15 عملة ذهبية).")
                 }
@@ -568,10 +668,10 @@ class HarajRepository(
     }
 
     suspend fun incrementListingViews(listingId: String): Result<Unit> {
-        val path = "listings/$listingId"
+        val path = "ads/$listingId"
         return try {
             requireUserId()
-            db.collection("listings").document(listingId)
+            resolveListingRef(listingId)
                 .update("viewsCount", FieldValue.increment(1L))
                 .await()
             Result.success(Unit)
@@ -610,12 +710,12 @@ class HarajRepository(
     }
 
     suspend fun toggleListingSold(listing: Listing): Result<Unit> {
-        val path = "listings/${listing.id}"
+        val path = "ads/${listing.id}"
         return try {
             val uid = requireUserId()
             check(listing.userId == uid) { "يمكن للمعلن فقط تحديث حالة الإعلان." }
             val nextStatus = if (listing.status == "active") "sold" else "active"
-            db.collection("listings").document(listing.id)
+            resolveListingRef(listing.id)
                 .update(
                     mapOf(
                         "status" to nextStatus,
@@ -632,11 +732,11 @@ class HarajRepository(
     }
 
     suspend fun deleteListing(listing: Listing): Result<Unit> {
-        val path = "listings/${listing.id}"
+        val path = "ads/${listing.id}"
         return try {
             val uid = requireUserId()
             check(listing.userId == uid) { "يمكن للمعلن فقط حذف الإعلان." }
-            db.collection("listings").document(listing.id).delete().await()
+            resolveListingRef(listing.id).delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -650,13 +750,13 @@ class HarajRepository(
 
     suspend fun postReply(listing: Listing, text: String, bidAmount: Long): Result<Unit> {
         val replyId = "rep_${UUID.randomUUID().toString().replace("-", "").take(14)}"
-        val path = "listings/${listing.id}/replies/$replyId"
+        val path = "ads/${listing.id}/replies/$replyId"
         return try {
             val uid = requireUserId()
             require(text.trim().length in 1..600) { "اكتب نص الرد أو السوم." }
             require(bidAmount in 0..100000000) { "قيمة السوم غير صالحة." }
 
-            val listingRef = db.collection("listings").document(listing.id)
+            val listingRef = resolveListingRef(listing.id)
             val replyRef = listingRef.collection("replies").document(replyId)
 
             val newHighest = maxOf(listing.highestBid, bidAmount)
@@ -1046,13 +1146,17 @@ class HarajRepository(
 
     private suspend fun syncUserListingsVerifiedFlag(uid: String, verified: Boolean) {
         runCatching {
-            val snap = db.collection("listings")
-                .whereEqualTo("userId", uid)
-                .get()
-                .await()
-            if (!snap.isEmpty) {
+            val allDocs = buildList {
+                runCatching {
+                    addAll(db.collection("ads").whereEqualTo("userId", uid).get().await().documents)
+                }
+                runCatching {
+                    addAll(db.collection("listings").whereEqualTo("userId", uid).get().await().documents)
+                }
+            }
+            allDocs.chunked(400).forEach { chunk ->
                 val batch = db.batch()
-                snap.documents.forEach { doc ->
+                chunk.forEach { doc ->
                     batch.update(
                         doc.reference,
                         mapOf(
@@ -1738,10 +1842,10 @@ class HarajRepository(
     }
 
     suspend fun adminTogglePinListing(listing: Listing): Result<Unit> {
-        val path = "listings/${listing.id}"
+        val path = "ads/${listing.id}"
         return try {
             requireAdmin()
-            db.collection("listings").document(listing.id)
+            resolveListingRef(listing.id)
                 .update(
                     mapOf(
                         "pinned" to !listing.pinned,
@@ -1758,10 +1862,10 @@ class HarajRepository(
     }
 
     suspend fun adminDeleteListing(listing: Listing): Result<Unit> {
-        val path = "listings/${listing.id}"
+        val path = "ads/${listing.id}"
         return try {
             requireAdmin()
-            db.collection("listings").document(listing.id).delete().await()
+            resolveListingRef(listing.id).delete().await()
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -2227,7 +2331,7 @@ class HarajRepository(
                     logRef,
                     mapOf(
                         "userId" to uid,
-                        "title" to "براءة ذمة: سداد عمولة 5% ($amountSar ر.س)$serialPart".take(140),
+                        "title" to "براءة ذمة: سداد عمولة التطبيق ($amountSar ر.س)$serialPart".take(140),
                         "delta" to -requiredPoints,
                         "createdAt" to FieldValue.serverTimestamp()
                     )
@@ -2238,7 +2342,7 @@ class HarajRepository(
             val serialText = if (listingSerial.isNotBlank()) " (إعلان #$listingSerial)" else ""
             emitGenericAdminSaleNotification(
                 uid = uid,
-                title = "سداد عمولة 5% بالعملات الذهبية ✅",
+                title = "سداد عمولة التطبيق بالعملات الذهبية ✅",
                 body = "سدد $customerName عمولة $amountSar ر.س$serialText بخصم $requiredPoints عملة ذهبية (براءة ذمة). ${note.take(120)}",
                 customerName = customerName,
                 customerPhone = customerPhone,
@@ -2377,7 +2481,7 @@ class HarajRepository(
                     val targetId = target.listingId
                     if (!targetId.isNullOrBlank()) {
                         runCatching {
-                            db.collection("listings").document(targetId)
+                            resolveListingRef(targetId)
                                 .update(
                                     mapOf(
                                         "pinned" to true,
@@ -2629,14 +2733,15 @@ class HarajRepository(
             val refsToDelete = mutableListOf<com.google.firebase.firestore.DocumentReference>()
             val deletedListingIds = mutableListOf<String>()
 
-            // 1. Delete all listings authored by this user
-            val listingsSnap = db.collection("listings")
-                .whereEqualTo("userId", uid)
-                .get()
-                .await()
-            listingsSnap.documents.forEach { doc ->
-                deletedListingIds.add(doc.id)
-                refsToDelete.add(doc.reference)
+            // 1. Delete all listings authored by this user across both 'ads' and 'listings'
+            listOf("ads", "listings").forEach { col ->
+                val snap = runCatching {
+                    db.collection(col).whereEqualTo("userId", uid).get().await()
+                }.getOrNull()
+                snap?.documents?.forEach { doc ->
+                    deletedListingIds.add(doc.id)
+                    refsToDelete.add(doc.reference)
+                }
             }
 
             // 2. Delete user's following links (both private and public follower record)

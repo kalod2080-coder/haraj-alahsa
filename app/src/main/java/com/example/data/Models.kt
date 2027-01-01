@@ -18,7 +18,26 @@ const val PIN_PRICE_SAR = 5
 const val BANNER_COST_POINTS = 200L
 const val BANNER_PRICE_SAR = 59
 const val COMMISSION_POINTS_PER_SAR = 3L
-const val COMMISSION_PERCENT = 5
+const val DEFAULT_COMMISSION_RATE = 2.5
+const val COMMISSION_PERCENT = 2.5
+
+fun formatCommissionPercent(rate: Double): String {
+    val clamped = rate.coerceIn(0.0, 50.0)
+    val roundedInt = clamped.toLong()
+    return if (kotlin.math.abs(clamped - roundedInt.toDouble()) < 0.001) {
+        "$roundedInt%"
+    } else {
+        val text = String.format(Locale.US, "%.2f", clamped)
+            .trimEnd('0')
+            .trimEnd('.')
+        "$text%"
+    }
+}
+
+fun calculateCommissionSar(amountSar: Long, rate: Double = DEFAULT_COMMISSION_RATE): Long {
+    if (amountSar <= 0L || rate <= 0.0) return 0L
+    return kotlin.math.round(amountSar.toDouble() * (rate.coerceIn(0.0, 50.0) / 100.0)).toLong()
+}
 
 object PlayProductIds {
     const val VIP_SILVER = "haraj_vip_silver"
@@ -50,7 +69,8 @@ object HarajAdminConfig {
 
     val ADMIN_EMAILS = setOf(
         "kalod2080@gmail.com",
-        "a05093843030509@gmail.com"
+        "a05093843030509@gmail.com",
+        "qwert.199432@gmail.com"
     )
 
     fun isAdminEmail(email: String?): Boolean {
@@ -600,6 +620,8 @@ data class Listing(
     val category: String = "سيارات",
     val district: String = "الهفوف",
     val imageKey: String = "img_ahsa_car",
+    val imageUrl: String = "",
+    val imageData: String = "",
     val contactPhone: String = "",
     val serialNumber: Long = 0L,
     val viewsCount: Long = 0L,

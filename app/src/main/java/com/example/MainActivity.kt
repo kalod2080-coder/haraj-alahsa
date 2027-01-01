@@ -59,6 +59,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -105,15 +106,18 @@ import com.example.core.deleteCurrentAuthUserAndClearCredentials
 import com.example.core.getConfiguredFirestore
 import com.example.core.performSignOut
 import com.example.core.reauthenticateGoogleIfNeeded
+import com.example.core.toArabicErrorMessage
 import com.example.data.AiChatMessage
 import com.example.data.AppSettings
 import com.example.data.Conversation
+import com.example.data.DEFAULT_COMMISSION_RATE
 import com.example.data.HarajAdminConfig
 import com.example.data.HarajAiRepository
 import com.example.data.HarajConstants
 import com.example.data.HarajRepository
 import com.example.data.PendingProfileDraft
 import com.example.data.PromoBanner
+import com.example.data.formatCommissionPercent
 import com.example.ui.HarajViewModel
 import com.example.ui.MainTab
 import com.example.ui.UiState
@@ -395,6 +399,7 @@ private fun HarajGuestShell(
 
     var remoteBanners by remember { mutableStateOf<List<PromoBanner>>(emptyList()) }
     var appSettings by remember { mutableStateOf<AppSettings?>(null) }
+    var commissionRate by remember { mutableDoubleStateOf(DEFAULT_COMMISSION_RATE) }
 
     LaunchedEffect(publicRepo) {
         launch {
@@ -406,6 +411,11 @@ private fun HarajGuestShell(
             publicRepo.observeAppSettings()
                 .catch { emit(null) }
                 .collect { appSettings = it }
+        }
+        launch {
+            publicRepo.observeCommissionRate()
+                .catch { emit(DEFAULT_COMMISSION_RATE) }
+                .collect { commissionRate = it }
         }
     }
 
@@ -434,7 +444,7 @@ private fun HarajGuestShell(
                 AiChatMessage(
                     id = "guest_welcome",
                     isUser = false,
-                    text = "حياك الله في حراج الأحساء! أقدر أساعدك في تسعير سيارتك أو عقارك في الهفوف والمبرز والعيون، أو حساب عمولة 5%."
+                    text = "حياك الله في حراج الأحساء! أقدر أساعدك في تسعير سيارتك أو عقارك في الهفوف والمبرز والعيون، أو حساب عمولة 2.5%."
                 )
             )
         )
@@ -479,6 +489,7 @@ private fun HarajGuestShell(
                 isVerifiedMember = false,
                 themeMode = themeMode,
                 walletPoints = 0L,
+                commissionRate = commissionRate,
                 onChangeTheme = onChangeTheme,
                 onOpenProfile = {
                     scope.launch { drawerState.close() }
@@ -537,6 +548,7 @@ private fun HarajGuestShell(
                                 isFavorite = false,
                                 replies = emptyList(),
                                 isBusy = false,
+                                commissionRate = commissionRate,
                                 bidAdviceText = bidAdviceText,
                                 bidAdviceBusy = bidAdviceBusy,
                                 bidAdviceError = bidAdviceError,
@@ -559,10 +571,10 @@ private fun HarajGuestShell(
                                         bidAdviceBusy = true
                                         bidAdviceError = null
                                         bidAdviceText = ""
-                                        aiRepository.streamBidAdvice(listing) { partial ->
+                                        aiRepository.streamBidAdvice(listing, commissionRate) { partial ->
                                             bidAdviceText = partial
                                         }.onFailure { e ->
-                                            bidAdviceError = e.localizedMessage ?: "تعذر تحليل السعر حالياً."
+                                            bidAdviceError = toArabicErrorMessage(e, "تعذر تحليل السعر حالياً.")
                                         }
                                         bidAdviceBusy = false
                                     }
@@ -635,14 +647,14 @@ private fun HarajGuestShell(
                                     aiStreamingText = ""
                                     aiBusy = true
                                     scope.launch {
-                                        aiRepository.sendAssistantMessage(snapshot, clean) { partial ->
+                                        aiRepository.sendAssistantMessage(snapshot, clean, commissionRate) { partial ->
                                             aiStreamingText = partial
                                         }.onSuccess { fullReply ->
                                             aiMessages = aiMessages + AiChatMessage(UUID.randomUUID().toString(), false, fullReply)
                                             aiStreamingText = ""
                                         }.onFailure { e ->
                                             aiStreamingText = ""
-                                            aiError = e.localizedMessage ?: "تعذر الحصول على رد من المساعد الذكي."
+                                            aiError = toArabicErrorMessage(e, "تعذر الحصول على رد من المساعد الذكي.")
                                         }
                                         aiBusy = false
                                     }
@@ -669,6 +681,7 @@ private fun HarajGuestShell(
                         CommissionPaymentScreen(
                             userDisplayName = "زائر حراج الأحساء",
                             userEmail = null,
+                            commissionRate = commissionRate,
                             isGuest = true,
                             onRequireAuth = onRequireAuth,
                             onBack = { overlay = AppOverlay.None },
@@ -680,6 +693,7 @@ private fun HarajGuestShell(
 
                     is AppOverlay.TermsPrivacy -> {
                         TermsPrivacyScreen(
+                            commissionRate = commissionRate,
                             onBack = { overlay = AppOverlay.None }
                         )
                     }
@@ -833,6 +847,7 @@ private fun HarajMainShell(
     val activeMessages by viewModel.activeMessages.collectAsStateWithLifecycle()
     val banners by viewModel.banners.collectAsStateWithLifecycle()
     val appSettings by viewModel.appSettings.collectAsStateWithLifecycle()
+    val commissionRate by viewModel.commissionRate.collectAsStateWithLifecycle()
     val adminReports by viewModel.adminReports.collectAsStateWithLifecycle()
     val adminUsers by viewModel.adminUsers.collectAsStateWithLifecycle()
     val adminUsersLoaded by viewModel.adminUsersLoaded.collectAsStateWithLifecycle()
@@ -1361,6 +1376,7 @@ private fun HarajMainShell(
                 subscriptionTier = effectiveTier,
                 themeMode = themeMode,
                 walletPoints = walletPoints,
+                commissionRate = commissionRate,
                 onChangeTheme = onChangeTheme,
                 onOpenProfile = {
                     scope.launch { drawerState.close() }
@@ -1444,6 +1460,8 @@ private fun HarajMainShell(
                                 onDeleteListing = viewModel::adminDeleteListing,
                                 onDeleteReport = viewModel::adminDeleteReport,
                                 onSaveAppSettings = viewModel::saveAppSettings,
+                                commissionRate = commissionRate,
+                                onSaveCommissionRate = viewModel::saveCommissionRate,
                                 adConfig = adConfig,
                                 subscriptions = subscriptions,
                                 commissionTransfers = commissionTransfers,
@@ -1622,6 +1640,7 @@ private fun HarajMainShell(
                             userDisplayName = profile?.displayName?.ifBlank { "عضو حراج الأحساء" } ?: "عضو حراج الأحساء",
                             userEmail = userEmail,
                             walletPoints = walletPoints,
+                            commissionRate = commissionRate,
                             isBusy = isBusy || billingProcessing,
                             isGuest = false,
                             onPayWithPoints = { amountSar, sender, serial, note, onCleared ->
@@ -1649,7 +1668,8 @@ private fun HarajMainShell(
                                         amountSar = amountSar,
                                         senderName = sender,
                                         listingSerial = serial,
-                                        note = note
+                                        note = note,
+                                        ratePercentLabel = formatCommissionPercent(commissionRate)
                                     )
                                 )
                             },
@@ -1663,6 +1683,7 @@ private fun HarajMainShell(
                     is AppOverlay.AddListing -> {
                         AddListingScreen(
                             walletPoints = walletPoints,
+                            commissionRate = commissionRate,
                             isBusy = isBusy || billingProcessing,
                             isDraftBusy = draftBusy,
                             onBack = { overlay = AppOverlay.None },
@@ -1693,7 +1714,9 @@ private fun HarajMainShell(
                                     pinListing = pin,
                                     commissionPledged = pledged,
                                     verifiedSeller = effectiveVerifiedMember,
-                                    pinPaidViaCard = pinPaidByCard
+                                    pinPaidViaCard = pinPaidByCard,
+                                    coverPhotoUri = photoUris.firstOrNull(),
+                                    context = context
                                 ) { newId ->
                                     if (photoUris.isNotEmpty() || videoUri != null) {
                                         ListingMediaStore.saveMedia(context, newId, photoUris, videoUri)
@@ -1722,6 +1745,7 @@ private fun HarajMainShell(
                                 isFavorite = favoriteIds.contains(listing.id),
                                 replies = replies,
                                 isBusy = isBusy,
+                                commissionRate = commissionRate,
                                 bidAdviceText = bidAdviceText,
                                 bidAdviceBusy = bidAdviceBusy,
                                 bidAdviceError = bidAdviceError,
@@ -1879,6 +1903,7 @@ private fun HarajMainShell(
 
                     is AppOverlay.TermsPrivacy -> {
                         TermsPrivacyScreen(
+                            commissionRate = commissionRate,
                             onBack = { overlay = AppOverlay.None }
                         )
                     }
@@ -2095,12 +2120,12 @@ private fun HarajMainShell(
                                                 }
                                                 .onFailure { authErr ->
                                                     snackbarHostState.showSnackbar(
-                                                        authErr.localizedMessage ?: "تعذر حذف حساب المصادقة، يرجى إعادة المحاولة."
+                                                        toArabicErrorMessage(authErr, "تعذر حذف حساب المصادقة، يرجى إعادة المحاولة.")
                                                     )
                                                 }
                                         }.onFailure { dbErr ->
                                             snackbarHostState.showSnackbar(
-                                                dbErr.localizedMessage ?: "تعذر حذف بيانات الحساب من الخادم."
+                                                toArabicErrorMessage(dbErr, "تعذر حذف بيانات الحساب من الخادم.")
                                             )
                                         }
                                     }

@@ -85,6 +85,7 @@ fun CommissionPaymentScreen(
     userDisplayName: String,
     userEmail: String?,
     walletPoints: Long = 0L,
+    commissionRate: Double = com.example.data.DEFAULT_COMMISSION_RATE,
     isBusy: Boolean = false,
     isGuest: Boolean = false,
     onRequireAuth: (String) -> Unit = {},
@@ -96,10 +97,11 @@ fun CommissionPaymentScreen(
     BackHandler(onBack = onBack)
     val context = LocalContext.current
     val numFormat = remember { NumberFormat.getNumberInstance(Locale.US) }
+    val rateLabel = com.example.data.formatCommissionPercent(commissionRate)
 
     var saleAmountInput by remember { mutableStateOf("") }
     val saleAmount = saleAmountInput.toLongOrNull() ?: 0L
-    val commissionAmount = (saleAmount * 0.05).roundToLong()
+    val commissionAmount = com.example.data.calculateCommissionSar(saleAmount, commissionRate)
 
     var senderName by remember { mutableStateOf(userDisplayName.takeIf { it != "زائر حراج الأحساء" }.orEmpty()) }
     var transferAmountInput by remember { mutableStateOf("") }
@@ -134,7 +136,7 @@ fun CommissionPaymentScreen(
             Spacer(Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "سداد الرسوم والعمولة (5%)",
+                    text = "سداد الرسوم والعمولة ($rateLabel)",
                     style = MaterialTheme.typography.titleLarge,
                     color = Color.White,
                     fontWeight = FontWeight.Bold
@@ -154,7 +156,7 @@ fun CommissionPaymentScreen(
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
         ) {
-            // Sharia Verse + Live 5% Calculator
+            // Sharia Verse + Live Commission Calculator
             item {
                 Surface(
                     shape = RoundedCornerShape(16.dp),
@@ -167,7 +169,7 @@ fun CommissionPaymentScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "حاسبة عمولة حراج الأحساء (5%)",
+                            text = "حاسبة عمولة حراج الأحساء ($rateLabel)",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSurface
@@ -178,7 +180,7 @@ fun CommissionPaymentScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "قال تعالى: ﴿وَأَوْفُوا بِالْعَهْدِ ۖ إِنَّ الْعَهْدَ كَانَ مَسْئُولًا﴾\nالعمولة 5% من قيمة البيع أمانة في ذمة البائع وتُسدّد خلال 7 أيام من البيع.",
+                                text = "قال تعالى: ﴿وَأَوْفُوا بِالْعَهْدِ ۖ إِنَّ الْعَهْدَ كَانَ مَسْئُولًا﴾\nالعمولة $rateLabel من قيمة البيع أمانة في ذمة البائع وتُسدّد خلال 7 أيام من البيع.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color(0xFF065F46),
                                 modifier = Modifier.padding(10.dp)
@@ -190,7 +192,10 @@ fun CommissionPaymentScreen(
                             onValueChange = {
                                 val cleaned = it.filter { ch -> ch.isDigit() }.take(9)
                                 saleAmountInput = cleaned
-                                val calc = ((cleaned.toLongOrNull() ?: 0L) * 0.05).roundToLong()
+                                val calc = com.example.data.calculateCommissionSar(
+                                    cleaned.toLongOrNull() ?: 0L,
+                                    commissionRate
+                                )
                                 if (calc > 0L) {
                                     transferAmountInput = calc.toString()
                                 }
@@ -221,7 +226,7 @@ fun CommissionPaymentScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "العمولة المستحقة (5%):",
+                                    text = "العمولة المستحقة ($rateLabel):",
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = Color(0xFF065F46)
                                 )
@@ -609,7 +614,7 @@ fun CommissionPaymentScreen(
                                 val amt = transferAmountInput.toLongOrNull() ?: commissionAmount
                                 val message = buildString {
                                     append("السلام عليكم إدارة حراج الأحساء،\n")
-                                    append("أرفق لكم إيصال تحويل عمولة التطبيق (5%):\n")
+                                    append("أرفق لكم إيصال تحويل عمولة التطبيق ($rateLabel):\n")
                                     append("اسم المحول: ${senderName.ifBlank { userDisplayName }}\n")
                                     append("الحساب: ${userEmail.orEmpty()}\n")
                                     append("المبلغ: ${numFormat.format(amt)} ريال\n")

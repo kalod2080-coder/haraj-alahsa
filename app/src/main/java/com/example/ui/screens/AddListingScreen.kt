@@ -105,9 +105,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
 import com.example.core.ListingMediaStore
 import com.example.data.AiListingDraft
+import com.example.data.DEFAULT_COMMISSION_RATE
 import com.example.data.HarajConstants
 import com.example.data.PIN_COST_POINTS
 import com.example.data.PIN_PRICE_SAR
+import com.example.data.calculateCommissionSar
+import com.example.data.formatCommissionPercent
 import com.example.ui.components.AhsaMapCard
 import com.example.ui.components.LocationPickerDialog
 import com.example.ui.components.SaudiRiyalIcon
@@ -133,6 +136,7 @@ private val IMAGE_PRESETS = listOf(
 @Composable
 fun AddListingScreen(
     walletPoints: Long,
+    commissionRate: Double = DEFAULT_COMMISSION_RATE,
     isBusy: Boolean,
     isDraftBusy: Boolean,
     onBack: () -> Unit,
@@ -395,7 +399,8 @@ fun AddListingScreen(
     val isStep1Valid = title.trim().length >= 3
 
     val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)
-    val footerBottomPadding = if (currentStep == 3 || imeBottomPx > 0) 10.dp else 100.dp
+    val footerBottomPadding = if (currentStep == 3 || imeBottomPx > 0) 16.dp else 100.dp
+    val rateLabel = remember(commissionRate) { formatCommissionPercent(commissionRate) }
 
     Column(
         modifier = Modifier
@@ -436,7 +441,7 @@ fun AddListingScreen(
                     val stepSubtitle = when (currentStep) {
                         1 -> "الخطوة 1 من 3: الصور والفيديو والعنوان والموقع"
                         2 -> "الخطوة 2 من 3: السعر والوصف وخيار التثبيت"
-                        else -> "الخطوة 3 من 3: معاهدة وميثاق العمولة (5%)"
+                        else -> "الخطوة 3 من 3: معاهدة وميثاق العمولة ($rateLabel)"
                     }
                     Text(
                         text = stepSubtitle,
@@ -1199,11 +1204,13 @@ fun AddListingScreen(
                             }
                         }
 
-                        // Official Haraj Commission Pledge Card (Luxury Royal Navy & Gold)
-                        val pledgeDarkGreenTop = HarajBlue
-                        val pledgeDarkGreenBottom = HarajBlueDark
+                        // Official Haraj Commission Pledge Card (Royal Dark Green #0B4F32 & Gold)
+                        val pledgeDarkGreenTop = Color(0xFF0B4F32)
+                        val pledgeDarkGreenBottom = Color(0xFF083D27)
                         val pledgeGold = Color(0xFFD4AF37)
                         val pledgeGoldSoft = Color(0xFFF5DC7A)
+                        val pledgeRed = Color(0xFF8E1C1C)
+                        val pledgeRedBorder = Color(0xFFFCA5A5)
 
                         Surface(
                             shape = RoundedCornerShape(18.dp),
@@ -1305,26 +1312,26 @@ fun AddListingScreen(
                                         verticalArrangement = Arrangement.spacedBy(5.dp)
                                     ) {
                                         Text(
-                                            text = "معاهدة العمولة (5%)",
+                                            text = "معاهدة العمولة ($rateLabel)",
                                             style = MaterialTheme.typography.labelLarge,
                                             fontWeight = FontWeight.Bold,
                                             color = pledgeGoldSoft
                                         )
                                         Text(
-                                            text = "أتعهد وأقسم بالله أنا المعلن أن أدفع عمولة التطبيق وقدرها 5% من قيمة البيع سواءً تم البيع عبر التطبيق أو بسببه.",
+                                            text = "أتعهد وأقسم بالله أنا المعلن أن أدفع عمولة التطبيق وقدرها $rateLabel من قيمة البيع سواءً تم البيع عبر التطبيق أو بسببه.",
                                             fontSize = 13.5.sp,
                                             lineHeight = 20.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = Color.White
                                         )
                                         if (parsedPrice > 0L) {
-                                            val estCommission = (parsedPrice * 0.05).roundToLong()
+                                            val estCommission = calculateCommissionSar(parsedPrice, commissionRate)
                                             Row(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(3.dp)
                                             ) {
                                                 Text(
-                                                    text = "العمولة المقدّرة (5%) لهذا العرض: ${numFormat.format(estCommission)}",
+                                                    text = "العمولة المقدّرة ($rateLabel) لهذا العرض: ${numFormat.format(estCommission)}",
                                                     style = MaterialTheme.typography.labelSmall,
                                                     fontWeight = FontWeight.Bold,
                                                     color = pledgeGoldSoft
@@ -1335,13 +1342,13 @@ fun AddListingScreen(
                                     }
                                 }
 
-                                // Mandatory Pledge Checkbox
+                                // Mandatory Pledge Checkbox (Royal Red #8E1C1C & Light Red Border #FCA5A5)
                                 Surface(
                                     shape = RoundedCornerShape(12.dp),
-                                    color = if (commissionPledged) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.10f),
+                                    color = pledgeRed,
                                     border = BorderStroke(
-                                        width = if (commissionPledged) 1.6.dp else 1.1.dp,
-                                        color = if (commissionPledged) pledgeGold else pledgeGold.copy(alpha = 0.65f)
+                                        width = 1.6.dp,
+                                        color = pledgeRedBorder
                                     ),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1353,7 +1360,7 @@ fun AddListingScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                                            .padding(horizontal = 8.dp, vertical = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Checkbox(
@@ -1363,9 +1370,9 @@ fun AddListingScreen(
                                                 if (it) stepValidationError = null
                                             },
                                             colors = CheckboxDefaults.colors(
-                                                checkedColor = pledgeGold,
-                                                checkmarkColor = pledgeDarkGreenTop,
-                                                uncheckedColor = pledgeGoldSoft
+                                                checkedColor = Color.White,
+                                                checkmarkColor = pledgeRed,
+                                                uncheckedColor = Color.White.copy(alpha = 0.85f)
                                             ),
                                             modifier = Modifier.testTag("commission_pledge_checkbox")
                                         )
@@ -1570,7 +1577,7 @@ fun AddListingScreen(
                     else -> {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             OutlinedButton(
                                 onClick = {
@@ -1579,9 +1586,10 @@ fun AddListingScreen(
                                 },
                                 shape = RoundedCornerShape(14.dp),
                                 border = BorderStroke(1.2.dp, HarajBlue),
+                                contentPadding = PaddingValues(horizontal = 8.dp),
                                 modifier = Modifier
                                     .height(54.dp)
-                                    .weight(0.32f)
+                                    .weight(0.28f)
                                     .testTag("add_step3_prev_button")
                             ) {
                                 Text("السابق", color = HarajBlue, fontWeight = FontWeight.Bold, maxLines = 1)
@@ -1625,7 +1633,7 @@ fun AddListingScreen(
                                 },
                                 enabled = !isBusy && commissionPledged,
                                 shape = RoundedCornerShape(14.dp),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                                 colors = ButtonDefaults.buttonColors(
                                     containerColor = HarajPriceGreen,
                                     contentColor = Color.White,
@@ -1633,7 +1641,7 @@ fun AddListingScreen(
                                     disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
                                 ),
                                 modifier = Modifier
-                                    .weight(0.68f)
+                                    .weight(0.72f)
                                     .height(54.dp)
                                     .testTag("publish_listing_button")
                             ) {
@@ -1650,6 +1658,7 @@ fun AddListingScreen(
                                         style = MaterialTheme.typography.titleSmall,
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                         softWrap = false
                                     )
                                 }

@@ -1,11 +1,15 @@
 package com.example.ui
 
+import android.content.Context
+import android.net.Uri
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.core.ChatMediaHelper
 import com.example.core.PlayPurchaseTarget
 import com.example.core.SubscriptionTier
 import com.example.core.isOfflineOrTransientError
+import com.example.core.toArabicErrorMessage
 import com.example.data.AdminNotification
 import com.example.data.AiChatMessage
 import com.example.data.AiListingDraft
@@ -13,7 +17,9 @@ import com.example.data.AppSettings
 import com.example.data.ChatMessage
 import com.example.data.Conversation
 import com.example.data.CustomerNotification
+import com.example.data.DEFAULT_COMMISSION_RATE
 import com.example.data.FavoriteItem
+import com.example.data.formatCommissionPercent
 import com.example.data.HarajAdminConfig
 import com.example.data.HarajAiRepository
 import com.example.data.HarajConstants
@@ -30,6 +36,7 @@ import com.example.data.WalletLog
 import com.example.data.WalletPackage
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,6 +51,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 private const val TAG = "HarajViewModel"
@@ -107,7 +115,7 @@ class HarajViewModel(
             AiChatMessage(
                 id = "welcome",
                 isUser = false,
-                text = "حياك الله في حراج الأحساء! أقدر أساعدك في تسعير سيارتك أو عقارك في الهفوف والمبرز والعيون، حساب عمولة 5%، أو صياغة إعلان مميز يسرّع البيع."
+                text = "حياك الله في حراج الأحساء! أقدر أساعدك في تسعير سيارتك أو عقارك في الهفوف والمبرز والعيون، حساب عمولة 2.5%، أو صياغة إعلان مميز يسرّع البيع."
             )
         )
     )
@@ -161,6 +169,16 @@ class HarajViewModel(
                 }
         }
     }
+
+    val commissionRate: StateFlow<Double> = repository.observeCommissionRate()
+        .catch { error ->
+            val fsError = generateSequence(error) { it.cause }
+                .filterIsInstance<FirebaseFirestoreException>()
+                .firstOrNull()
+            if (fsError == null && error is CancellationException) throw error
+            emit(DEFAULT_COMMISSION_RATE)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), DEFAULT_COMMISSION_RATE)
 
     private val demoAdsEnabled: StateFlow<Boolean> = repository.observeDemoAdsEnabled()
         .catch { error ->
@@ -585,10 +603,26 @@ class HarajViewModel(
         commissionPledged: Boolean,
         verifiedSeller: Boolean = false,
         pinPaidViaCard: Boolean = false,
+        imageUrl: String = "",
+        imageData: String = "",
+        coverPhotoUri: Uri? = null,
+        context: Context? = null,
         onPublished: (String) -> Unit
     ) {
         viewModelScope.launch {
             _isBusy.value = true
+            val encodedCover = if (imageData.isBlank() && coverPhotoUri != null && context != null) {
+                withContext(Dispatchers.IO) {
+                    ChatMediaHelper.compressImageToBase64(
+                        context = context,
+                        uri = coverPhotoUri,
+                        maxBase64Chars = 320_000,
+                        maxDimension = 720
+                    ).orEmpty()
+                }
+            } else {
+                imageData
+            }
             repository.publishListing(
                 title = title,
                 description = description,
@@ -602,7 +636,9 @@ class HarajViewModel(
                 pinListing = pinListing,
                 commissionPledged = commissionPledged,
                 verifiedSeller = verifiedSeller,
-                pinPaidViaCard = pinPaidViaCard
+                pinPaidViaCard = pinPaidViaCard,
+                imageUrl = imageUrl,
+                imageData = encodedCover
             ).onSuccess { newId ->
                 _events.tryEmit(
                     when {
@@ -617,7 +653,7 @@ class HarajViewModel(
                     _events.tryEmit("تم حفظ العرض محلياً وسيتم رفعه تلقائياً عند توفر الاتصال.")
                     onPublished("offline_pending")
                 } else {
-                    _events.tryEmit(e.localizedMessage ?: "فشل نشر الإعلان.")
+                    _events.tryEmit(toArabicErrorMessage(e, "تعذر نشر الإعلان حالياً، يرجى التحقق من البيانات والمحاولة مجدداً."))
                 }
             }
             _isBusy.value = false
@@ -1056,10 +1092,10 @@ class HarajViewModel(
             _bidAdviceBusy.value = true
             _bidAdviceError.value = null
             _bidAdviceText.value = ""
-            aiRepository.streamBidAdvice(listing) { partial ->
+            aiRepository.streamBidAdvice(listing, commissionRate.value) { partial ->
                 _bidAdviceText.value = partial
             }.onFailure { e ->
-                _bidAdviceError.value = e.localizedMessage ?: "تعذر تحليل السعر حالياً."
+                _bidAdviceError.value = toArabicErrorMessage(e, "تعذر تحليل السعر حالياً.")
             }
             _bidAdviceBusy.value = false
         }
@@ -1076,14 +1112,14 @@ class HarajViewModel(
         _aiBusy.value = true
 
         viewModelScope.launch {
-            aiRepository.sendAssistantMessage(historySnapshot, clean) { partial ->
+            aiRepository.sendAssistantMessage(historySnapshot, clean, commissionRate.value) { partial ->
                 _aiStreamingText.value = partial
             }.onSuccess { fullReply ->
                 _aiMessages.value = _aiMessages.value + AiChatMessage(UUID.randomUUID().toString(), false, fullReply)
                 _aiStreamingText.value = ""
             }.onFailure { e ->
                 _aiStreamingText.value = ""
-                _aiError.value = e.localizedMessage ?: "تعذر الحصول على رد من المساعد الذكي."
+                _aiError.value = toArabicErrorMessage(e, "تعذر الحصول على رد من المساعد الذكي.")
             }
             _aiBusy.value = false
         }
@@ -1347,6 +1383,21 @@ class HarajViewModel(
         }
     }
 
+    fun saveCommissionRate(rate: Double) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.updateCommissionRate(rate)
+                .onSuccess { saved ->
+                    val label = formatCommissionPercent(saved)
+                    _events.tryEmit("تم تحديث نسبة عمولة التطبيق إلى $label وتطبيقها مباشرة ✅")
+                }
+                .onFailure { e ->
+                    _events.tryEmit(toArabicErrorMessage(e, "تعذر تحديث نسبة العمولة، تأكد من صلاحية المالك والاتصال."))
+                }
+            _isBusy.value = false
+        }
+    }
+
     fun saveAppSettings(
         minVersion: Long,
         minVersionName: String,
@@ -1357,7 +1408,7 @@ class HarajViewModel(
             _isBusy.value = true
             repository.updateAppSettings(minVersion, minVersionName, updateUrl, updateMessage)
                 .onSuccess { _events.tryEmit("تم حفظ إعدادات التحديث الإجباري بنجاح.") }
-                .onFailure { e -> _events.tryEmit(e.localizedMessage ?: "تعذر حفظ الإعدادات.") }
+                .onFailure { e -> _events.tryEmit(toArabicErrorMessage(e, "تعذر حفظ الإعدادات.")) }
             _isBusy.value = false
         }
     }

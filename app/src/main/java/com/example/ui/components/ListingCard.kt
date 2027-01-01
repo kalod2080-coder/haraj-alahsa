@@ -1,5 +1,12 @@
 package com.example.ui.components
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,9 +36,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -45,7 +55,9 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.CachePolicy
 import coil.request.ImageRequest
+import com.example.core.ChatMediaHelper
 import com.example.core.ListingMediaStore
+import com.example.data.HarajAdminConfig
 import com.example.data.HarajConstants
 import com.example.data.Listing
 import com.example.ui.theme.HarajBlue
@@ -78,7 +90,13 @@ fun HarajListingCard(
     val titleColor = if (isDark) HarajTitleTealDark else HarajTitleTeal
     val drawableRes = remember(listing.imageKey) { HarajConstants.drawableForKey(listing.imageKey) }
     val attachedMedia = remember(listing.id) { ListingMediaStore.getMedia(context, listing.id) }
-    val thumbModel: Any = attachedMedia.photoUris.firstOrNull() ?: drawableRes
+    val decodedBitmap = remember(listing.imageData) {
+        if (listing.imageData.isNotBlank()) ChatMediaHelper.decodeBase64Bitmap(listing.imageData) else null
+    }
+    val thumbModel: Any = decodedBitmap
+        ?: listing.imageUrl.takeIf { HarajAdminConfig.isSafeHttpUrl(it) }
+        ?: attachedMedia.photoUris.firstOrNull()
+        ?: drawableRes
     val imageRequest = remember(thumbModel, context) {
         ImageRequest.Builder(context)
             .data(thumbModel)
@@ -92,21 +110,51 @@ fun HarajListingCard(
         if (listing.price > 0L) NumberFormat.getNumberInstance(Locale.US).format(listing.price) else null
     }
 
+    val infiniteTransition = rememberInfiniteTransition(label = "pinned_badge_shimmer")
+    val shimmerPhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(2200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "shimmer_phase"
+    )
+
+    val pinnedGradientBorder = remember {
+        Brush.linearGradient(
+            listOf(
+                Color(0xFFD4AF37), // Gold
+                Color(0xFF7C1D38), // Burgundy
+                Color(0xFF0F294A), // Royal Navy
+                Color(0xFFD4AF37)  // Gold
+            )
+        )
+    }
+
+    val pinnedWarmBg = remember(isDark) {
+        if (isDark) {
+            Brush.linearGradient(listOf(Color(0xFF1E2530), Color(0xFF281E1C)))
+        } else {
+            Brush.linearGradient(listOf(Color(0xFFFFFDF5), Color(0xFFFFF8E7)))
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
             .then(
                 if (listing.pinned) {
-                    Modifier.border(1.6.dp, Color(0xFFD4AF37))
+                    Modifier.border(BorderStroke(1.8.dp, pinnedGradientBorder))
                 } else {
                     Modifier
                 }
             )
-            .background(
+            .then(
                 if (listing.pinned) {
-                    if (isDark) HarajPinnedAmber.copy(alpha = 0.12f) else Color(0xFFFFFBEB)
+                    Modifier.background(pinnedWarmBg)
                 } else {
-                    MaterialTheme.colorScheme.surface
+                    Modifier.background(MaterialTheme.colorScheme.surface)
                 }
             )
             .testTag("listing_card_${listing.id}")
@@ -133,19 +181,29 @@ fun HarajListingCard(
                             modifier = Modifier.padding(bottom = 2.dp)
                         ) {
                             if (listing.pinned) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(
-                                        imageVector = Icons.Filled.PushPin,
-                                        contentDescription = "إعلان مثبت",
-                                        tint = HarajPinnedAmber,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                    Spacer(Modifier.width(2.dp))
+                                val shimmerBrush = Brush.linearGradient(
+                                    colors = listOf(
+                                        Color(0xFFD4AF37),
+                                        Color(0xFFFFF2A8),
+                                        Color(0xFF7C1D38),
+                                        Color(0xFF0F294A),
+                                        Color(0xFFD4AF37)
+                                    ),
+                                    start = Offset(shimmerPhase * 300f, 0f),
+                                    end = Offset((shimmerPhase + 1f) * 300f, 100f)
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = Color.Transparent,
+                                    modifier = Modifier
+                                        .background(shimmerBrush, RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                ) {
                                     Text(
-                                        text = "مثبّت",
+                                        text = "إعلان مثبت 👑",
                                         fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = HarajPinnedAmber
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color.White
                                     )
                                 }
                             }

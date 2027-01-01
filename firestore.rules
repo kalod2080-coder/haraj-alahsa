@@ -34,7 +34,8 @@ service cloud.firestore {
              request.auth.token.email != null &&
              request.auth.token.email.lower() in [
                'kalod2080@gmail.com',
-               'a05093843030509@gmail.com'
+               'a05093843030509@gmail.com',
+               'qwert.199432@gmail.com'
              ];
     }
 
@@ -155,11 +156,13 @@ service cloud.firestore {
              isValidCategory(data.category) &&
              isValidDistrict(data.district) &&
              data.imageKey is string && data.imageKey.size() >= 1 && data.imageKey.size() <= 80 &&
+             (!('imageUrl' in data) || isValidHttpUrl(data.imageUrl)) &&
+             (!('imageData' in data) || (data.imageData is string && data.imageData.size() <= 350000)) &&
              (!('contactPhone' in data) || (data.contactPhone is string && data.contactPhone.size() <= 24)) &&
              (!('serialNumber' in data) || (data.serialNumber is int && data.serialNumber >= 0 && data.serialNumber <= 999999999)) &&
              (!('viewsCount' in data) || (data.viewsCount is int && data.viewsCount >= 0 && data.viewsCount <= 100000000)) &&
-             data.latitude is number && data.latitude >= 22.5 && data.latitude <= 27.5 &&
-             data.longitude is number && data.longitude >= 48.0 && data.longitude <= 52.0 &&
+             data.latitude is number && data.latitude >= -90.0 && data.latitude <= 90.0 &&
+             data.longitude is number && data.longitude >= -180.0 && data.longitude <= 180.0 &&
              data.pinned is bool &&
              data.commissionPledged == true &&
              (!('verifiedSeller' in data) || data.verifiedSeller is bool) &&
@@ -397,7 +400,7 @@ service cloud.firestore {
                        ]) &&
                        incoming().keys().hasOnly([
                          'userId', 'sellerName', 'title', 'description', 'price',
-                         'category', 'district', 'imageKey', 'contactPhone', 'serialNumber', 'viewsCount',
+                         'category', 'district', 'imageKey', 'imageUrl', 'imageData', 'contactPhone', 'serialNumber', 'viewsCount',
                          'latitude', 'longitude', 'pinned', 'commissionPledged', 'verifiedSeller', 'isDemoAd', 'status',
                          'highestBid', 'repliesCount', 'createdAt', 'updatedAt'
                        ]) &&
@@ -410,7 +413,7 @@ service cloud.firestore {
                          (existing().userId == request.auth.uid && isNotBanned() &&
                           incoming().diff(existing()).affectedKeys().hasOnly([
                             'title', 'description', 'price', 'category', 'district',
-                            'contactPhone', 'latitude', 'longitude', 'pinned', 'verifiedSeller', 'status',
+                            'imageUrl', 'imageData', 'contactPhone', 'latitude', 'longitude', 'pinned', 'verifiedSeller', 'status',
                             'highestBid', 'repliesCount', 'viewsCount', 'updatedAt'
                           ])) ||
                          // Admin moderates pin/status/verifiedSeller freely
@@ -448,6 +451,66 @@ service cloud.firestore {
       }
     }
 
+    // --- /ads/{adId} (Primary newly published ads collection) ---
+    match /ads/{adId} {
+      allow get: if isValidId(adId) && (existing().status in ['active', 'sold'] || isAdmin());
+      allow list: if resource.data.status in ['active', 'sold'] || (isSignedIn() && resource.data.userId == request.auth.uid) || isAdmin();
+      allow create: if isValidId(adId) && isSignedIn() && isNotBanned() &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'userId', 'sellerName', 'title', 'description', 'price',
+                         'category', 'district', 'imageKey', 'latitude', 'longitude',
+                         'pinned', 'commissionPledged', 'status', 'highestBid', 'repliesCount',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'userId', 'sellerName', 'title', 'description', 'price',
+                         'category', 'district', 'imageKey', 'imageUrl', 'imageData', 'contactPhone', 'serialNumber', 'viewsCount',
+                         'latitude', 'longitude', 'pinned', 'commissionPledged', 'verifiedSeller', 'isDemoAd', 'status',
+                         'highestBid', 'repliesCount', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidListing(incoming());
+      allow update: if isValidId(adId) && isSignedIn() &&
+                       isValidListing(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt && (
+                         (existing().userId == request.auth.uid && isNotBanned() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'title', 'description', 'price', 'category', 'district',
+                            'imageUrl', 'imageData', 'contactPhone', 'latitude', 'longitude', 'pinned', 'verifiedSeller', 'status',
+                            'highestBid', 'repliesCount', 'viewsCount', 'updatedAt'
+                          ])) ||
+                         (isAdmin() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'pinned', 'verifiedSeller', 'status', 'updatedAt'
+                          ])) ||
+                         (isNotBanned() &&
+                          incoming().diff(existing()).affectedKeys().hasOnly([
+                            'highestBid', 'repliesCount', 'updatedAt'
+                          ]) &&
+                          incoming().highestBid >= existing().highestBid &&
+                          incoming().repliesCount == existing().repliesCount + 1) ||
+                         (incoming().diff(existing()).affectedKeys().hasOnly(['viewsCount']) &&
+                          incoming().viewsCount is int &&
+                          ((!('viewsCount' in existing()) && incoming().viewsCount == 1) ||
+                           ('viewsCount' in existing() && incoming().viewsCount == existing().viewsCount + 1)))
+                       );
+      allow delete: if isValidId(adId) && isSignedIn() && (existing().userId == request.auth.uid || isAdmin());
+
+      match /replies/{replyId} {
+        allow get: if isValidId(replyId) && isSignedIn() && existing().listingId == adId;
+        allow list: if isSignedIn() && resource.data.listingId == adId;
+        allow create: if isValidId(replyId) && isSignedIn() && isNotBanned() &&
+                         incoming().keys().hasAll(['listingId', 'listingOwnerId', 'userId', 'authorName', 'text', 'bidAmount', 'createdAt']) &&
+                         incoming().keys().hasOnly(['listingId', 'listingOwnerId', 'userId', 'authorName', 'text', 'bidAmount', 'createdAt']) &&
+                         isValidReply(incoming(), adId) &&
+                         exists(/databases/$(database)/documents/ads/$(adId));
+        allow update: if false;
+        allow delete: if isValidId(replyId) && isSignedIn() &&
+                         (existing().userId == request.auth.uid || existing().listingOwnerId == request.auth.uid || isAdmin());
+      }
+    }
+
     // --- /banners/{bannerId} (Publicly readable animated banners, admin or paid merchant booking writable) ---
     match /banners/{bannerId} {
       allow get, list: if true;
@@ -477,11 +540,17 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // --- /app_settings/{docId} (Publicly readable dynamic packages & gateway settings, admin writable) ---
+    // --- /app_settings/{docId} (Publicly readable dynamic packages, commission_rate & gateway settings, admin writable) ---
     match /app_settings/{docId} {
-      allow get: if docId in ['packages', 'payment_gateway', 'demo_ads'];
+      allow get: if docId in ['packages', 'payment_gateway', 'demo_ads', 'general'];
       allow list: if false;
-      allow create, update: if docId in ['packages', 'payment_gateway', 'demo_ads'] && isAdmin();
+      allow create, update: if docId in ['packages', 'payment_gateway', 'demo_ads', 'general'] &&
+                               isAdmin() &&
+                               (docId != 'general' ||
+                                (!('commission_rate' in incoming()) ||
+                                 (incoming().commission_rate is number &&
+                                  incoming().commission_rate >= 0 &&
+                                  incoming().commission_rate <= 50)));
       allow delete: if false;
     }
 

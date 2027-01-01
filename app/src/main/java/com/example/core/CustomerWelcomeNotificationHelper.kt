@@ -41,8 +41,8 @@ object CustomerWelcomeNotificationHelper {
         ),
         CustomerWelcomeAlert(
             id = "welcome_2_commission",
-            title = "تذكير بعمولة التطبيق (5%) ✅",
-            body = "عمولة حراج الأحساء 5% من قيمة البيع أمانة في ذمة البائع.",
+            title = "تذكير بعمولة التطبيق (2.5%) ✅",
+            body = "عمولة حراج الأحساء 2.5% من قيمة البيع أمانة في ذمة البائع.",
             timeLabel = "ميثاق العمولة"
         ),
         CustomerWelcomeAlert(
