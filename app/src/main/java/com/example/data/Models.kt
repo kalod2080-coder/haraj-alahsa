@@ -332,7 +332,10 @@ data class UserProfile(
     val lastLoginAtMillis: Long = 0L,
     val createdAtMillis: Long = 0L,
     val subscriptionTier: String = "none",
-    val expiresAtMillis: Long = 0L
+    val expiresAtMillis: Long = 0L,
+    val verificationStatus: String = "none", // "none" | "pending" | "approved" | "revoked"
+    val verificationPaidPoints: Long = 0L,
+    val verificationRequestedAtMillis: Long = 0L
 ) {
     fun effectiveUid(): String = id.ifBlank { uid.ifBlank { userId } }
 
@@ -351,10 +354,26 @@ data class UserProfile(
             ?: updatedAt?.toDate()?.time
             ?: effectiveCreatedAtMs()
 
+    fun isVerificationPending(): Boolean =
+        verificationStatus.equals("pending", ignoreCase = true)
+
+    fun isVerificationRevoked(): Boolean =
+        verificationStatus.equals("revoked", ignoreCase = true)
+
+    fun isVerificationApproved(): Boolean =
+        verificationStatus.equals("approved", ignoreCase = true)
+
+    fun requestedSubscriptionTier(): SubscriptionTier =
+        SubscriptionTier.fromKey(subscriptionTier)
+
     fun effectiveSubscriptionTier(nowMs: Long = System.currentTimeMillis()): SubscriptionTier {
+        if (isVerificationPending() || isVerificationRevoked()) return SubscriptionTier.NONE
         val parsed = SubscriptionTier.fromKey(subscriptionTier)
         if (parsed == SubscriptionTier.NONE) return SubscriptionTier.NONE
         if (expiresAtMillis > 0L && nowMs >= expiresAtMillis) return SubscriptionTier.NONE
+        if (verificationStatus.equals("none", ignoreCase = true) && !verified && !isVerified) {
+            return SubscriptionTier.NONE
+        }
         return parsed
     }
 
@@ -367,8 +386,9 @@ data class UserProfile(
         expiresAtMillis > 0L && nowMs >= expiresAtMillis
 
     fun effectiveVerified(nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (isVerificationPending() || isVerificationRevoked()) return false
         if (isSubscriptionExpired(nowMs)) return false
-        return verified || isVerified || isSubscriptionActive(nowMs)
+        return isVerificationApproved() || verified || isVerified || isSubscriptionActive(nowMs)
     }
 
     fun completionPercent(): Int {
@@ -411,6 +431,11 @@ data class UserProfile(
                 .ifBlank { (data["displayName"] as? String).orEmpty() }
             val displayStr = (data["displayName"] as? String).orEmpty().ifBlank { nameStr }
             val verifiedBool = (data["isVerified"] as? Boolean) ?: (data["verified"] as? Boolean) ?: false
+            val verificationStatusStr = (data["verificationStatus"] as? String).orEmpty().ifBlank {
+                if (verifiedBool) "approved" else "none"
+            }
+            val paidPointsVal = (data["verificationPaidPoints"] as? Number)?.toLong() ?: 0L
+            val (_, requestedMs) = readMillis(data["verificationRequestedAt"])
             return UserProfile(
                 id = doc.id,
                 userId = (data["userId"] as? String).orEmpty().ifBlank { uidStr },
@@ -431,7 +456,10 @@ data class UserProfile(
                 lastLoginAtMillis = lastLoginMs,
                 createdAtMillis = createdMs,
                 subscriptionTier = subTierStr,
-                expiresAtMillis = expiresMs
+                expiresAtMillis = expiresMs,
+                verificationStatus = verificationStatusStr,
+                verificationPaidPoints = paidPointsVal,
+                verificationRequestedAtMillis = requestedMs
             )
         }
     }

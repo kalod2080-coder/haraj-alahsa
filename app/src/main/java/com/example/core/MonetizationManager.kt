@@ -106,13 +106,22 @@ data class MerchantSubscription(
     val updatedAtMillis: Long = System.currentTimeMillis(),
     val expiresAtMillis: Long = 0L,
     val userId: String = "",
-    val recordedInManual: Boolean = false
+    val recordedInManual: Boolean = false,
+    val status: String = if (verified) "approved" else "none", // "none" | "pending" | "approved" | "revoked"
+    val paidPoints: Long = tier.pointsCost
 ) {
     fun isExpired(nowMs: Long = System.currentTimeMillis()): Boolean =
         expiresAtMillis > 0L && nowMs >= expiresAtMillis
 
+    fun isPending(): Boolean = status.equals("pending", ignoreCase = true)
+
+    fun isRevoked(): Boolean = status.equals("revoked", ignoreCase = true)
+
     fun isActive(nowMs: Long = System.currentTimeMillis()): Boolean =
-        tier != SubscriptionTier.NONE && verified && !isExpired(nowMs)
+        status.equals("approved", ignoreCase = true) &&
+            tier != SubscriptionTier.NONE &&
+            verified &&
+            !isExpired(nowMs)
 }
 
 data class CommissionTransfer(
@@ -235,11 +244,17 @@ class MonetizationManager private constructor(context: Context) {
             else -> now + SUBSCRIPTION_DURATION_MS
         }
         val current = _subscriptions.value.toMutableList()
+        val existingMatch = current.firstOrNull { sub ->
+            (normalized.isNotEmpty() && sub.email.equals(normalized, ignoreCase = true)) ||
+                (cleanUid.isNotEmpty() && sub.userId == cleanUid)
+        }
         current.removeAll { sub ->
             (normalized.isNotEmpty() && sub.email.equals(normalized, ignoreCase = true)) ||
                 (cleanUid.isNotEmpty() && sub.userId == cleanUid)
         }
         if (tier != SubscriptionTier.NONE || verified) {
+            val alreadyRecorded = existingMatch?.recordedInManual == true
+            val shouldCredit = creditOwnerEarnings && !alreadyRecorded && tier != SubscriptionTier.NONE
             current.add(
                 0,
                 MerchantSubscription(
@@ -249,13 +264,119 @@ class MonetizationManager private constructor(context: Context) {
                     updatedAtMillis = now,
                     expiresAtMillis = effectiveExpiresAt,
                     userId = cleanUid,
-                    recordedInManual = creditOwnerEarnings
+                    recordedInManual = alreadyRecorded || shouldCredit,
+                    status = "approved",
+                    paidPoints = tier.pointsCost
                 )
             )
-            if (creditOwnerEarnings && tier != SubscriptionTier.NONE) {
+            if (shouldCredit) {
                 addManualEarnings(OwnerEarningCategory.SUBSCRIPTIONS, tier.priceSarPerMonth.toLong())
             }
         }
+        persistSubscriptions(current)
+        _subscriptions.value = current
+    }
+
+    fun requestPendingSubscription(
+        email: String,
+        tier: SubscriptionTier,
+        userId: String = ""
+    ) {
+        val normalized = email.trim().lowercase()
+        val cleanUid = userId.trim()
+        if (normalized.isEmpty() && cleanUid.isEmpty()) return
+        val chosenTier = if (tier == SubscriptionTier.NONE) SubscriptionTier.SILVER else tier
+        val now = System.currentTimeMillis()
+        val current = _subscriptions.value.toMutableList()
+        current.removeAll { sub ->
+            (normalized.isNotEmpty() && sub.email.equals(normalized, ignoreCase = true)) ||
+                (cleanUid.isNotEmpty() && sub.userId == cleanUid)
+        }
+        current.add(
+            0,
+            MerchantSubscription(
+                email = normalized.ifBlank { "$cleanUid@haraj.local" },
+                tier = chosenTier,
+                verified = false,
+                updatedAtMillis = now,
+                expiresAtMillis = 0L,
+                userId = cleanUid,
+                recordedInManual = true,
+                status = "pending",
+                paidPoints = chosenTier.pointsCost
+            )
+        )
+        addManualEarnings(OwnerEarningCategory.SUBSCRIPTIONS, chosenTier.priceSarPerMonth.toLong())
+        persistSubscriptions(current)
+        _subscriptions.value = current
+    }
+
+    fun approveSubscriptionForUser(
+        userId: String?,
+        email: String?,
+        tier: SubscriptionTier,
+        expiresAtMillis: Long = System.currentTimeMillis() + SUBSCRIPTION_DURATION_MS
+    ) {
+        val cleanUid = userId?.trim().orEmpty()
+        val normalized = email?.trim()?.lowercase().orEmpty()
+        if (cleanUid.isEmpty() && normalized.isEmpty()) return
+        val chosenTier = if (tier == SubscriptionTier.NONE) SubscriptionTier.SILVER else tier
+        val now = System.currentTimeMillis()
+        val current = _subscriptions.value.toMutableList()
+        val existingMatch = current.firstOrNull { sub ->
+            (cleanUid.isNotEmpty() && sub.userId == cleanUid) ||
+                (normalized.isNotEmpty() && sub.email.equals(normalized, ignoreCase = true))
+        }
+        current.removeAll { sub ->
+            (cleanUid.isNotEmpty() && sub.userId == cleanUid) ||
+                (normalized.isNotEmpty() && sub.email.equals(normalized, ignoreCase = true))
+        }
+        current.add(
+            0,
+            MerchantSubscription(
+                email = normalized.ifBlank { existingMatch?.email ?: "$cleanUid@haraj.local" },
+                tier = chosenTier,
+                verified = true,
+                updatedAtMillis = now,
+                expiresAtMillis = expiresAtMillis,
+                userId = cleanUid.ifBlank { existingMatch?.userId.orEmpty() },
+                recordedInManual = existingMatch?.recordedInManual ?: true,
+                status = "approved",
+                paidPoints = existingMatch?.paidPoints ?: chosenTier.pointsCost
+            )
+        )
+        persistSubscriptions(current)
+        _subscriptions.value = current
+    }
+
+    fun revokeSubscriptionForUser(userId: String?, email: String?) {
+        val cleanUid = userId?.trim().orEmpty()
+        val normalizedEmail = email?.trim()?.lowercase().orEmpty()
+        if (cleanUid.isEmpty() && normalizedEmail.isEmpty()) return
+        val now = System.currentTimeMillis()
+        val current = _subscriptions.value.toMutableList()
+        val existingMatch = current.firstOrNull { sub ->
+            (cleanUid.isNotEmpty() && sub.userId == cleanUid) ||
+                (normalizedEmail.isNotEmpty() && sub.email.equals(normalizedEmail, ignoreCase = true))
+        }
+        current.removeAll { sub ->
+            (cleanUid.isNotEmpty() && sub.userId == cleanUid) ||
+                (normalizedEmail.isNotEmpty() && sub.email.equals(normalizedEmail, ignoreCase = true))
+        }
+        current.add(
+            0,
+            MerchantSubscription(
+                email = normalizedEmail.ifBlank { existingMatch?.email ?: "$cleanUid@haraj.local" },
+                tier = existingMatch?.tier ?: SubscriptionTier.SILVER,
+                verified = false,
+                updatedAtMillis = now,
+                expiresAtMillis = 0L,
+                userId = cleanUid.ifBlank { existingMatch?.userId.orEmpty() },
+                recordedInManual = true,
+                status = "revoked",
+                paidPoints = existingMatch?.paidPoints ?: 0L
+            )
+        )
         persistSubscriptions(current)
         _subscriptions.value = current
     }
@@ -369,15 +490,22 @@ class MonetizationManager private constructor(context: Context) {
                     val email = obj.optString("email").trim().lowercase()
                     val userId = obj.optString("userId").trim()
                     if (email.isEmpty() && userId.isEmpty()) continue
+                    val parsedTier = SubscriptionTier.fromKey(obj.optString("tier"))
+                    val verifiedBool = obj.optBoolean("verified", false)
+                    val parsedStatus = obj.optString("status").ifBlank {
+                        if (verifiedBool) "approved" else "pending"
+                    }
                     add(
                         MerchantSubscription(
                             email = email,
-                            tier = SubscriptionTier.fromKey(obj.optString("tier")),
-                            verified = obj.optBoolean("verified", false),
+                            tier = parsedTier,
+                            verified = verifiedBool,
                             updatedAtMillis = obj.optLong("updatedAt", System.currentTimeMillis()),
                             expiresAtMillis = obj.optLong("expiresAt", 0L),
                             userId = userId,
-                            recordedInManual = obj.optBoolean("recordedInManual", false)
+                            recordedInManual = obj.optBoolean("recordedInManual", false),
+                            status = parsedStatus,
+                            paidPoints = obj.optLong("paidPoints", parsedTier.pointsCost)
                         )
                     )
                 }
@@ -397,6 +525,8 @@ class MonetizationManager private constructor(context: Context) {
                     put("updatedAt", sub.updatedAtMillis)
                     put("expiresAt", sub.expiresAtMillis)
                     put("recordedInManual", sub.recordedInManual)
+                    put("status", sub.status)
+                    put("paidPoints", sub.paidPoints)
                 }
             )
         }

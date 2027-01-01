@@ -89,6 +89,7 @@ fun HarajDrawerContent(
     isGuest: Boolean,
     isAdmin: Boolean,
     isVerifiedMember: Boolean,
+    verificationStatus: String = "none",
     subscriptionTier: SubscriptionTier = SubscriptionTier.NONE,
     themeMode: AppThemeMode,
     walletPoints: Long,
@@ -100,7 +101,9 @@ fun HarajDrawerContent(
     onOpenFavorites: () -> Unit,
     onOpenSubscriptions: () -> Unit = {},
     onOpenCommissionPayment: () -> Unit = {},
-    onVerifyAccountToggle: () -> Unit,
+    onVerifyAccountToggle: () -> Unit = {},
+    onRequestVerificationWithPoints: () -> Unit = {},
+    onOpenWalletRecharge: () -> Unit = {},
     onRequestAuth: (String) -> Unit,
     onSignOutConfirmed: () -> Unit
 ) {
@@ -119,7 +122,12 @@ fun HarajDrawerContent(
         !profile?.defaultDistrict.isNullOrBlank() -> "الأحساء - ${profile!!.defaultDistrict}"
         else -> "عضو في حراج الأحساء"
     }
-    val effectiveVerified = !isGuest && (isVerifiedMember || isAdmin || profile?.verified == true || subscriptionTier != SubscriptionTier.NONE)
+    val effectiveVerified = !isGuest &&
+        verificationStatus != "pending" &&
+        verificationStatus != "revoked" &&
+        (isVerifiedMember || isAdmin || profile?.effectiveVerified() == true || subscriptionTier != SubscriptionTier.NONE)
+    val isPendingReview = !isGuest && !isAdmin && verificationStatus == "pending"
+    val isRevoked = !isGuest && !isAdmin && verificationStatus == "revoked"
     val isGoldOrShowroom = !isGuest && (subscriptionTier == SubscriptionTier.GOLD || subscriptionTier == SubscriptionTier.SHOWROOM)
     val completionPercent = remember(profile, userEmail, isGuest, effectiveVerified) {
         if (isGuest) 0
@@ -134,19 +142,18 @@ fun HarajDrawerContent(
             displayName = displayName,
             isGuest = isGuest,
             isVerified = effectiveVerified,
+            isPendingReview = isPendingReview,
+            isRevoked = isRevoked,
+            walletPoints = walletPoints,
             onDismiss = { showVerificationDialog = false },
             onRequestVerify = {
                 showVerificationDialog = false
-                if (isGuest) {
-                    onRequestAuth("سجّل دخولك أولاً لتوثيق عضويتك أو متجرك في حراج الأحساء.")
-                } else {
-                    onVerifyAccountToggle()
-                    val msg = "السلام عليكم إدارة حراج الأحساء، أرغب في توثيق حسابي ومتجري:\nالاسم: $displayName\nالبريد: ${userEmail.orEmpty()}"
-                    val wa = Uri.parse("https://wa.me/${HarajAdminConfig.ADMIN_WHATSAPP_NUMBER}?text=${Uri.encode(msg)}")
-                    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, wa)) }
-                        .onFailure {
-                            Toast.makeText(context, "تم تفعيل طلب التوثيق وحفظ شارة العضو الموثق!", Toast.LENGTH_SHORT).show()
-                        }
+                when {
+                    isGuest -> onRequestAuth("سجّل دخولك أولاً لتوثيق عضويتك أو متجرك في حراج الأحساء.")
+                    effectiveVerified -> onOpenSubscriptions()
+                    isPendingReview -> Unit
+                    walletPoints < 150L -> onOpenWalletRecharge()
+                    else -> onRequestVerificationWithPoints()
                 }
             }
         )
@@ -381,8 +388,13 @@ fun HarajDrawerContent(
             DrawerMenuRow(
                 icon = Icons.Filled.Verified,
                 label = "توثيق العضوية والمتجر",
-                iconTint = HarajPriceGreen,
-                badgeText = if (effectiveVerified) "موثّق ✓" else null,
+                iconTint = if (isPendingReview) HarajPinnedAmber else HarajPriceGreen,
+                badgeText = when {
+                    isPendingReview -> "قيد المراجعة ⏳"
+                    effectiveVerified -> "موثّق ✓"
+                    isRevoked -> "موقوف 🚫"
+                    else -> "150 ن"
+                },
                 testTag = "drawer_verify",
                 onClick = { showVerificationDialog = true }
             )
@@ -548,9 +560,13 @@ private fun VerificationDialog(
     displayName: String,
     isGuest: Boolean,
     isVerified: Boolean,
+    isPendingReview: Boolean,
+    isRevoked: Boolean,
+    walletPoints: Long,
     onDismiss: () -> Unit,
     onRequestVerify: () -> Unit
 ) {
+    val hasEnoughPoints = walletPoints >= 150L
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
@@ -566,8 +582,11 @@ private fun VerificationDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = HarajPriceGreen.copy(alpha = 0.1f),
-                    border = BorderStroke(1.dp, HarajPriceGreen.copy(alpha = 0.45f)),
+                    color = if (isPendingReview) Color(0xFFFFFBEB) else HarajPriceGreen.copy(alpha = 0.1f),
+                    border = BorderStroke(
+                        1.dp,
+                        if (isPendingReview) HarajPinnedAmber else HarajPriceGreen.copy(alpha = 0.45f)
+                    ),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -575,7 +594,12 @@ private fun VerificationDialog(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Filled.Verified, contentDescription = null, tint = HarajPriceGreen, modifier = Modifier.size(26.dp))
+                        Icon(
+                            Icons.Filled.Verified,
+                            contentDescription = null,
+                            tint = if (isPendingReview) HarajPinnedAmber else HarajPriceGreen,
+                            modifier = Modifier.size(26.dp)
+                        )
                         Column {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(displayName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
@@ -585,31 +609,65 @@ private fun VerificationDialog(
                                 }
                             }
                             Text(
-                                text = if (isVerified) "عضويتك موثقة وتظهر بالشارة الخضراء ✓" else "احصل على الشارة الخضراء ✓ لزيادة ثقة المشترين",
+                                text = when {
+                                    isVerified -> "عضويتك موثقة وتظهر بالشارة الخضراء ✓"
+                                    isPendingReview -> "قيد المراجعة ⏳ — طلب توثيق بانتظار اعتماد الإدارة"
+                                    isRevoked -> "تم إيقاف التوثيق من الإدارة 🚫"
+                                    else -> "احصل على الشارة الخضراء ✓ مقابل 150 نقطة (30 يوماً)"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
                     }
                 }
+                if (!isGuest && !isVerified && !isPendingReview) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = if (hasEnoughPoints) {
+                                "رصيدك الحالي: $walletPoints نقطة • سيتم خصم 150 نقطة فوراً وإرسال الطلب للمالك للمراجعة والاعتماد."
+                            } else {
+                                "رصيدك الحالي: $walletPoints نقطة • يتطلب التوثيق 150 نقطة (ينقصك ${150L - walletPoints} نقطة)."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.padding(10.dp)
+                        )
+                    }
+                }
                 Text(
-                    text = "يمنح توثيق العضوية في حراج الأحساء شارة التوثيق الخضراء ✓ بجانب اسمك في الإعلانات والملف الشخصي مما يضاعف موثوقية عروضك.",
+                    text = "يمنح توثيق العضوية في حراج الأحساء شارة التوثيق الخضراء ✓ بجانب اسمك في الإعلانات والملف الشخصي لمدة 30 يوماً فور اعتماد المالك.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         },
         confirmButton = {
-            Button(
-                onClick = onRequestVerify,
-                colors = ButtonDefaults.buttonColors(containerColor = HarajPriceGreen, contentColor = Color.White),
-                shape = RoundedCornerShape(10.dp)
-            ) {
-                Text(
-                    text = if (isGuest) "تسجيل الدخول أولاً" else if (isVerified) "تواصل مع الإدارة" else "طلب التوثيق الآن",
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
-                )
+            if (!isPendingReview) {
+                Button(
+                    onClick = onRequestVerify,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (!isGuest && !isVerified && !hasEnoughPoints) HarajBlue else HarajPriceGreen,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(10.dp)
+                ) {
+                    Text(
+                        text = when {
+                            isGuest -> "تسجيل الدخول أولاً"
+                            isVerified -> "باقات التجار VIP"
+                            !hasEnoughPoints -> "شحن المحفظة (150 ن)"
+                            else -> "طلب التوثيق وخصم 150 نقطة ✅"
+                        },
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
             }
         },
         dismissButton = {

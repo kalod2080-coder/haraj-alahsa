@@ -632,17 +632,17 @@ class HarajViewModel(
 
     fun subscribeToVipTier(
         tier: SubscriptionTier,
-        onActivated: (expiresAtMillis: Long) -> Unit,
+        onPendingSubmitted: () -> Unit,
         onInsufficientPoints: (String) -> Unit
     ) {
         viewModelScope.launch {
             _isBusy.value = true
             repository.subscribeToVipTier(tier)
-                .onSuccess { expiresAt ->
-                    onActivated(expiresAt)
+                .onSuccess {
+                    onPendingSubmitted()
                 }
                 .onFailure { e ->
-                    val msg = e.localizedMessage ?: "تعذر إتمام الاشتراك."
+                    val msg = e.localizedMessage ?: "تعذر إرسال طلب التوثيق والاشتراك."
                     if (msg.contains("غير كاف")) {
                         onInsufficientPoints(msg)
                     } else {
@@ -927,6 +927,62 @@ class HarajViewModel(
                 }
                 .onFailure { e ->
                     _events.tryEmit(e.localizedMessage ?: "تعذر شحن الرصيد.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun adminApproveVerification(
+        customer: UserProfile,
+        tierOverride: SubscriptionTier? = null,
+        onApproved: (Long) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.adminApproveVerification(customer, tierOverride)
+                .onSuccess { expiresAt ->
+                    _events.tryEmit("تم اعتماد وتفعيل توثيق ${customer.effectiveName()} لمدة 30 يوماً ✅")
+                    onApproved(expiresAt)
+                }
+                .onFailure { e ->
+                    _events.tryEmit(e.localizedMessage ?: "تعذر اعتماد التوثيق.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun adminRevokeVerification(
+        customer: UserProfile,
+        onRevoked: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.adminRevokeVerification(customer)
+                .onSuccess {
+                    _events.tryEmit("تم إيقاف وسحب توثيق ${customer.effectiveName()} 🚫")
+                    onRevoked()
+                }
+                .onFailure { e ->
+                    _events.tryEmit(e.localizedMessage ?: "تعذر إيقاف التوثيق.")
+                }
+            _isBusy.value = false
+        }
+    }
+
+    fun adminRestoreVerification(
+        customer: UserProfile,
+        tierOverride: SubscriptionTier? = null,
+        onRestored: (Long) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            _isBusy.value = true
+            repository.adminRestoreVerification(customer, tierOverride)
+                .onSuccess { expiresAt ->
+                    _events.tryEmit("تم إرجاع وتجديد توثيق ${customer.effectiveName()} لمدة 30 يوماً 🔄")
+                    onRestored(expiresAt)
+                }
+                .onFailure { e ->
+                    _events.tryEmit(e.localizedMessage ?: "تعذر إرجاع التوثيق.")
                 }
             _isBusy.value = false
         }

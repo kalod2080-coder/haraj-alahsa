@@ -154,7 +154,10 @@ fun AdminPanelScreen(
     onSelectUserForTopUp: (UserProfile) -> Unit = {},
     onStartDirectChatWithCustomer: (UserProfile) -> Unit = {},
     adminAlerts: List<AdminCustomerAlert> = emptyList(),
-    onMarkAllAlertsRead: () -> Unit = {}
+    onMarkAllAlertsRead: () -> Unit = {},
+    onApproveCustomerVerification: (UserProfile) -> Unit = {},
+    onRevokeCustomerVerification: (UserProfile) -> Unit = {},
+    onRestoreCustomerVerification: (UserProfile) -> Unit = {}
 ) {
     var selectedCustomer by remember { mutableStateOf<UserProfile?>(null) }
 
@@ -162,23 +165,24 @@ fun AdminPanelScreen(
         customers.firstOrNull { it.effectiveUid() == sel.effectiveUid() } ?: sel
     }
     if (activeCustomer != null) {
-        val activeLocalSub = subscriptions.firstOrNull { sub ->
-            sub.isActive() && (
-                (sub.userId.isNotBlank() && sub.userId == activeCustomer.effectiveUid()) ||
-                    (activeCustomer.email.isNotBlank() && sub.email == activeCustomer.email.trim().lowercase())
-                )
+        val matchedLocalSub = subscriptions.firstOrNull { sub ->
+            (sub.userId.isNotBlank() && sub.userId == activeCustomer.effectiveUid()) ||
+                (activeCustomer.email.isNotBlank() && sub.email == activeCustomer.email.trim().lowercase())
         }
         AdminCustomerProfileScreen(
             customer = activeCustomer,
             allListings = allListings,
             isBusy = isBusy,
-            activeLocalSubscription = activeLocalSub,
+            localSubscription = matchedLocalSub,
             onBack = { selectedCustomer = null },
             onStartInAppChat = onStartDirectChatWithCustomer,
             onTopUpCustomer = { user ->
                 selectedCustomer = null
                 onSelectUserForTopUp(user)
-            }
+            },
+            onApproveVerification = onApproveCustomerVerification,
+            onRevokeVerification = onRevokeCustomerVerification,
+            onRestoreVerification = onRestoreCustomerVerification
         )
         return
     }
@@ -297,7 +301,11 @@ fun AdminPanelScreen(
                 },
                 adminAlerts = adminAlerts,
                 onMarkAllAlertsRead = onMarkAllAlertsRead,
-                subscriptions = subscriptions
+                subscriptions = subscriptions,
+                isBusy = isBusy,
+                onApproveVerification = onApproveCustomerVerification,
+                onRevokeVerification = onRevokeCustomerVerification,
+                onRestoreVerification = onRestoreCustomerVerification
             )
             1 -> AdminBannersSection(
                 banners = banners,

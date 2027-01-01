@@ -25,6 +25,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.HourglassTop
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.WorkspacePremium
@@ -70,6 +72,8 @@ fun SubscriptionsScreen(
     userEmail: String?,
     walletPoints: Long = 0L,
     expiresAtMillis: Long = 0L,
+    verificationStatus: String = "none",
+    requestedTier: SubscriptionTier = SubscriptionTier.NONE,
     isGuest: Boolean = false,
     isBusy: Boolean = false,
     onRequireAuth: (String) -> Unit = {},
@@ -98,13 +102,13 @@ fun SubscriptionsScreen(
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Icon(Icons.Filled.Verified, contentDescription = null, tint = HarajPriceGreen)
-                    Text("تأكيد الاشتراك الفوري", fontWeight = FontWeight.Bold, color = HarajTextPrimary)
+                    Text("تأكيد طلب التوثيق والاشتراك", fontWeight = FontWeight.Bold, color = HarajTextPrimary)
                 }
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "هل تريد تفعيل «${confirmTier.titleAr}» لمدة 30 يوماً؟",
+                        text = "هل تريد طلب «${confirmTier.titleAr}» لمدة 30 يوماً؟",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = HarajTextPrimary
@@ -127,7 +131,12 @@ fun SubscriptionsScreen(
                                 color = Color(0xFF0B4F32)
                             )
                             Text(
-                                text = "• تفعيل شارة التوثيق الخضراء ✓ في ملفك وجميع إعلاناتك لمدة 30 يوماً",
+                                text = "• تصبح حالتك «قيد المراجعة ⏳» مع إشعار فوري للمالك",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF0B4F32)
+                            )
+                            Text(
+                                text = "• فور اعتماد المالك: تتفعّل الشارة الخضراء ✓ والعداد التنازلي 30 يوماً",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color(0xFF0B4F32)
                             )
@@ -145,7 +154,7 @@ fun SubscriptionsScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = HarajPriceGreen, contentColor = Color.White),
                     modifier = Modifier.testTag("confirm_vip_subscribe_button")
                 ) {
-                    Text("تأكيد وخصم ${confirmTier.pointsCost} نقطة", fontWeight = FontWeight.Bold)
+                    Text("خصم ${confirmTier.pointsCost} نقطة وإرسال الطلب", fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
@@ -223,7 +232,7 @@ fun SubscriptionsScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "خصم فوري من النقاط • شارة التوثيق الخضراء ✓ لمدة 30 يوماً",
+                    text = "خصم من النقاط • مراجعة واعتماد المالك • الشارة الخضراء ✓ 30 يوماً",
                     style = MaterialTheme.typography.labelSmall,
                     color = Color.White.copy(alpha = 0.9f)
                 )
@@ -263,7 +272,7 @@ fun SubscriptionsScreen(
                             }
                         }
                         Text(
-                            text = "اشترك مباشرة برصيد نقاط محفظتك لتحصل فوراً على شارة التوثيق الخضراء الفخمة ✓ بجانب اسمك في الملف الشخصي وجميع إعلاناتك لمدة 30 يوماً.",
+                            text = "اشترك بنقاط محفظتك ليصل طلبك فوراً لإدارة حراج الأحساء؛ وبمجرد الاعتماد تتفعّل شارة التوثيق الخضراء ✓ لمدة 30 يوماً.",
                             style = MaterialTheme.typography.bodySmall,
                             color = Color.White.copy(alpha = 0.92f)
                         )
@@ -309,8 +318,81 @@ fun SubscriptionsScreen(
                 }
             }
 
-            // Live Countdown Banner if active VIP
-            if (!isGuest && currentTier != SubscriptionTier.NONE && expiresAtMillis > 0L) {
+            // Pending / Revoked / Active Countdown Status Banner
+            if (!isGuest && verificationStatus == "pending") {
+                item {
+                    val requestedLabel = requestedTier.takeIf { it != SubscriptionTier.NONE }?.titleAr ?: "طلب توثيق العضوية"
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color(0xFFFFFBEB),
+                        border = BorderStroke(1.5.dp, HarajPinnedAmber),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("subscription_pending_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(44.dp)
+                                    .clip(CircleShape)
+                                    .background(HarajPinnedAmber.copy(alpha = 0.18f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Filled.HourglassTop, contentDescription = null, tint = Color(0xFFB45309), modifier = Modifier.size(24.dp))
+                            }
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    text = "قيد المراجعة ⏳ — طلب توثيق بانتظار اعتماد الإدارة",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF92400E)
+                                )
+                                Text(
+                                    text = "تم خصم النقاط من محفظتك لباقة «$requestedLabel» وإرسال إشعار فوري للمالك لاعتماد الشارة الخضراء وبدء عداد 30 يوماً.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF78350F)
+                                )
+                            }
+                        }
+                    }
+                }
+            } else if (!isGuest && verificationStatus == "revoked") {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.errorContainer,
+                        border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.error),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("subscription_revoked_banner")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(Icons.Filled.Block, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(26.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "تم إيقاف التوثيق 🚫",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                                Text(
+                                    text = "تم إيقاف شارة التوثيق من قِبل الإدارة. يمكنك إعادة التقديم من الباقات أدناه أو التواصل مع الدعم.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                        }
+                    }
+                }
+            } else if (!isGuest && currentTier != SubscriptionTier.NONE && expiresAtMillis > 0L) {
                 item {
                     SubscriptionCountdownBanner(
                         tier = currentTier,
@@ -321,7 +403,9 @@ fun SubscriptionsScreen(
             }
 
             items(tiers, key = { it.storageKey }) { tier ->
-                val isCurrent = currentTier == tier
+                val isCurrent = currentTier == tier && verificationStatus != "pending" && verificationStatus != "revoked"
+                val isPendingAny = !isGuest && verificationStatus == "pending"
+                val isPendingThisTier = isPendingAny && (requestedTier == tier || (requestedTier == SubscriptionTier.NONE && tier == SubscriptionTier.SILVER))
                 val canAfford = !isGuest && walletPoints >= tier.pointsCost
                 val accentColor = when (tier) {
                     SubscriptionTier.SILVER -> Color(0xFF0B4F32)
@@ -400,7 +484,7 @@ fun SubscriptionsScreen(
                                 ) {
                                     Icon(Icons.Filled.Verified, contentDescription = null, tint = HarajPriceGreen, modifier = Modifier.size(14.dp))
                                     Text(
-                                        text = "توثيق أخضر فوري لمدة 30 يوماً",
+                                        text = if (isCurrent) "توثيق أخضر مفعّل ✓ لمدة 30 يوماً" else "توثيق أخضر ✓ لمدة 30 يوماً بعد الاعتماد",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = HarajPriceGreen,
                                         fontWeight = FontWeight.SemiBold
@@ -462,12 +546,19 @@ fun SubscriptionsScreen(
                                     else -> pendingConfirmTier = tier
                                 }
                             },
-                            enabled = !isBusy,
+                            enabled = !isBusy && !isPendingAny,
                             shape = RoundedCornerShape(12.dp),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                             colors = ButtonDefaults.buttonColors(
-                                containerColor = if (isCurrent) HarajBlueDark else HarajPriceGreen,
-                                contentColor = Color.White
+                                containerColor = when {
+                                    isPendingThisTier -> HarajPinnedAmber
+                                    isPendingAny -> MaterialTheme.colorScheme.surfaceVariant
+                                    isCurrent -> HarajBlueDark
+                                    else -> HarajPriceGreen
+                                },
+                                contentColor = Color.White,
+                                disabledContainerColor = if (isPendingThisTier) HarajPinnedAmber.copy(alpha = 0.85f) else Color(0xFF94A3B8),
+                                disabledContentColor = Color.White
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -477,10 +568,20 @@ fun SubscriptionsScreen(
                             if (isBusy) {
                                 CircularProgressIndicator(modifier = Modifier.size(18.dp), color = Color.White, strokeWidth = 2.dp)
                             } else {
-                                Icon(Icons.Filled.Verified, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                Icon(
+                                    imageVector = if (isPendingThisTier) Icons.Filled.HourglassTop else Icons.Filled.Verified,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
                                 Spacer(Modifier.width(8.dp))
                                 Text(
-                                    text = if (isCurrent) "تجديد الباقة (${tier.pointsCost} نقطة)" else "اشتراك الآن (${tier.pointsCost} نقطة)",
+                                    text = when {
+                                        isPendingThisTier -> "بانتظار اعتماد الإدارة ⏳"
+                                        isPendingAny -> "لديك طلب قيد المراجعة ⏳"
+                                        isCurrent -> "تجديد الباقة (${tier.pointsCost} نقطة)"
+                                        else -> "طلب التوثيق والاشتراك (${tier.pointsCost} نقطة)"
+                                    },
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.White,

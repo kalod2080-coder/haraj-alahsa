@@ -30,7 +30,8 @@ data class AdminCustomerAlert(
     val registeredAtText: String,
     val timestampMs: Long,
     val isUnread: Boolean = true,
-    val title: String = AdminNotificationHelper.NEW_CUSTOMER_TITLE
+    val title: String = AdminNotificationHelper.NEW_CUSTOMER_TITLE,
+    val body: String = ""
 )
 
 object AdminNotificationHelper {
@@ -209,7 +210,9 @@ object AdminNotificationHelper {
                             email = obj.optString("email"),
                             registeredAtText = obj.optString("registeredAtText"),
                             timestampMs = obj.optLong("timestampMs"),
-                            isUnread = obj.optBoolean("isUnread", false)
+                            isUnread = obj.optBoolean("isUnread", false),
+                            title = obj.optString("title").ifBlank { NEW_CUSTOMER_TITLE },
+                            body = obj.optString("body")
                         )
                     )
                 }
@@ -231,6 +234,8 @@ object AdminNotificationHelper {
                     put("registeredAtText", a.registeredAtText)
                     put("timestampMs", a.timestampMs)
                     put("isUnread", a.isUnread)
+                    put("title", a.title)
+                    put("body", a.body)
                 }
             )
         }

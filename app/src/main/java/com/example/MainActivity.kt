@@ -87,6 +87,7 @@ import com.example.core.ChatNotificationHelper
 import com.example.core.CustomerWelcomeNotificationHelper
 import com.example.core.ListingMediaStore
 import com.example.core.MonetizationManager
+import com.example.core.OwnerEarningCategory
 import com.example.core.SUBSCRIPTION_DURATION_MS
 import com.example.core.SubscriptionNotificationHelper
 import com.example.core.SubscriptionTier
@@ -688,15 +689,48 @@ private fun HarajMainShell(
     val shouldTriggerWelcomeAlerts by viewModel.shouldTriggerWelcomeAlerts.collectAsStateWithLifecycle()
 
     val nowSubMs = remember(profile, currentSubscription) { System.currentTimeMillis() }
-    val profileActiveTier = profile?.effectiveSubscriptionTier(nowSubMs) ?: SubscriptionTier.NONE
-    val localActiveTier = currentSubscription?.takeIf { it.isActive(nowSubMs) }?.tier ?: SubscriptionTier.NONE
+    val isPendingVerification = !isAdmin && (
+        profile?.isVerificationPending() == true ||
+            (profile == null && currentSubscription?.isPending() == true)
+        )
+    val isRevokedVerification = !isAdmin && (
+        profile?.isVerificationRevoked() == true ||
+            (profile == null && currentSubscription?.isRevoked() == true)
+        )
+    val requestedTier = remember(profile, currentSubscription) {
+        val remote = profile?.requestedSubscriptionTier() ?: SubscriptionTier.NONE
+        if (remote != SubscriptionTier.NONE) remote else (currentSubscription?.tier ?: SubscriptionTier.NONE)
+    }
+
+    val profileActiveTier = if (isPendingVerification || isRevokedVerification) {
+        SubscriptionTier.NONE
+    } else {
+        profile?.effectiveSubscriptionTier(nowSubMs) ?: SubscriptionTier.NONE
+    }
+    val localActiveTier = if (isPendingVerification || isRevokedVerification) {
+        SubscriptionTier.NONE
+    } else {
+        currentSubscription?.takeIf { it.isActive(nowSubMs) }?.tier ?: SubscriptionTier.NONE
+    }
     val effectiveTier = if (profileActiveTier != SubscriptionTier.NONE) profileActiveTier else localActiveTier
-    val effectiveExpiresAt = maxOf(
-        profile?.expiresAtMillis?.takeIf { it > nowSubMs } ?: 0L,
-        currentSubscription?.takeIf { it.isActive(nowSubMs) }?.expiresAtMillis ?: 0L
-    )
-    val hasExpiredLocalOrRemote = (profile?.isSubscriptionExpired() == true) ||
-        (currentSubscription?.isExpired() == true)
+    val effectiveExpiresAt = if (isPendingVerification || isRevokedVerification) {
+        0L
+    } else {
+        maxOf(
+            profile?.expiresAtMillis?.takeIf { it > nowSubMs } ?: 0L,
+            currentSubscription?.takeIf { it.isActive(nowSubMs) }?.expiresAtMillis ?: 0L
+        )
+    }
+    val hasExpiredLocalOrRemote = !isPendingVerification && !isRevokedVerification &&
+        ((profile?.isSubscriptionExpired() == true) || (currentSubscription?.isExpired() == true))
+
+    val verificationStatus = when {
+        isAdmin -> "approved"
+        isPendingVerification -> "pending"
+        isRevokedVerification -> "revoked"
+        effectiveTier != SubscriptionTier.NONE || profile?.effectiveVerified(nowSubMs) == true -> "approved"
+        else -> "none"
+    }
 
     val handleSubscriptionExpired: () -> Unit = {
         monetization.expireSubscriptionForUser(currentUserId, userEmail)
@@ -704,6 +738,53 @@ private fun HarajMainShell(
         if (!isAdmin) {
             isVerifiedMember = false
             prefs.edit().putBoolean("$KEY_VERIFIED_PREFIX$currentUserId", false).apply()
+        }
+    }
+
+    LaunchedEffect(
+        currentUserId,
+        profile?.verificationStatus,
+        profile?.verified,
+        profile?.expiresAtMillis,
+        profile?.subscriptionTier
+    ) {
+        val remote = profile ?: return@LaunchedEffect
+        val now = System.currentTimeMillis()
+        when {
+            remote.isVerificationPending() -> {
+                if (!isAdmin) {
+                    isVerifiedMember = false
+                    prefs.edit().putBoolean("$KEY_VERIFIED_PREFIX$currentUserId", false).apply()
+                }
+            }
+            remote.isVerificationRevoked() -> {
+                if (!isAdmin) {
+                    isVerifiedMember = false
+                    prefs.edit().putBoolean("$KEY_VERIFIED_PREFIX$currentUserId", false).apply()
+                    if (currentSubscription?.status != "revoked") {
+                        monetization.revokeSubscriptionForUser(currentUserId, remote.email.ifBlank { userEmail })
+                    }
+                }
+            }
+            remote.isVerificationApproved() && remote.effectiveVerified(now) -> {
+                val approvedTier = remote.effectiveSubscriptionTier(now).takeIf { it != SubscriptionTier.NONE }
+                    ?: SubscriptionTier.SILVER
+                val exp = remote.expiresAtMillis.takeIf { it > now } ?: (now + SUBSCRIPTION_DURATION_MS)
+                val wasPendingLocally = currentSubscription?.status == "pending"
+                if (currentSubscription?.status != "approved" || currentSubscription.expiresAtMillis != exp) {
+                    monetization.approveSubscriptionForUser(
+                        userId = currentUserId,
+                        email = remote.email.ifBlank { userEmail },
+                        tier = approvedTier,
+                        expiresAtMillis = exp
+                    )
+                }
+                if (wasPendingLocally) {
+                    SubscriptionNotificationHelper.showVerificationApprovedNotification(context, approvedTier)
+                }
+                isVerifiedMember = true
+                prefs.edit().putBoolean("$KEY_VERIFIED_PREFIX$currentUserId", true).apply()
+            }
         }
     }
 
@@ -720,10 +801,13 @@ private fun HarajMainShell(
         }
     }
 
-    val effectiveVerifiedMember = isAdmin ||
-        effectiveTier != SubscriptionTier.NONE ||
-        (profile?.effectiveVerified() == true) ||
-        (isVerifiedMember && profile?.isSubscriptionExpired() != true)
+    val effectiveVerifiedMember = isAdmin || (
+        !isPendingVerification &&
+            !isRevokedVerification &&
+            (effectiveTier != SubscriptionTier.NONE ||
+                profile?.effectiveVerified(nowSubMs) == true ||
+                (isVerifiedMember && profile?.isSubscriptionExpired() != true))
+        )
 
     val verifiedSellerIds = remember(
         currentUserId,
@@ -731,14 +815,18 @@ private fun HarajMainShell(
         adminUsers,
         subscriptions
     ) {
+        val now = System.currentTimeMillis()
+        val blockedIds = adminUsers
+            .filter { !it.effectiveVerified(now) }
+            .map { it.effectiveUid() }
+            .toSet()
         buildSet {
             if (effectiveVerifiedMember) add(currentUserId)
-            val now = System.currentTimeMillis()
             adminUsers.forEach { u ->
                 if (u.effectiveVerified(now)) add(u.effectiveUid())
             }
             subscriptions.forEach { sub ->
-                if (sub.isActive(now) && sub.verified && sub.userId.isNotBlank()) {
+                if (sub.isActive(now) && sub.verified && sub.userId.isNotBlank() && !blockedIds.contains(sub.userId)) {
                     add(sub.userId)
                 }
             }
@@ -752,16 +840,42 @@ private fun HarajMainShell(
         adminUsers
     ) {
         buildSet {
-            if (!effectiveVerifiedMember && hasExpiredLocalOrRemote) {
+            if (!effectiveVerifiedMember && (hasExpiredLocalOrRemote || isPendingVerification || isRevokedVerification)) {
                 add(currentUserId)
             }
             val now = System.currentTimeMillis()
             adminUsers.forEach { u ->
-                if (!u.effectiveVerified(now) && u.isSubscriptionExpired(now)) {
+                if (!u.effectiveVerified(now) &&
+                    (u.isVerificationPending() || u.isVerificationRevoked() || u.isSubscriptionExpired(now))
+                ) {
                     add(u.effectiveUid())
                 }
             }
         }
+    }
+
+    val submitVerificationOrSubscription: (SubscriptionTier) -> Unit = { tier ->
+        viewModel.subscribeToVipTier(
+            tier = tier,
+            onPendingSubmitted = {
+                monetization.requestPendingSubscription(
+                    email = userEmail.orEmpty(),
+                    tier = tier,
+                    userId = currentUserId
+                )
+                if (!isAdmin) {
+                    isVerifiedMember = false
+                    prefs.edit().putBoolean("$KEY_VERIFIED_PREFIX$currentUserId", false).apply()
+                }
+                SubscriptionNotificationHelper.showVerificationPendingNotification(context, tier)
+                scope.launch {
+                    snackbarHostState.showSnackbar("تم خصم ${tier.pointsCost} نقطة وإرسال طلبك للمالك (قيد المراجعة ⏳)")
+                }
+            },
+            onInsufficientPoints = { msg ->
+                scope.launch { snackbarHostState.showSnackbar(msg) }
+            }
+        )
     }
 
     // Admin & Customer notification state + runtime permission (Android 13+)
@@ -787,7 +901,8 @@ private fun HarajMainShell(
                     registeredAtText = AdminNotificationHelper.formatDateTime(tsMs),
                     timestampMs = tsMs,
                     isUnread = !notif.isRead,
-                    title = notif.title.ifBlank { AdminNotificationHelper.NEW_CUSTOMER_TITLE }
+                    title = notif.title.ifBlank { AdminNotificationHelper.NEW_CUSTOMER_TITLE },
+                    body = notif.body
                 )
             }
         }
@@ -937,6 +1052,7 @@ private fun HarajMainShell(
                 isGuest = false,
                 isAdmin = isAdmin,
                 isVerifiedMember = effectiveVerifiedMember,
+                verificationStatus = verificationStatus,
                 subscriptionTier = effectiveTier,
                 themeMode = themeMode,
                 walletPoints = walletPoints,
@@ -969,9 +1085,14 @@ private fun HarajMainShell(
                     scope.launch { drawerState.close() }
                     overlay = AppOverlay.CommissionPayment
                 },
-                onVerifyAccountToggle = {
-                    isVerifiedMember = true
-                    prefs.edit().putBoolean("$KEY_VERIFIED_PREFIX$currentUserId", true).apply()
+                onVerifyAccountToggle = {},
+                onRequestVerificationWithPoints = {
+                    scope.launch { drawerState.close() }
+                    submitVerificationOrSubscription(SubscriptionTier.SILVER)
+                },
+                onOpenWalletRecharge = {
+                    scope.launch { drawerState.close() }
+                    activeTab = MainTab.PROFILE
                 },
                 onRequestAuth = {},
                 onSignOutConfirmed = {
@@ -1076,6 +1197,45 @@ private fun HarajMainShell(
                                     viewModel.markAllAdminNotificationsRead(
                                         adminAlerts.filter { it.isUnread }.map { it.id }
                                     )
+                                },
+                                onApproveCustomerVerification = { customer ->
+                                    val chosenTier = customer.requestedSubscriptionTier().takeIf { it != SubscriptionTier.NONE }
+                                        ?: SubscriptionTier.SILVER
+                                    val exp = System.currentTimeMillis() + SUBSCRIPTION_DURATION_MS
+                                    if (monetization.subscriptionForUser(customer.effectiveUid(), customer.email) == null &&
+                                        customer.verificationPaidPoints > 0L
+                                    ) {
+                                        monetization.addManualEarnings(
+                                            OwnerEarningCategory.SUBSCRIPTIONS,
+                                            chosenTier.priceSarPerMonth.toLong()
+                                        )
+                                    }
+                                    monetization.approveSubscriptionForUser(
+                                        userId = customer.effectiveUid(),
+                                        email = customer.email,
+                                        tier = chosenTier,
+                                        expiresAtMillis = exp
+                                    )
+                                    viewModel.adminApproveVerification(customer, chosenTier)
+                                    if (customer.effectiveUid() == currentUserId) {
+                                        SubscriptionNotificationHelper.showVerificationApprovedNotification(context, chosenTier)
+                                    }
+                                },
+                                onRevokeCustomerVerification = { customer ->
+                                    monetization.revokeSubscriptionForUser(customer.effectiveUid(), customer.email)
+                                    viewModel.adminRevokeVerification(customer)
+                                },
+                                onRestoreCustomerVerification = { customer ->
+                                    val chosenTier = customer.requestedSubscriptionTier().takeIf { it != SubscriptionTier.NONE }
+                                        ?: SubscriptionTier.SILVER
+                                    val exp = System.currentTimeMillis() + SUBSCRIPTION_DURATION_MS
+                                    monetization.approveSubscriptionForUser(
+                                        userId = customer.effectiveUid(),
+                                        email = customer.email,
+                                        tier = chosenTier,
+                                        expiresAtMillis = exp
+                                    )
+                                    viewModel.adminRestoreVerification(customer, chosenTier)
                                 }
                             )
                         } else {
@@ -1090,32 +1250,11 @@ private fun HarajMainShell(
                             userEmail = userEmail,
                             walletPoints = walletPoints,
                             expiresAtMillis = effectiveExpiresAt,
+                            verificationStatus = verificationStatus,
+                            requestedTier = requestedTier,
                             isGuest = false,
                             isBusy = isBusy,
-                            onSubscribeWithPoints = { tier ->
-                                viewModel.subscribeToVipTier(
-                                    tier = tier,
-                                    onActivated = { expiresAt ->
-                                        monetization.setSubscription(
-                                            email = userEmail.orEmpty(),
-                                            tier = tier,
-                                            verified = true,
-                                            expiresAtMillis = expiresAt,
-                                            userId = currentUserId,
-                                            creditOwnerEarnings = true
-                                        )
-                                        isVerifiedMember = true
-                                        prefs.edit().putBoolean("$KEY_VERIFIED_PREFIX$currentUserId", true).apply()
-                                        SubscriptionNotificationHelper.showSubscriptionActivatedNotification(context, tier)
-                                        scope.launch {
-                                            snackbarHostState.showSnackbar(SubscriptionNotificationHelper.ACTIVATED_TITLE)
-                                        }
-                                    },
-                                    onInsufficientPoints = { msg ->
-                                        scope.launch { snackbarHostState.showSnackbar(msg) }
-                                    }
-                                )
-                            },
+                            onSubscribeWithPoints = submitVerificationOrSubscription,
                             onOpenWalletRecharge = {
                                 overlay = AppOverlay.None
                                 activeTab = MainTab.PROFILE
@@ -1166,8 +1305,7 @@ private fun HarajMainShell(
                     is AppOverlay.ListingDetail -> {
                         val listing = allListings.firstOrNull { it.id == current.listingId }
                         if (listing != null) {
-                            val isSellerVerified = listing.pinned ||
-                                verifiedSellerIds.contains(listing.userId) ||
+                            val isSellerVerified = verifiedSellerIds.contains(listing.userId) ||
                                 (listing.verifiedSeller && !expiredSellerIds.contains(listing.userId))
                             ListingDetailScreen(
                                 listing = listing,
@@ -1386,6 +1524,7 @@ private fun HarajMainShell(
                                 onDeleteListing = { item -> viewModel.deleteListing(item) {} },
                                 isAdmin = isAdmin,
                                 isVerifiedMember = effectiveVerifiedMember,
+                                verificationStatus = verificationStatus,
                                 subscriptionTier = effectiveTier,
                                 subscriptionExpiresAtMillis = effectiveExpiresAt,
                                 onSubscriptionExpired = handleSubscriptionExpired,

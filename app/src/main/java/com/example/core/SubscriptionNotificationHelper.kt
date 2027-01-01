@@ -21,6 +21,8 @@ object SubscriptionNotificationHelper {
     private const val CHANNEL_NAME = "اشتراكات وتوثيق حراج الأحساء"
     private const val CHANNEL_DESC = "تنبيهات تفعيل الباقات وشارة التوثيق الخضراء وانتهاء الصلاحية"
     const val ACTIVATED_TITLE = "تم تفعيل اشتراكك بنجاح لمدة 30 يوماً ✅"
+    const val PENDING_TITLE = "طلبك قيد المراجعة ⏳"
+    const val APPROVED_TITLE = "تم اعتماد توثيق حسابك بنجاح ✅"
 
     fun ensureChannel(context: Context) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -60,18 +62,57 @@ object SubscriptionNotificationHelper {
         }
     }
 
+    fun showVerificationPendingNotification(
+        context: Context,
+        tier: SubscriptionTier
+    ) {
+        val body = "تم خصم ${tier.pointsCost} نقطة لطلب التوثيق (${tier.titleAr}). طلب توثيق بانتظار اعتماد الإدارة وسيتم إشعارك فور التفعيل."
+        postNotification(
+            context = context,
+            notifId = ("vip_pending_${tier.storageKey}_${System.currentTimeMillis() / 1000L}").hashCode(),
+            title = PENDING_TITLE,
+            body = body
+        )
+    }
+
+    fun showVerificationApprovedNotification(
+        context: Context,
+        tier: SubscriptionTier
+    ) {
+        val body = "تم اعتماد طلب التوثيق وتفعيل شارة التوثيق الخضراء ✓ (${tier.titleAr}) لمدة 30 يوماً."
+        postNotification(
+            context = context,
+            notifId = ("vip_approved_${tier.storageKey}_${System.currentTimeMillis() / 1000L}").hashCode(),
+            title = APPROVED_TITLE,
+            body = body
+        )
+    }
+
     fun showSubscriptionActivatedNotification(
         context: Context,
         tier: SubscriptionTier
     ) {
+        val body = "تم خصم ${tier.pointsCost} نقطة لـ ${tier.titleAr} وتفعيل شارة التوثيق الخضراء ✓ في ملفك وجميع إعلاناتك."
+        postNotification(
+            context = context,
+            notifId = ("vip_${tier.storageKey}_${System.currentTimeMillis() / 1000L}").hashCode(),
+            title = ACTIVATED_TITLE,
+            body = body
+        )
+    }
+
+    private fun postNotification(
+        context: Context,
+        notifId: Int,
+        title: String,
+        body: String
+    ) {
         ensureChannel(context)
         if (!hasPermission(context)) return
 
-        val body = "تم خصم ${tier.pointsCost} نقطة لـ ${tier.titleAr} وتفعيل شارة التوثيق الخضراء ✓ في ملفك وجميع إعلاناتك."
         val launchIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
-        val notifId = ("vip_${tier.storageKey}_${System.currentTimeMillis() / 1000L}").hashCode()
         val pendingIntent = PendingIntent.getActivity(
             context,
             notifId,
@@ -81,7 +122,7 @@ object SubscriptionNotificationHelper {
 
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification_haraj)
-            .setContentTitle(ACTIVATED_TITLE)
+            .setContentTitle(title)
             .setContentText(body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setPriority(NotificationCompat.PRIORITY_MAX)

@@ -118,8 +118,7 @@ fun FavoritesScreen(
                         pinned = fav.pinned,
                         createdAt = fav.createdAt
                     )
-                    val isSellerVerified = item.pinned ||
-                        verifiedSellerIds.contains(item.userId) ||
+                    val isSellerVerified = verifiedSellerIds.contains(item.userId) ||
                         (item.verifiedSeller && !expiredSellerIds.contains(item.userId))
                     HarajListingCard(
                         listing = item,

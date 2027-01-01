@@ -93,13 +93,26 @@ fun AdminCustomersSection(
     onCustomerClick: (UserProfile) -> Unit = {},
     adminAlerts: List<AdminCustomerAlert> = emptyList(),
     onMarkAllAlertsRead: () -> Unit = {},
-    subscriptions: List<MerchantSubscription> = emptyList()
+    subscriptions: List<MerchantSubscription> = emptyList(),
+    isBusy: Boolean = false,
+    onApproveVerification: (UserProfile) -> Unit = {},
+    onRevokeVerification: (UserProfile) -> Unit = {},
+    onRestoreVerification: (UserProfile) -> Unit = {}
 ) {
     val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
 
-    val sortedCustomers = remember(customers) {
-        customers.sortedByDescending { it.effectiveLastLoginMs() }
+    val sortedCustomers = remember(customers, subscriptions) {
+        customers.sortedWith(
+            compareByDescending<UserProfile> { customer ->
+                val localSub = subscriptions.firstOrNull { sub ->
+                    (sub.userId.isNotBlank() && sub.userId == customer.effectiveUid()) ||
+                        (customer.email.isNotBlank() && sub.email == customer.email.trim().lowercase())
+                }
+                customer.isVerificationPending() ||
+                    (!customer.isVerificationApproved() && !customer.isVerificationRevoked() && localSub?.isPending() == true)
+            }.thenByDescending { it.effectiveLastLoginMs() }
+        )
     }
 
     val totalCustomers = sortedCustomers.size
@@ -391,11 +404,20 @@ fun AdminCustomersSection(
                             }
                         }
 
-                        adminAlerts.take(5).forEach { alert ->
+                        adminAlerts.take(6).forEach { alert ->
                             val phoneLabel = alert.phone.ifBlank { "غير مسجل" }
+                            val isVerifAlert = alert.title.contains("توثيق") || alert.body.contains("توثيق")
+                            val subtitleText = alert.body.ifBlank {
+                                "الجوال: $phoneLabel${if (alert.email.isNotBlank()) " • ${alert.email}" else ""}"
+                            }
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (alert.isUnread) HarajPriceGreenSoft.copy(alpha = 0.7f) else HarajBlueSoft.copy(alpha = 0.45f),
+                                color = when {
+                                    isVerifAlert && alert.isUnread -> HarajPinnedSoft
+                                    alert.isUnread -> HarajPriceGreenSoft.copy(alpha = 0.7f)
+                                    else -> HarajBlueSoft.copy(alpha = 0.45f)
+                                },
+                                border = if (isVerifAlert && alert.isUnread) BorderStroke(1.dp, HarajPinnedAmber) else null,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -409,7 +431,7 @@ fun AdminCustomersSection(
                                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             Text(
-                                                text = alert.customerName,
+                                                text = if (isVerifAlert) alert.title else alert.customerName,
                                                 style = MaterialTheme.typography.labelLarge,
                                                 fontWeight = FontWeight.Bold,
                                                 color = HarajTextPrimary,
@@ -420,10 +442,10 @@ fun AdminCustomersSection(
                                             if (alert.isUnread) {
                                                 Surface(
                                                     shape = RoundedCornerShape(5.dp),
-                                                    color = Color(0xFFDC2626)
+                                                    color = if (isVerifAlert) HarajPinnedAmber else Color(0xFFDC2626)
                                                 ) {
                                                     Text(
-                                                        text = "جديد",
+                                                        text = if (isVerifAlert) "طلب توثيق" else "جديد",
                                                         fontSize = 9.sp,
                                                         fontWeight = FontWeight.Bold,
                                                         color = Color.White,
@@ -433,10 +455,10 @@ fun AdminCustomersSection(
                                             }
                                         }
                                         Text(
-                                            text = "الجوال: $phoneLabel${if (alert.email.isNotBlank()) " • ${alert.email}" else ""}",
+                                            text = subtitleText,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = HarajTextSecondary,
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                     }
@@ -528,15 +550,14 @@ fun AdminCustomersSection(
             }
         } else {
             items(filteredCustomers, key = { it.effectiveUid() }) { customer ->
-                val activeLocalSub = subscriptions.firstOrNull { sub ->
-                    sub.isActive() && (
-                        (sub.userId.isNotBlank() && sub.userId == customer.effectiveUid()) ||
-                            (customer.email.isNotBlank() && sub.email == customer.email.trim().lowercase())
-                        )
+                val matchedLocalSub = subscriptions.firstOrNull { sub ->
+                    (sub.userId.isNotBlank() && sub.userId == customer.effectiveUid()) ||
+                        (customer.email.isNotBlank() && sub.email == customer.email.trim().lowercase())
                 }
                 CustomerAdminCard(
                     customer = customer,
-                    activeLocalSubscription = activeLocalSub,
+                    localSubscription = matchedLocalSub,
+                    isBusy = isBusy,
                     onCall = { phone ->
                         val intent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))
                         runCatching { context.startActivity(intent) }.onFailure {
@@ -552,6 +573,9 @@ fun AdminCustomersSection(
                         }
                     },
                     onTopUpClick = { onTopUpCustomerClick(customer) },
+                    onApproveVerification = { onApproveVerification(customer) },
+                    onRevokeVerification = { onRevokeVerification(customer) },
+                    onRestoreVerification = { onRestoreVerification(customer) },
                     onCardClick = { onCustomerClick(customer) }
                 )
             }
@@ -562,10 +586,14 @@ fun AdminCustomersSection(
 @Composable
 private fun CustomerAdminCard(
     customer: UserProfile,
-    activeLocalSubscription: MerchantSubscription? = null,
+    localSubscription: MerchantSubscription? = null,
+    isBusy: Boolean = false,
     onCall: (String) -> Unit,
     onWhatsApp: (String, String) -> Unit,
     onTopUpClick: () -> Unit,
+    onApproveVerification: () -> Unit = {},
+    onRevokeVerification: () -> Unit = {},
+    onRestoreVerification: () -> Unit = {},
     onCardClick: () -> Unit
 ) {
     val cleanName = customer.effectiveName()
@@ -580,12 +608,31 @@ private fun CustomerAdminCard(
         "غير متوفر"
     }
 
+    val nowMs = System.currentTimeMillis()
+    val isPending = customer.isVerificationPending() ||
+        (!customer.isVerificationApproved() && !customer.isVerificationRevoked() && localSubscription?.isPending() == true)
+    val isRevoked = customer.isVerificationRevoked() ||
+        (!customer.isVerificationApproved() && !customer.isVerificationPending() && localSubscription?.isRevoked() == true)
+    val isVerifiedCustomer = !isPending && !isRevoked &&
+        (customer.effectiveVerified(nowMs) || localSubscription?.isActive(nowMs) == true)
+    val requestedTier = customer.requestedSubscriptionTier()
+        .takeIf { it != SubscriptionTier.NONE }
+        ?: localSubscription?.tier?.takeIf { it != SubscriptionTier.NONE }
+        ?: SubscriptionTier.SILVER
+    val paidPoints = customer.verificationPaidPoints.takeIf { it > 0L }
+        ?: localSubscription?.paidPoints?.takeIf { it > 0L }
+        ?: requestedTier.pointsCost
+
     Surface(
         shape = RoundedCornerShape(14.dp),
         color = Color.White,
         border = BorderStroke(
-            width = if (isNewToday) 1.2.dp else 0.8.dp,
-            color = if (isNewToday) HarajPriceGreen.copy(alpha = 0.65f) else HarajDivider
+            width = if (isPending || isNewToday) 1.4.dp else 0.8.dp,
+            color = when {
+                isPending -> HarajPinnedAmber
+                isNewToday -> HarajPriceGreen.copy(alpha = 0.65f)
+                else -> HarajDivider
+            }
         ),
         modifier = Modifier
             .fillMaxWidth()
@@ -618,9 +665,6 @@ private fun CustomerAdminCard(
                 }
                 Spacer(Modifier.width(10.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    val nowMs = System.currentTimeMillis()
-                    val isVerifiedCustomer = customer.effectiveVerified(nowMs) ||
-                        (activeLocalSubscription?.verified == true && activeLocalSubscription.isActive(nowMs))
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -641,6 +685,33 @@ private fun CustomerAdminCard(
                                 tint = HarajPriceGreen,
                                 modifier = Modifier.size(17.dp)
                             )
+                        }
+                        if (isPending) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = HarajPinnedSoft
+                            ) {
+                                Text(
+                                    text = "قيد المراجعة ⏳",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = HarajPinnedAmber,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
+                        } else if (isRevoked) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.errorContainer
+                            ) {
+                                Text(
+                                    text = "موقوف 🚫",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                )
+                            }
                         }
                         if (isNewToday) {
                             Surface(
@@ -738,17 +809,130 @@ private fun CustomerAdminCard(
             val nowBannerMs = System.currentTimeMillis()
             val cardTier = customer.effectiveSubscriptionTier(nowBannerMs)
                 .takeIf { it != SubscriptionTier.NONE }
-                ?: activeLocalSubscription?.takeIf { it.isActive(nowBannerMs) }?.tier
+                ?: localSubscription?.takeIf { it.isActive(nowBannerMs) }?.tier
                 ?: SubscriptionTier.NONE
             val cardExpiresAt = maxOf(
                 customer.expiresAtMillis.takeIf { it > nowBannerMs } ?: 0L,
-                activeLocalSubscription?.takeIf { it.isActive(nowBannerMs) }?.expiresAtMillis ?: 0L
+                localSubscription?.takeIf { it.isActive(nowBannerMs) }?.expiresAtMillis ?: 0L
             )
-            if (cardTier != SubscriptionTier.NONE && cardExpiresAt > nowBannerMs) {
-                SubscriptionCountdownCompact(
-                    tier = cardTier,
-                    expiresAtMillis = cardExpiresAt
-                )
+            if (isPending) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = HarajPinnedSoft,
+                    border = BorderStroke(1.dp, HarajPinnedAmber),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "طلب توثيق واشتراك جديد • ${requestedTier.titleAr}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = HarajTextPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "تم خصم وسداد $paidPoints نقطة من محفظة العميل ✅ بانتظار اعتمادك.",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color(0xFF0B4F32),
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = onApproveVerification,
+                                enabled = !isBusy,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = HarajPriceGreen,
+                                    contentColor = Color.White
+                                ),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(1.3f)
+                                    .height(48.dp)
+                                    .testTag("admin_approve_verif_$customerUid")
+                            ) {
+                                Text("اعتماد وتفعيل التوثيق ✅", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = onRevokeVerification,
+                                enabled = !isBusy,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier
+                                    .weight(0.9f)
+                                    .height(48.dp)
+                                    .testTag("admin_reject_verif_$customerUid")
+                            ) {
+                                Text("استبعاد 🚫", fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1)
+                            }
+                        }
+                    }
+                }
+            } else if (isVerifiedCustomer) {
+                if (cardTier != SubscriptionTier.NONE && cardExpiresAt > nowBannerMs) {
+                    SubscriptionCountdownCompact(
+                        tier = cardTier,
+                        expiresAtMillis = cardExpiresAt
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onRevokeVerification,
+                        enabled = !isBusy,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("admin_revoke_verif_$customerUid")
+                    ) {
+                        Text("استبعاد / إيقاف التوثيق 🚫", fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = onRestoreVerification,
+                        enabled = !isBusy,
+                        border = BorderStroke(1.dp, HarajPriceGreen),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = HarajPriceGreen),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .weight(0.85f)
+                            .height(48.dp)
+                            .testTag("admin_renew_verif_$customerUid")
+                    ) {
+                        Text("تجديد 30 ي 🔄", fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
+                    }
+                }
+            } else {
+                OutlinedButton(
+                    onClick = onRestoreVerification,
+                    enabled = !isBusy,
+                    border = BorderStroke(1.dp, HarajPriceGreen),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = HarajPriceGreenSoft.copy(alpha = 0.45f),
+                        contentColor = Color(0xFF0B4F32)
+                    ),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("admin_restore_verif_$customerUid")
+                ) {
+                    Text(
+                        text = if (isRevoked) "إرجاع / تجديد التوثيق 🔄" else "تفعيل التوثيق 30 يوماً ✅",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        maxLines = 1
+                    )
+                }
             }
 
             // Quick Call, WhatsApp & Top-Up Actions

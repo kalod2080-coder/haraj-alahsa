@@ -127,14 +127,28 @@ fun NotificationsScreen(
                 }
                 items(adminAlerts, key = { it.id }) { alert ->
                     val phoneLabel = alert.phone.ifBlank { "غير مسجل" }
-                    NotificationItemCard(
-                        icon = Icons.Filled.PersonAdd,
-                        iconTint = HarajPriceGreen,
-                        title = alert.title.ifBlank { AdminNotificationHelper.NEW_CUSTOMER_TITLE },
-                        body = buildString {
+                    val isVerifAlert = alert.title.contains("توثيق") || alert.body.contains("توثيق")
+                    val alertBodyText = if (alert.body.isNotBlank()) {
+                        buildString {
+                            append(alert.body)
+                            if (alert.phone.isNotBlank() && !alert.body.contains(alert.phone)) {
+                                append("\nالجوال: ${alert.phone}")
+                            }
+                            if (alert.email.isNotBlank()) {
+                                append("\nالبريد: ${alert.email}")
+                            }
+                        }
+                    } else {
+                        buildString {
                             append("العميل: ${alert.customerName} - الجوال: $phoneLabel")
                             if (alert.email.isNotBlank()) append("\nالبريد: ${alert.email}")
-                        },
+                        }
+                    }
+                    NotificationItemCard(
+                        icon = if (isVerifAlert) Icons.Filled.VerifiedUser else Icons.Filled.PersonAdd,
+                        iconTint = if (isVerifAlert) Color(0xFFD97706) else HarajPriceGreen,
+                        title = alert.title.ifBlank { AdminNotificationHelper.NEW_CUSTOMER_TITLE },
+                        body = alertBodyText,
                         time = alert.registeredAtText,
                         isUnread = alert.isUnread,
                         onClick = if (alert.isUnread) {

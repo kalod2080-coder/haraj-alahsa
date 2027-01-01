@@ -741,7 +741,7 @@ class HarajRepository(
         }
     }
 
-    // --- Monthly VIP Subscription Activation & Auto-Expiry ---
+    // --- Verification & Monthly VIP Subscription Requests (Instant Points Deduction + Owner Approval) ---
 
     suspend fun subscribeToVipTier(tier: SubscriptionTier): Result<Long> {
         var path = "users"
@@ -752,10 +752,14 @@ class HarajRepository(
             }
             val userRef = db.collection("users").document(uid)
             path = userRef.path
-            val expiresAtMs = System.currentTimeMillis() + SUBSCRIPTION_DURATION_MS
-            val logId = "vip_${tier.storageKey}_${System.currentTimeMillis().toString().takeLast(7)}"
+            val nowMs = System.currentTimeMillis()
+            val logId = "vip_${tier.storageKey}_${nowMs.toString().takeLast(7)}"
 
-            suspend fun runSubscriptionTx(includeVerificationFields: Boolean) {
+            var customerDisplayName = currentDisplayName()
+            var customerPhone = ""
+            var customerEmail = auth.currentUser?.email?.trim()?.lowercase().orEmpty()
+
+            suspend fun runPendingRequestTx(includeVerificationFields: Boolean) {
                 db.runTransaction { tx ->
                     val snap = tx.get(userRef)
                     if (!snap.exists()) {
@@ -763,8 +767,17 @@ class HarajRepository(
                     }
                     val currentPoints = snap.getLong("walletPoints") ?: snap.getLong("points") ?: 50L
                     if (currentPoints < tier.pointsCost) {
-                        throw IllegalStateException("رصيد نقاطك غير كافٍ (${currentPoints} نقطة). المطلوب ${tier.pointsCost} نقطة للاشتراك في ${tier.titleAr}.")
+                        throw IllegalStateException(
+                            "رصيد نقاطك غير كافٍ (${currentPoints} نقطة). المطلوب ${tier.pointsCost} نقطة لطلب التوثيق والاشتراك في ${tier.titleAr}."
+                        )
                     }
+                    val snapName = snap.getString("name").orEmpty()
+                        .ifBlank { snap.getString("displayName").orEmpty() }
+                    if (snapName.isNotBlank()) customerDisplayName = snapName.take(80)
+                    customerPhone = snap.getString("phone").orEmpty().take(24)
+                    val snapEmail = snap.getString("email").orEmpty()
+                    if (snapEmail.isNotBlank()) customerEmail = snapEmail.trim().lowercase().take(160)
+
                     val nextPoints = currentPoints - tier.pointsCost
                     val updateMap = mutableMapOf<String, Any>(
                         "walletPoints" to nextPoints,
@@ -772,10 +785,13 @@ class HarajRepository(
                         "updatedAt" to FieldValue.serverTimestamp()
                     )
                     if (includeVerificationFields) {
-                        updateMap["isVerified"] = true
+                        updateMap["isVerified"] = false
+                        updateMap["verificationStatus"] = "pending"
+                        updateMap["verificationPaidPoints"] = tier.pointsCost
+                        updateMap["verificationRequestedAt"] = nowMs
                         updateMap["subscriptionTier"] = tier.storageKey
-                        updateMap["expiresAt"] = expiresAtMs
-                        updateMap["subscriptionExpiresAt"] = expiresAtMs
+                        updateMap["expiresAt"] = 0L
+                        updateMap["subscriptionExpiresAt"] = 0L
                     }
                     tx.update(userRef, updateMap)
                     val logRef = userRef.collection("wallet_logs").document(logId)
@@ -783,7 +799,7 @@ class HarajRepository(
                         logRef,
                         mapOf(
                             "userId" to uid,
-                            "title" to "اشتراك ${tier.titleAr} (30 يوماً)",
+                            "title" to "طلب توثيق واشتراك ${tier.titleAr} (قيد المراجعة ⏳)",
                             "delta" to -tier.pointsCost,
                             "createdAt" to FieldValue.serverTimestamp()
                         )
@@ -792,7 +808,7 @@ class HarajRepository(
             }
 
             try {
-                runSubscriptionTx(includeVerificationFields = true)
+                runPendingRequestTx(includeVerificationFields = true)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -800,15 +816,79 @@ class HarajRepository(
                     e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
                 if (isPermDenied) {
                     // Fallback if legacy Firestore rules haven't been redeployed yet
-                    runSubscriptionTx(includeVerificationFields = false)
+                    runPendingRequestTx(includeVerificationFields = false)
                 } else {
                     throw e
                 }
             }
 
-            // Sync green verified badge onto all of this user's existing listings (best-effort)
-            syncUserListingsVerifiedFlag(uid = uid, verified = true)
+            // Ensure badge stays unverified until Owner approves
+            syncUserListingsVerifiedFlag(uid = uid, verified = false)
 
+            // Instant Owner Alert in admin_notifications (Bell badge + Sound Heads-up)
+            emitVerificationRequestAdminNotification(
+                uid = uid,
+                customerName = customerDisplayName,
+                customerPhone = customerPhone,
+                customerEmail = customerEmail,
+                paidPoints = tier.pointsCost,
+                nowMs = nowMs
+            )
+
+            Result.success(nowMs)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminApproveVerification(
+        customer: UserProfile,
+        tierOverride: SubscriptionTier? = null
+    ): Result<Long> {
+        val targetUid = customer.effectiveUid()
+        val path = "users/$targetUid"
+        return try {
+            requireAdmin()
+            require(targetUid.isNotBlank()) { "معرّف العميل غير محدد." }
+            val chosenTier = tierOverride?.takeIf { it != SubscriptionTier.NONE }
+                ?: customer.requestedSubscriptionTier().takeIf { it != SubscriptionTier.NONE }
+                ?: SubscriptionTier.SILVER
+            val expiresAtMs = System.currentTimeMillis() + SUBSCRIPTION_DURATION_MS
+            val userRef = db.collection("users").document(targetUid)
+            try {
+                userRef.update(
+                    mapOf(
+                        "isVerified" to true,
+                        "verificationStatus" to "approved",
+                        "subscriptionTier" to chosenTier.storageKey,
+                        "expiresAt" to expiresAtMs,
+                        "subscriptionExpiresAt" to expiresAtMs,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val isPermDenied = e is FirebaseFirestoreException &&
+                    e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+                if (isPermDenied) {
+                    userRef.update(
+                        mapOf(
+                            "isVerified" to true,
+                            "subscriptionTier" to chosenTier.storageKey,
+                            "expiresAt" to expiresAtMs,
+                            "subscriptionExpiresAt" to expiresAtMs,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                } else if (!isOfflineOrTransientError(e)) {
+                    throw e
+                }
+            }
+            syncUserListingsVerifiedFlag(uid = targetUid, verified = true)
             Result.success(expiresAtMs)
         } catch (e: CancellationException) {
             throw e
@@ -818,6 +898,56 @@ class HarajRepository(
         }
     }
 
+    suspend fun adminRevokeVerification(customer: UserProfile): Result<Unit> {
+        val targetUid = customer.effectiveUid()
+        val path = "users/$targetUid"
+        return try {
+            requireAdmin()
+            require(targetUid.isNotBlank()) { "معرّف العميل غير محدد." }
+            val userRef = db.collection("users").document(targetUid)
+            try {
+                userRef.update(
+                    mapOf(
+                        "isVerified" to false,
+                        "verificationStatus" to "revoked",
+                        "expiresAt" to 0L,
+                        "subscriptionExpiresAt" to 0L,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                val isPermDenied = e is FirebaseFirestoreException &&
+                    e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+                if (isPermDenied) {
+                    userRef.update(
+                        mapOf(
+                            "isVerified" to false,
+                            "expiresAt" to 0L,
+                            "subscriptionExpiresAt" to 0L,
+                            "updatedAt" to FieldValue.serverTimestamp()
+                        )
+                    ).await()
+                } else if (!isOfflineOrTransientError(e)) {
+                    throw e
+                }
+            }
+            syncUserListingsVerifiedFlag(uid = targetUid, verified = false)
+            Result.success(Unit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.UPDATE, path)
+            Result.failure(e)
+        }
+    }
+
+    suspend fun adminRestoreVerification(
+        customer: UserProfile,
+        tierOverride: SubscriptionTier? = null
+    ): Result<Long> = adminApproveVerification(customer = customer, tierOverride = tierOverride)
+
     suspend fun expireSubscriptionIfNeeded(uid: String) {
         if (uid.isBlank()) return
         runCatching {
@@ -825,12 +955,25 @@ class HarajRepository(
             userRef.update(
                 mapOf(
                     "isVerified" to false,
+                    "verificationStatus" to "none",
                     "subscriptionTier" to "none",
                     "expiresAt" to 0L,
                     "subscriptionExpiresAt" to 0L,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             ).await()
+        }.onFailure {
+            runCatching {
+                db.collection("users").document(uid).update(
+                    mapOf(
+                        "isVerified" to false,
+                        "subscriptionTier" to "none",
+                        "expiresAt" to 0L,
+                        "subscriptionExpiresAt" to 0L,
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                ).await()
+            }
         }
         syncUserListingsVerifiedFlag(uid = uid, verified = false)
     }
@@ -1121,6 +1264,40 @@ class HarajRepository(
         try {
             db.collection("admin_notifications").document(notifId).set(payload).await()
             markAdminNotificationEmitted(uid)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            if (!isOfflineOrTransientError(e)) {
+                handleFirestoreError(e, OperationType.CREATE, "admin_notifications/$notifId")
+            }
+        }
+    }
+
+    private suspend fun emitVerificationRequestAdminNotification(
+        uid: String,
+        customerName: String,
+        customerPhone: String,
+        customerEmail: String,
+        paidPoints: Long,
+        nowMs: Long = System.currentTimeMillis()
+    ) {
+        val notifId = "verif_${nowMs}_${UUID.randomUUID().toString().replace("-", "").take(8)}"
+        val safeName = customerName.trim().ifBlank { customerEmail.ifBlank { "عميل" } }.take(80)
+        val safePhone = customerPhone.trim().take(24)
+        val safeEmail = customerEmail.trim().lowercase().take(160)
+        val body = "طلب توثيق واشتراك جديد من $safeName - تم خصم $paidPoints نقطة ✅".take(500)
+        val payload = mapOf(
+            "userId" to uid,
+            "title" to "طلب توثيق واشتراك جديد 🔔",
+            "body" to body,
+            "userName" to safeName,
+            "userPhone" to safePhone,
+            "userEmail" to safeEmail,
+            "timestamp" to nowMs,
+            "isRead" to false
+        )
+        try {
+            db.collection("admin_notifications").document(notifId).set(payload).await()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {

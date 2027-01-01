@@ -122,6 +122,7 @@ fun ProfileWalletScreen(
     onDeleteListing: (Listing) -> Unit = {},
     isAdmin: Boolean = false,
     isVerifiedMember: Boolean = false,
+    verificationStatus: String = "none",
     subscriptionTier: SubscriptionTier = SubscriptionTier.NONE,
     subscriptionExpiresAtMillis: Long = 0L,
     onSubscriptionExpired: () -> Unit = {},
@@ -562,7 +563,7 @@ fun ProfileWalletScreen(
                             Column(modifier = Modifier.weight(1f)) {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(displayName, style = MaterialTheme.typography.titleMedium, color = HarajTextPrimary)
-                                    if (isVerifiedMember || isAdmin || subscriptionTier != SubscriptionTier.NONE) {
+                                    if (isVerifiedMember || isAdmin) {
                                         Icon(
                                             imageVector = Icons.Filled.Verified,
                                             contentDescription = "حساب موثّق",
@@ -571,7 +572,40 @@ fun ProfileWalletScreen(
                                         )
                                     }
                                 }
-                                if (subscriptionTier != SubscriptionTier.NONE) {
+                                if (verificationStatus == "pending" && !isAdmin) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = Color(0xFFFFFBEB),
+                                        border = BorderStroke(1.dp, HarajPinnedAmber),
+                                        modifier = Modifier
+                                            .padding(top = 4.dp)
+                                            .testTag("profile_verification_pending_badge")
+                                    ) {
+                                        Text(
+                                            text = "قيد المراجعة ⏳ — طلب توثيق بانتظار اعتماد الإدارة",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFFB45309),
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                } else if (verificationStatus == "revoked" && !isAdmin) {
+                                    Surface(
+                                        shape = RoundedCornerShape(8.dp),
+                                        color = MaterialTheme.colorScheme.errorContainer,
+                                        modifier = Modifier
+                                            .padding(top = 4.dp)
+                                            .testTag("profile_verification_revoked_badge")
+                                    ) {
+                                        Text(
+                                            text = "تم إيقاف التوثيق 🚫",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                        )
+                                    }
+                                } else if (subscriptionTier != SubscriptionTier.NONE && (isVerifiedMember || isAdmin)) {
                                     Surface(
                                         shape = RoundedCornerShape(6.dp),
                                         color = HarajPriceGreenSoft,
@@ -685,7 +719,7 @@ fun ProfileWalletScreen(
                             }
                         }
 
-                        if (subscriptionTier != SubscriptionTier.NONE && subscriptionExpiresAtMillis > 0L) {
+                        if (verificationStatus != "pending" && verificationStatus != "revoked" && subscriptionTier != SubscriptionTier.NONE && subscriptionExpiresAtMillis > 0L) {
                             Spacer(Modifier.height(10.dp))
                             SubscriptionCountdownBanner(
                                 tier = subscriptionTier,
@@ -852,15 +886,19 @@ fun ProfileWalletScreen(
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = if (subscriptionTier != SubscriptionTier.NONE) "باقتك النشطة: ${subscriptionTier.titleAr}"
-                                else "اشترك للحصول على شارة التوثيق ونقاط تثبيت شهرية",
+                                text = when {
+                                    verificationStatus == "pending" && !isAdmin -> "قيد المراجعة ⏳ — طلب توثيق بانتظار اعتماد الإدارة"
+                                    verificationStatus == "revoked" && !isAdmin -> "تم إيقاف التوثيق 🚫 — اضغط لتقديم طلب جديد"
+                                    subscriptionTier != SubscriptionTier.NONE && (isVerifiedMember || isAdmin) -> "باقتك النشطة: ${subscriptionTier.titleAr}"
+                                    else -> "اشترك بالنقاط لطلب التوثيق والشارة الخضراء ✓ لمدة 30 يوماً"
+                                },
                                 style = MaterialTheme.typography.bodySmall,
-                                color = HarajTextSecondary
+                                color = if (verificationStatus == "pending" && !isAdmin) Color(0xFFB45309) else HarajTextSecondary
                             )
                         }
                         Surface(shape = RoundedCornerShape(8.dp), color = HarajPinnedSoft) {
                             Text(
-                                text = "VIP",
+                                text = if (verificationStatus == "pending" && !isAdmin) "مراجعة ⏳" else "VIP",
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = HarajPinnedAmber,
@@ -1065,7 +1103,7 @@ fun ProfileWalletScreen(
                     ) {
                         HarajListingCard(
                             listing = item,
-                            isVerifiedSellerOverride = isVerifiedMember || item.verifiedSeller,
+                            isVerifiedSellerOverride = isVerifiedMember,
                             onClick = { onListingClick(item) }
                         )
                         Surface(

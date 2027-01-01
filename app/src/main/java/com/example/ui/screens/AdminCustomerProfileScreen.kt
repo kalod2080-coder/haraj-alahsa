@@ -90,10 +90,13 @@ fun AdminCustomerProfileScreen(
     customer: UserProfile,
     allListings: List<Listing>,
     isBusy: Boolean,
-    activeLocalSubscription: MerchantSubscription? = null,
+    localSubscription: MerchantSubscription? = null,
     onBack: () -> Unit,
     onStartInAppChat: (UserProfile) -> Unit,
-    onTopUpCustomer: (UserProfile) -> Unit
+    onTopUpCustomer: (UserProfile) -> Unit,
+    onApproveVerification: (UserProfile) -> Unit = {},
+    onRevokeVerification: (UserProfile) -> Unit = {},
+    onRestoreVerification: (UserProfile) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
 
@@ -106,6 +109,21 @@ fun AdminCustomerProfileScreen(
     val createdMs = customer.effectiveCreatedAtMs().takeIf { it > 0L } ?: lastLoginMs
     val lastLoginLabel = if (lastLoginMs > 0L) AdminNotificationHelper.formatDateTime(lastLoginMs) else "غير متوفر"
     val createdLabel = if (createdMs > 0L) AdminNotificationHelper.formatDateTime(createdMs) else "غير متوفر"
+
+    val nowMs = System.currentTimeMillis()
+    val isPending = customer.isVerificationPending() ||
+        (!customer.isVerificationApproved() && !customer.isVerificationRevoked() && localSubscription?.isPending() == true)
+    val isRevoked = customer.isVerificationRevoked() ||
+        (!customer.isVerificationApproved() && !customer.isVerificationPending() && localSubscription?.isRevoked() == true)
+    val isCustomerVerified = !isPending && !isRevoked &&
+        (customer.effectiveVerified(nowMs) || localSubscription?.isActive(nowMs) == true)
+    val requestedTier = customer.requestedSubscriptionTier()
+        .takeIf { it != SubscriptionTier.NONE }
+        ?: localSubscription?.tier?.takeIf { it != SubscriptionTier.NONE }
+        ?: SubscriptionTier.SILVER
+    val paidPoints = customer.verificationPaidPoints.takeIf { it > 0L }
+        ?: localSubscription?.paidPoints?.takeIf { it > 0L }
+        ?: requestedTier.pointsCost
 
     val customerListings = remember(allListings, customerUid) {
         allListings.filter { it.userId == customerUid }
@@ -198,9 +216,6 @@ fun AdminCustomerProfileScreen(
                                     overflow = TextOverflow.Ellipsis,
                                     modifier = Modifier.weight(1f, fill = false)
                                 )
-                                val nowMs = System.currentTimeMillis()
-                                val isCustomerVerified = customer.effectiveVerified(nowMs) ||
-                                    (activeLocalSubscription?.verified == true && activeLocalSubscription.isActive(nowMs))
                                 if (isCustomerVerified) {
                                     Icon(
                                         imageVector = Icons.Filled.Verified,
@@ -232,23 +247,216 @@ fun AdminCustomerProfileScreen(
                 }
             }
 
-            // Live VIP Subscription Countdown Banner (when subscribed)
+            // Live VIP Subscription Countdown Banner (when subscribed & approved)
             item {
-                val nowMs = System.currentTimeMillis()
-                val activeTier = customer.effectiveSubscriptionTier(nowMs)
-                    .takeIf { it != SubscriptionTier.NONE }
-                    ?: activeLocalSubscription?.takeIf { it.isActive(nowMs) }?.tier
-                    ?: SubscriptionTier.NONE
-                val activeExpiresAt = maxOf(
-                    customer.expiresAtMillis.takeIf { it > nowMs } ?: 0L,
-                    activeLocalSubscription?.takeIf { it.isActive(nowMs) }?.expiresAtMillis ?: 0L
-                )
+                val activeTier = if (isPending || isRevoked) {
+                    SubscriptionTier.NONE
+                } else {
+                    customer.effectiveSubscriptionTier(nowMs)
+                        .takeIf { it != SubscriptionTier.NONE }
+                        ?: localSubscription?.takeIf { it.isActive(nowMs) }?.tier
+                        ?: SubscriptionTier.NONE
+                }
+                val activeExpiresAt = if (isPending || isRevoked) {
+                    0L
+                } else {
+                    maxOf(
+                        customer.expiresAtMillis.takeIf { it > nowMs } ?: 0L,
+                        localSubscription?.takeIf { it.isActive(nowMs) }?.expiresAtMillis ?: 0L
+                    )
+                }
                 if (activeTier != SubscriptionTier.NONE && activeExpiresAt > nowMs) {
                     SubscriptionCountdownBanner(
                         tier = activeTier,
                         expiresAtMillis = activeExpiresAt,
                         onExpired = {}
                     )
+                }
+            }
+
+            // Owner Verification & Subscription Approval / Revoke / Restore Card
+            item {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = Color.White,
+                    border = BorderStroke(
+                        width = if (isPending) 1.5.dp else 0.9.dp,
+                        color = when {
+                            isPending -> HarajPinnedAmber
+                            isCustomerVerified -> HarajPriceGreen
+                            isRevoked -> MaterialTheme.colorScheme.error.copy(alpha = 0.6f)
+                            else -> HarajDivider
+                        }
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Verified,
+                                contentDescription = null,
+                                tint = when {
+                                    isPending -> HarajPinnedAmber
+                                    isCustomerVerified -> HarajPriceGreen
+                                    else -> HarajTextSecondary
+                                },
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Text(
+                                text = "إدارة التوثيق واشتراك التاجر",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = HarajTextPrimary
+                            )
+                        }
+
+                        when {
+                            isPending -> {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = com.example.ui.theme.HarajPinnedSoft,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(
+                                        modifier = Modifier.padding(10.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = "طلب توثيق بانتظار اعتماد الإدارة ⏳ (${requestedTier.titleAr})",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.Bold,
+                                            color = HarajTextPrimary
+                                        )
+                                        Text(
+                                            text = "تم خصم وسداد $paidPoints نقطة من محفظة العميل ✅. اضغط اعتماد لتفعيل الشارة الخضراء وبدء العداد التنازلي (30 يوماً).",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = Color(0xFF0B4F32)
+                                        )
+                                    }
+                                }
+                                Button(
+                                    onClick = { onApproveVerification(customer) },
+                                    enabled = !isBusy,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = HarajPriceGreen,
+                                        contentColor = Color.White
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(50.dp)
+                                        .testTag("admin_profile_approve_verif")
+                                ) {
+                                    Text("اعتماد وتفعيل التوثيق ✅", fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = { onRevokeVerification(customer) },
+                                    enabled = !isBusy,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("admin_profile_reject_verif")
+                                ) {
+                                    Text("استبعاد / إيقاف التوثيق 🚫", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            isCustomerVerified -> {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = HarajPriceGreenSoft,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        text = "الشارة الخضراء ✓ مفعّلة حالياً في حساب العميل وجميع إعلاناته.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFF0B4F32),
+                                        modifier = Modifier.padding(10.dp)
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { onRevokeVerification(customer) },
+                                        enabled = !isBusy,
+                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error),
+                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("admin_profile_revoke_verif")
+                                    ) {
+                                        Text("استبعاد / إيقاف التوثيق 🚫", fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
+                                    }
+                                    Button(
+                                        onClick = { onRestoreVerification(customer) },
+                                        enabled = !isBusy,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = HarajPriceGreen,
+                                            contentColor = Color.White
+                                        ),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .weight(0.95f)
+                                            .height(48.dp)
+                                            .testTag("admin_profile_renew_verif")
+                                    ) {
+                                        Text("إرجاع / تجديد التوثيق 🔄", fontWeight = FontWeight.Bold, fontSize = 11.sp, maxLines = 1)
+                                    }
+                                }
+                            }
+                            else -> {
+                                if (isRevoked) {
+                                    Surface(
+                                        shape = RoundedCornerShape(10.dp),
+                                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.6f),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = "التوثيق موقوف أو مستبعد حالياً من قِبل الإدارة 🚫",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.error,
+                                            modifier = Modifier.padding(10.dp)
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = "هذا العميل لا يحمل شارة التوثيق حالياً. يمكنك تفعيل التوثيق والعداد التنازلي لمدة 30 يوماً.",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = HarajTextSecondary
+                                    )
+                                }
+                                Button(
+                                    onClick = { onRestoreVerification(customer) },
+                                    enabled = !isBusy,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = HarajPriceGreen,
+                                        contentColor = Color.White
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(50.dp)
+                                        .testTag("admin_profile_restore_verif")
+                                ) {
+                                    Text("إرجاع / تجديد التوثيق 🔄", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
                 }
             }
 

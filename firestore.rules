@@ -72,6 +72,9 @@ service cloud.firestore {
              (!('phone' in data) || (data.phone is string && data.phone.size() <= 24)) &&
              (!('defaultDistrict' in data) || (data.defaultDistrict is string && data.defaultDistrict.size() <= 40)) &&
              (!('isVerified' in data) || data.isVerified is bool) &&
+             (!('verificationStatus' in data) || data.verificationStatus in ['none', 'pending', 'approved', 'revoked']) &&
+             (!('verificationPaidPoints' in data) || (data.verificationPaidPoints is int && data.verificationPaidPoints >= 0 && data.verificationPaidPoints <= 100000)) &&
+             (!('verificationRequestedAt' in data) || (data.verificationRequestedAt is int && data.verificationRequestedAt >= 0)) &&
              (!('subscriptionTier' in data) || data.subscriptionTier in ['none', 'silver', 'gold', 'showroom']) &&
              (!('expiresAt' in data) || (data.expiresAt is int && data.expiresAt >= 0)) &&
              (!('subscriptionExpiresAt' in data) || (data.subscriptionExpiresAt is int && data.subscriptionExpiresAt >= 0)) &&
@@ -209,7 +212,7 @@ service cloud.firestore {
       allow list: if isAdmin();
       allow create: if isValidId(userId) && isOwner(userId) &&
                        ('userId' in incoming() || 'uid' in incoming()) &&
-                       incoming().keys().hasOnly(['userId', 'uid', 'displayName', 'name', 'email', 'walletPoints', 'points', 'phone', 'defaultDistrict', 'isVerified', 'subscriptionTier', 'expiresAt', 'subscriptionExpiresAt', 'createdAt', 'updatedAt', 'lastLoginAt']) &&
+                       incoming().keys().hasOnly(['userId', 'uid', 'displayName', 'name', 'email', 'walletPoints', 'points', 'phone', 'defaultDistrict', 'isVerified', 'verificationStatus', 'verificationPaidPoints', 'verificationRequestedAt', 'subscriptionTier', 'expiresAt', 'subscriptionExpiresAt', 'createdAt', 'updatedAt', 'lastLoginAt']) &&
                        isValidUserProfile(incoming(), userId) &&
                        (!('isVerified' in incoming()) || incoming().isVerified == false) &&
                        (!('walletPoints' in incoming()) || incoming().walletPoints == 50) &&
@@ -219,10 +222,17 @@ service cloud.firestore {
                         isValidUserProfile(incoming(), userId) &&
                         (!('userId' in existing()) || !('userId' in incoming()) || incoming().userId == existing().userId) &&
                         (!('createdAt' in existing()) || !('createdAt' in incoming()) || incoming().createdAt == existing().createdAt) &&
-                        incoming().diff(existing()).affectedKeys().hasOnly(['userId', 'uid', 'displayName', 'name', 'email', 'phone', 'defaultDistrict', 'isVerified', 'subscriptionTier', 'expiresAt', 'subscriptionExpiresAt', 'walletPoints', 'points', 'createdAt', 'updatedAt', 'lastLoginAt']) &&
+                        incoming().diff(existing()).affectedKeys().hasOnly(['userId', 'uid', 'displayName', 'name', 'email', 'phone', 'defaultDistrict', 'isVerified', 'verificationStatus', 'verificationPaidPoints', 'verificationRequestedAt', 'subscriptionTier', 'expiresAt', 'subscriptionExpiresAt', 'walletPoints', 'points', 'createdAt', 'updatedAt', 'lastLoginAt']) &&
                         (
                           ((!('isVerified' in existing()) && (!('isVerified' in incoming()) || incoming().isVerified == false)) ||
                            (('isVerified' in existing()) && (!('isVerified' in incoming()) || incoming().isVerified == existing().isVerified))) ||
+                          ('verificationStatus' in incoming() &&
+                           incoming().verificationStatus == 'pending' &&
+                           incoming().isVerified == false &&
+                           'subscriptionTier' in incoming() &&
+                           incoming().subscriptionTier in ['silver', 'gold', 'showroom'] &&
+                           'walletPoints' in existing() && 'walletPoints' in incoming() &&
+                           incoming().walletPoints <= existing().walletPoints - 150) ||
                           ('subscriptionTier' in incoming() &&
                            incoming().subscriptionTier in ['silver', 'gold', 'showroom'] &&
                            incoming().isVerified == true &&
@@ -241,7 +251,7 @@ service cloud.firestore {
                         isValidUserProfile(incoming(), userId) &&
                         (!('userId' in existing()) || !('userId' in incoming()) || incoming().userId == existing().userId) &&
                         (!('createdAt' in existing()) || !('createdAt' in incoming()) || incoming().createdAt == existing().createdAt) &&
-                        incoming().diff(existing()).affectedKeys().hasOnly(['walletPoints', 'points', 'isVerified', 'subscriptionTier', 'expiresAt', 'subscriptionExpiresAt', 'updatedAt', 'lastLoginAt']))
+                        incoming().diff(existing()).affectedKeys().hasOnly(['walletPoints', 'points', 'isVerified', 'verificationStatus', 'verificationPaidPoints', 'verificationRequestedAt', 'subscriptionTier', 'expiresAt', 'subscriptionExpiresAt', 'updatedAt', 'lastLoginAt']))
                      );
       allow delete: if false;
 

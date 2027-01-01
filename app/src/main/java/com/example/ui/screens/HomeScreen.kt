@@ -205,16 +205,36 @@ fun HomeScreen(
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
     ) {
-        // 1. Official Haraj Blue Top Bar (#0077CC):
-        // RTL Start (Right): Menu (☰) | Center: White Rounded Search | RTL End (Left): AI / Filter
-        Row(
+        // Slim HarajBlue status-bar safe strip so system icons never clash with collapsing content
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(HarajBlue)
                 .statusBarsPadding()
-                .padding(horizontal = 6.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically
+        )
+
+        // Collapsing Top Header: Blue Search Bar (+ Bell & AI), Quick Stories, Categories, and Filter Chips
+        AnimatedVisibility(
+            visible = isHeaderVisible,
+            enter = expandVertically(
+                expandFrom = Alignment.Top,
+                animationSpec = tween(durationMillis = 240)
+            ) + fadeIn(animationSpec = tween(durationMillis = 200)),
+            exit = shrinkVertically(
+                shrinkTowards = Alignment.Top,
+                animationSpec = tween(durationMillis = 220)
+            ) + fadeOut(animationSpec = tween(durationMillis = 160))
         ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                // 1. Official Haraj Blue Top Bar (#0077CC):
+                // RTL Start (Right): Menu (☰) | Center: White Rounded Search | RTL End (Left): Bell + AI
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(HarajBlue)
+                        .padding(horizontal = 6.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
             IconButton(
                 onClick = onOpenDrawer,
                 modifier = Modifier.testTag("home_menu_button")
@@ -350,20 +370,6 @@ fun HomeScreen(
                 }
             }
         }
-
-        // Collapsing Header: Stories, Categories, District/Filter Chips, and Moving Promo Banners
-        AnimatedVisibility(
-            visible = isHeaderVisible,
-            enter = expandVertically(
-                expandFrom = Alignment.Top,
-                animationSpec = tween(durationMillis = 240)
-            ) + fadeIn(animationSpec = tween(durationMillis = 200)),
-            exit = shrinkVertically(
-                shrinkTowards = Alignment.Top,
-                animationSpec = tween(durationMillis = 220)
-            ) + fadeOut(animationSpec = tween(durationMillis = 160))
-        ) {
-            Column(modifier = Modifier.fillMaxWidth()) {
                 // 2. Quick Circular Stories / Suggestions Strip
                 Surface(
                     color = MaterialTheme.colorScheme.surface,
@@ -643,8 +649,10 @@ fun HomeScreen(
                 }
             }
         }
+            }
+        }
 
-        // 5. Promo Banners Carousel — kept in exact middle position controlled by Admin Panel
+        // 5. Moving Promo Banners Carousel — stays visible at the top above pinned gold-bordered ads
         val activeBanners = banners.filter { it.active }
         if (activeBanners.isNotEmpty()) {
             Box(
@@ -660,8 +668,6 @@ fun HomeScreen(
                         onCategorySelected(category)
                     }
                 )
-            }
-        }
             }
         }
 
@@ -747,8 +753,7 @@ fun HomeScreen(
                                 HorizontalDivider(thickness = 0.8.dp, color = MaterialTheme.colorScheme.outline)
                             }
                             items(listings, key = { it.id }) { listing ->
-                                val isSellerVerified = listing.pinned ||
-                                    verifiedSellerIds.contains(listing.userId) ||
+                                val isSellerVerified = verifiedSellerIds.contains(listing.userId) ||
                                     (listing.verifiedSeller && !expiredSellerIds.contains(listing.userId))
                                 HarajListingCard(
                                     listing = listing,

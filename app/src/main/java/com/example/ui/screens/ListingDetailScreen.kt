@@ -548,7 +548,7 @@ fun ListingDetailScreen(
                             Icon(Icons.Filled.Person, null, tint = HarajTextSecondary, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(listing.sellerName, style = MaterialTheme.typography.titleSmall, color = HarajTextPrimary, fontWeight = FontWeight.Bold)
-                            val showSellerVerified = isVerifiedSellerOverride ?: (listing.verifiedSeller || listing.pinned)
+                            val showSellerVerified = isVerifiedSellerOverride ?: listing.verifiedSeller
                             if (showSellerVerified) {
                                 Spacer(Modifier.width(5.dp))
                                 Icon(

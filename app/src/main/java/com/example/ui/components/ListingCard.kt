@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -81,9 +83,16 @@ fun HarajListingCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .then(
+                if (listing.pinned) {
+                    Modifier.border(1.4.dp, Color(0xFFD4AF37))
+                } else {
+                    Modifier
+                }
+            )
             .background(
                 if (listing.pinned) {
-                    if (isDark) HarajPinnedAmber.copy(alpha = 0.08f) else HarajPinnedSoft.copy(alpha = 0.25f)
+                    if (isDark) HarajPinnedAmber.copy(alpha = 0.08f) else HarajPinnedSoft.copy(alpha = 0.28f)
                 } else {
                     MaterialTheme.colorScheme.surface
                 }
@@ -241,7 +250,7 @@ fun HarajListingCard(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        val showVerifiedBadge = isVerifiedSellerOverride ?: (listing.verifiedSeller || listing.pinned)
+                        val showVerifiedBadge = isVerifiedSellerOverride ?: listing.verifiedSeller
                         if (showVerifiedBadge) {
                             Spacer(Modifier.width(4.dp))
                             Icon(
