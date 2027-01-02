@@ -113,6 +113,7 @@ import com.example.data.Conversation
 import com.example.data.DEFAULT_COMMISSION_RATE
 import com.example.data.HarajAdminConfig
 import com.example.data.HarajAiRepository
+import com.example.data.Listing
 import com.example.data.HarajConstants
 import com.example.data.HarajRepository
 import com.example.data.PendingProfileDraft
@@ -398,6 +399,8 @@ private fun HarajGuestShell(
     )
 
     var remoteBanners by remember { mutableStateOf<List<PromoBanner>>(emptyList()) }
+    var guestRemoteListings by remember { mutableStateOf<List<Listing>>(emptyList()) }
+    var isRefreshingGuest by remember { mutableStateOf(false) }
     var appSettings by remember { mutableStateOf<AppSettings?>(null) }
     var commissionRate by remember { mutableDoubleStateOf(DEFAULT_COMMISSION_RATE) }
 
@@ -459,7 +462,13 @@ private fun HarajGuestShell(
     val filteredGuestListings by remember {
         derivedStateOf {
             val q = searchQuery.trim().lowercase()
-            val base = HarajConstants.GUEST_CATALOG_LISTINGS.filter { item ->
+            val allGuestItems = if (guestRemoteListings.isNotEmpty()) {
+                val remoteIds = guestRemoteListings.mapTo(mutableSetOf()) { it.id }
+                guestRemoteListings + HarajConstants.GUEST_CATALOG_LISTINGS.filter { it.id !in remoteIds }
+            } else {
+                HarajConstants.GUEST_CATALOG_LISTINGS
+            }
+            val base = allGuestItems.filter { item ->
                 val matchesCat = selectedCategory == "الكل" || item.category == selectedCategory
                 val matchesDist = selectedDistrict == "كل الأحياء" || item.district == selectedDistrict
                 val matchesQuery = q.isEmpty() ||
@@ -740,6 +749,24 @@ private fun HarajGuestShell(
                                 onOpenNotifications = { activeGuestTab = MainTab.NOTIFICATIONS },
                                 onOpenBannerBooking = {
                                     onRequireAuth("سجّل دخولك أولاً لحجز بنرك الإعلاني في الصفحة الرئيسية.")
+                                },
+                                isRefreshing = isRefreshingGuest,
+                                onRefresh = {
+                                    if (!isRefreshingGuest) {
+                                        scope.launch {
+                                            isRefreshingGuest = true
+                                            publicRepo.refreshListingsAndBannersFromServer()
+                                                .onSuccess { (freshListings, freshBanners) ->
+                                                    if (freshListings.isNotEmpty()) guestRemoteListings = freshListings
+                                                    if (freshBanners.isNotEmpty()) remoteBanners = freshBanners
+                                                    Toast.makeText(context, "تم تحديث أحدث الإعلانات والبنرات بنجاح ✓", Toast.LENGTH_SHORT).show()
+                                                }
+                                                .onFailure {
+                                                    Toast.makeText(context, "تم عرض آخر نسخة محفوظة من الإعلانات.", Toast.LENGTH_SHORT).show()
+                                                }
+                                            isRefreshingGuest = false
+                                        }
+                                    }
                                 }
                             )
                         }
@@ -858,6 +885,8 @@ private fun HarajMainShell(
     val searchedUser by viewModel.searchedUser.collectAsStateWithLifecycle()
     val searchUserMessage by viewModel.searchUserMessage.collectAsStateWithLifecycle()
     val isBusy by viewModel.isBusy.collectAsStateWithLifecycle()
+    val isRefreshingHome by viewModel.isRefreshingHome.collectAsStateWithLifecycle()
+    var homeScrollToTopTrigger by remember { mutableIntStateOf(0) }
     var showBannerBookingDialog by remember { mutableStateOf(false) }
     var pendingDirectPinCallback by remember { mutableStateOf<(() -> Unit)?>(null) }
     var pendingCommissionClearedCallback by remember { mutableStateOf<(() -> Unit)?>(null) }
@@ -1726,6 +1755,7 @@ private fun HarajMainShell(
                                     }
                                     overlay = AppOverlay.None
                                     activeTab = MainTab.HOME
+                                    homeScrollToTopTrigger += 1
                                     interstitialController.showIfReady(context.findActivity())
                                 }
                             }
@@ -1939,7 +1969,10 @@ private fun HarajMainShell(
                                 onOpenWallet = { activeTab = MainTab.PROFILE },
                                 unreadNotificationsCount = totalBellBadgeCount,
                                 onOpenNotifications = { activeTab = MainTab.NOTIFICATIONS },
-                                onOpenBannerBooking = { showBannerBookingDialog = true }
+                                onOpenBannerBooking = { showBannerBookingDialog = true },
+                                isRefreshing = isRefreshingHome,
+                                scrollToTopTrigger = homeScrollToTopTrigger,
+                                onRefresh = viewModel::refreshHomeData
                             )
 
                             MainTab.FAVORITES -> FavoritesScreen(

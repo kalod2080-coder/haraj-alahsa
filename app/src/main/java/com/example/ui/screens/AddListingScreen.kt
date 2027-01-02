@@ -126,12 +126,6 @@ import java.text.NumberFormat
 import java.util.Locale
 import kotlin.math.roundToLong
 
-private val IMAGE_PRESETS = listOf(
-    "img_ahsa_car" to "سيارة",
-    "img_ahsa_villa" to "عقار",
-    "img_ahsa_dates" to "تمور ونوادر",
-    "img_ahsa_electronics" to "أجهزة"
-)
 
 @Composable
 fun AddListingScreen(
@@ -434,7 +428,8 @@ fun AddListingScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "إضافة عرض جديد",
-                        style = MaterialTheme.typography.titleLarge,
+                        fontSize = 16.sp,
+                        lineHeight = 20.sp,
                         color = Color.White,
                         fontWeight = FontWeight.Bold
                     )
@@ -492,8 +487,8 @@ fun AddListingScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     // Media Upload Card: up to 8 Photos + 1 Short Video (Gallery or Camera)
                     SectionCard(title = "صور وفيديو العرض (حتى 8 صور + فيديو قصير)") {
@@ -530,12 +525,12 @@ fun AddListingScreen(
                             }
                         }
 
-                        Spacer(Modifier.height(12.dp))
+                        Spacer(Modifier.height(8.dp))
 
-                        // Gallery + Camera Photo Buttons (52dp height)
+                        // Compact Media Buttons Row (42dp height)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Button(
                                 onClick = {
@@ -543,63 +538,62 @@ fun AddListingScreen(
                                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                                     )
                                 },
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = HarajBlue, contentColor = Color.White),
-                                contentPadding = PaddingValues(horizontal = 10.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(52.dp)
+                                    .height(42.dp)
                                     .testTag("pick_photo_button")
                             ) {
-                                Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("صور الاستوديو", fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 13.sp)
+                                Icon(Icons.Filled.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("صور (${pickedPhotoUris.size})", fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 12.sp)
                             }
+
                             OutlinedButton(
                                 onClick = launchCameraPhoto,
-                                shape = RoundedCornerShape(12.dp),
+                                shape = RoundedCornerShape(10.dp),
                                 border = BorderStroke(1.2.dp, HarajBlue),
-                                contentPadding = PaddingValues(horizontal = 10.dp),
+                                contentPadding = PaddingValues(horizontal = 6.dp),
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(52.dp)
+                                    .height(42.dp)
                                     .testTag("capture_photo_button")
                             ) {
-                                Icon(Icons.Filled.CameraAlt, contentDescription = null, tint = HarajBlue, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("الكاميرا", color = HarajBlue, fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 13.sp)
+                                Icon(Icons.Filled.CameraAlt, contentDescription = null, tint = HarajBlue, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("كاميرا", color = HarajBlue, fontWeight = FontWeight.Bold, maxLines = 1, fontSize = 12.sp)
                             }
-                        }
 
-                        Spacer(Modifier.height(10.dp))
-
-                        // Short Video Button (52dp height)
-                        OutlinedButton(
-                            onClick = { showVideoSourceDialog = true },
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.2.dp, if (pickedVideoUri != null) HarajPriceGreen else HarajPinnedAmber),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = if (pickedVideoUri != null) HarajPriceGreenSoft.copy(alpha = 0.5f) else Color.Transparent
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp)
-                                .testTag("add_video_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Videocam,
-                                contentDescription = null,
-                                tint = if (pickedVideoUri != null) HarajPriceGreen else HarajPinnedAmber,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                text = if (pickedVideoUri != null) "تغيير الفيديو القصير ($videoDurationLabel)" else "إضافة فيديو قصير (استوديو / كاميرا)",
-                                color = if (pickedVideoUri != null) HarajPriceGreen else HarajPinnedAmber,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                fontSize = 13.sp
-                            )
+                            OutlinedButton(
+                                onClick = { showVideoSourceDialog = true },
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(1.2.dp, if (pickedVideoUri != null) HarajPriceGreen else HarajPinnedAmber),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = if (pickedVideoUri != null) HarajPriceGreenSoft.copy(alpha = 0.5f) else Color.Transparent
+                                ),
+                                contentPadding = PaddingValues(horizontal = 6.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(42.dp)
+                                    .testTag("add_video_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Videocam,
+                                    contentDescription = null,
+                                    tint = if (pickedVideoUri != null) HarajPriceGreen else HarajPinnedAmber,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = if (pickedVideoUri != null) "فيديو ✓" else "فيديو",
+                                    color = if (pickedVideoUri != null) HarajPriceGreen else HarajPinnedAmber,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    fontSize = 12.sp
+                                )
+                            }
                         }
 
                         // Instant Photos Preview Strip
@@ -740,44 +734,6 @@ fun AddListingScreen(
                             }
                         }
 
-                        // Preset Covers Fallback
-                        if (pickedPhotoUris.isEmpty()) {
-                            Spacer(Modifier.height(12.dp))
-                            Text(
-                                text = "أو اختر غلافاً جاهزاً حسب القسم:",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            Spacer(Modifier.height(8.dp))
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(IMAGE_PRESETS) { (key, label) ->
-                                    val isSel = selectedImageKey == key
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .border(
-                                                width = if (isSel) 2.dp else 1.dp,
-                                                color = if (isSel) HarajBlue else MaterialTheme.colorScheme.outline,
-                                                shape = RoundedCornerShape(10.dp)
-                                            )
-                                            .clickable { selectedImageKey = key }
-                                            .padding(4.dp)
-                                    ) {
-                                        AsyncImage(
-                                            model = HarajConstants.drawableForKey(key),
-                                            contentDescription = label,
-                                            contentScale = ContentScale.Crop,
-                                            modifier = Modifier
-                                                .size(width = 72.dp, height = 50.dp)
-                                                .clip(RoundedCornerShape(6.dp))
-                                        )
-                                        Spacer(Modifier.height(2.dp))
-                                        Text(label, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
-                                    }
-                                }
-                            }
-                        }
                     }
 
                     // Title & Category Card
@@ -788,8 +744,9 @@ fun AddListingScreen(
                                 title = it.take(120)
                                 if (it.trim().length >= 3) stepValidationError = null
                             },
-                            label = { Text("عنوان العرض *") },
-                            placeholder = { Text("مثال: كامري 2023 نظيفة جداً في الهفوف") },
+                            label = { Text("عنوان العرض *", fontSize = 14.sp) },
+                            placeholder = { Text("مثال: كامري 2023 نظيفة جداً في الهفوف", fontSize = 14.sp) },
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
                             singleLine = true,
                             isError = stepValidationError != null && title.trim().length < 3,
                             colors = OutlinedTextFieldDefaults.colors(
@@ -801,9 +758,9 @@ fun AddListingScreen(
                                 .testTag("add_title_input")
                         )
 
-                        Spacer(Modifier.height(14.dp))
-                        Text("اختر القسم المناسب", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(10.dp))
+                        Text("اختر القسم المناسب", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Spacer(Modifier.height(6.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(HarajConstants.PUBLISH_CATEGORIES) { cat ->
                                 val sel = cat == selectedCategory
@@ -837,8 +794,9 @@ fun AddListingScreen(
                     SectionCard(title = "تحديد موقع السلعة (مدن الشرقية والأحساء والقرى)") {
                         OutlinedButton(
                             onClick = { showLocationPicker = true },
-                            shape = RoundedCornerShape(12.dp),
+                            shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(1.dp, HarajBlue),
+                            contentPadding = PaddingValues(horizontal = 10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(48.dp)
@@ -846,13 +804,14 @@ fun AddListingScreen(
                         ) {
                             Text(
                                 text = "الموقع المختار: $selectedDistrict — البحث في كل المواقع (60) ▾",
-                                style = MaterialTheme.typography.labelLarge,
+                                fontSize = 13.sp,
                                 color = HarajBlue,
                                 fontWeight = FontWeight.Bold,
-                                maxLines = 1
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(6.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(HarajConstants.DISTRICTS) { dist ->
                                 val sel = dist.name == selectedDistrict
@@ -905,8 +864,8 @@ fun AddListingScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     // Summary chip of Step 1
                     Surface(
@@ -944,7 +903,8 @@ fun AddListingScreen(
                         OutlinedTextField(
                             value = priceText,
                             onValueChange = { priceText = it.filter { ch -> ch.isDigit() } },
-                            label = { Text("السعر بالريال (0 أو فارغ ليكون على السوم)") },
+                            label = { Text("السعر بالريال (0 أو فارغ ليكون على السوم)", fontSize = 14.sp) },
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             singleLine = true,
                             colors = fieldColors,
@@ -953,13 +913,14 @@ fun AddListingScreen(
                                 .testTag("add_price_input")
                         )
 
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(10.dp))
 
                         OutlinedTextField(
                             value = phone,
                             onValueChange = { phone = it.filter { ch -> ch.isDigit() || ch == '+' } },
-                            label = { Text("رقم الجوال / واتساب (اختياري)") },
-                            placeholder = { Text("05XXXXXXXX") },
+                            label = { Text("رقم الجوال / واتساب (اختياري)", fontSize = 14.sp) },
+                            placeholder = { Text("05XXXXXXXX", fontSize = 14.sp) },
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                             singleLine = true,
                             colors = fieldColors,
@@ -968,7 +929,7 @@ fun AddListingScreen(
                                 .testTag("add_phone_input")
                         )
 
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(10.dp))
 
                         Button(
                             onClick = {
@@ -1022,15 +983,16 @@ fun AddListingScreen(
                             }
                         }
 
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(10.dp))
 
                         OutlinedTextField(
                             value = description,
                             onValueChange = { description = it.take(2500) },
-                            label = { Text("وصف العرض *") },
-                            placeholder = { Text("اذكر الحالة والمواصفات ومكان المعاينة في الأحساء...") },
-                            minLines = 4,
-                            maxLines = 8,
+                            label = { Text("وصف العرض *", fontSize = 14.sp) },
+                            placeholder = { Text("اذكر الحالة والمواصفات ومكان المعاينة في الأحساء...", fontSize = 14.sp) },
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.sp),
+                            minLines = 3,
+                            maxLines = 7,
                             colors = fieldColors,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1682,14 +1644,15 @@ private fun SectionCard(
         border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outline),
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(12.dp)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleSmall,
+                fontSize = 16.sp,
+                lineHeight = 20.sp,
                 color = MaterialTheme.colorScheme.primary,
                 fontWeight = FontWeight.Bold
             )
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(8.dp))
             content()
         }
     }

@@ -34,6 +34,7 @@ import com.example.data.Reply
 import com.example.data.UserProfile
 import com.example.data.WalletLog
 import com.example.data.WalletPackage
+import com.google.firebase.Timestamp
 import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -52,6 +53,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 
 private const val TAG = "HarajViewModel"
@@ -103,6 +105,13 @@ class HarajViewModel(
 
     private val _isBusy = MutableStateFlow(false)
     val isBusy: StateFlow<Boolean> = _isBusy.asStateFlow()
+
+    private val _isRefreshingHome = MutableStateFlow(false)
+    val isRefreshingHome: StateFlow<Boolean> = _isRefreshingHome.asStateFlow()
+
+    private val _recentLocalListings = MutableStateFlow<List<Listing>>(emptyList())
+    private val _serverRefreshedListings = MutableStateFlow<List<Listing>>(emptyList())
+    private val _serverRefreshedBanners = MutableStateFlow<List<PromoBanner>?>(null)
 
     private val _events = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val events = _events.asSharedFlow()
@@ -190,7 +199,7 @@ class HarajViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), true)
 
-    // Two-tier error unwrapping for snapshots() streams with automatic 50-item demo catalog merge
+    // Two-tier error unwrapping for snapshots() streams with optimistic local listings & demo catalog merge
     val listingsState: StateFlow<UiState<List<Listing>>> = combine(
         repository.observeListings()
             .catch { error ->
@@ -202,17 +211,37 @@ class HarajViewModel(
                 Log.w(TAG, "Error observing listings (falling back gracefully)", root)
                 emit(emptyList())
             },
+        _recentLocalListings,
+        _serverRefreshedListings,
         demoAdsEnabled
-    ) { remoteList, showDemoAds ->
+    ) { remoteList, localRecent, serverRefreshed, showDemoAds ->
+        val byId = linkedMapOf<String, Listing>()
+        remoteList.forEach { if (it.id.isNotBlank()) byId[it.id] = it }
+        serverRefreshed.forEach { item ->
+            if (item.id.isNotBlank() && !byId.containsKey(item.id)) {
+                byId[item.id] = item
+            }
+        }
+        localRecent.forEach { item ->
+            if (item.id.isNotBlank() && !byId.containsKey(item.id)) {
+                byId[item.id] = item
+            }
+        }
+        val combinedRemote = byId.values.toList()
         val merged = if (showDemoAds) {
-            val remoteIds = remoteList.mapTo(mutableSetOf()) { it.id }
+            val remoteIds = combinedRemote.mapTo(mutableSetOf()) { it.id }
             val missingDemo = HarajConstants.GUEST_CATALOG_LISTINGS.filter { it.id !in remoteIds }
-            (remoteList + missingDemo).sortedWith(
+            (combinedRemote + missingDemo).sortedWith(
                 compareByDescending<Listing> { it.pinned }
-                    .thenByDescending { it.createdAt?.toDate()?.time ?: 0L }
+                    .thenByDescending { it.createdAt?.toDate()?.time ?: Long.MAX_VALUE }
             )
         } else {
-            remoteList.filter { !it.isDemoListing() }
+            combinedRemote
+                .filter { !it.isDemoListing() }
+                .sortedWith(
+                    compareByDescending<Listing> { it.pinned }
+                        .thenByDescending { it.createdAt?.toDate()?.time ?: Long.MAX_VALUE }
+                )
         }
         UiState.Success(merged)
     }
@@ -392,15 +421,20 @@ class HarajViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), false)
 
-    val banners: StateFlow<List<PromoBanner>> = repository.observeBanners()
-        .catch { error ->
-            val fsError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (fsError == null && error is CancellationException) throw error
-            Log.w(TAG, "Error observing banners", fsError ?: error)
-            emit(emptyList())
-        }
+    val banners: StateFlow<List<PromoBanner>> = combine(
+        repository.observeBanners()
+            .catch { error ->
+                val fsError = generateSequence(error) { it.cause }
+                    .filterIsInstance<FirebaseFirestoreException>()
+                    .firstOrNull()
+                if (fsError == null && error is CancellationException) throw error
+                Log.w(TAG, "Error observing banners", fsError ?: error)
+                emit(emptyList())
+            },
+        _serverRefreshedBanners
+    ) { live, refreshed ->
+        if (live.isNotEmpty()) live else (refreshed ?: emptyList())
+    }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(STOP_TIMEOUT_MS), emptyList())
 
     val appSettings: StateFlow<AppSettings?> = repository.observeAppSettings()
@@ -612,14 +646,16 @@ class HarajViewModel(
         viewModelScope.launch {
             _isBusy.value = true
             val encodedCover = if (imageData.isBlank() && coverPhotoUri != null && context != null) {
-                withContext(Dispatchers.IO) {
-                    ChatMediaHelper.compressImageToBase64(
-                        context = context,
-                        uri = coverPhotoUri,
-                        maxBase64Chars = 320_000,
-                        maxDimension = 720
-                    ).orEmpty()
-                }
+                withTimeoutOrNull(10_000L) {
+                    withContext(Dispatchers.IO) {
+                        ChatMediaHelper.compressImageToBase64(
+                            context = context,
+                            uri = coverPhotoUri,
+                            maxBase64Chars = 320_000,
+                            maxDimension = 720
+                        ).orEmpty()
+                    }
+                }.orEmpty()
             } else {
                 imageData
             }
@@ -640,11 +676,43 @@ class HarajViewModel(
                 imageUrl = imageUrl,
                 imageData = encodedCover
             ).onSuccess { newId ->
+                if (newId != "offline_pending") {
+                    val sellerNameVal = profileState.value?.effectiveName()?.takeIf { it.isNotBlank() }
+                        ?: "عضو حراج الأحساء"
+                    val optimistic = Listing(
+                        id = newId,
+                        userId = currentUserId,
+                        sellerName = sellerNameVal,
+                        title = title.trim(),
+                        description = description.trim(),
+                        price = price,
+                        category = category,
+                        district = district,
+                        imageKey = imageKey,
+                        imageUrl = imageUrl,
+                        imageData = encodedCover,
+                        contactPhone = contactPhone.trim(),
+                        latitude = latitude,
+                        longitude = longitude,
+                        pinned = pinListing || pinPaidViaCard,
+                        commissionPledged = commissionPledged,
+                        verifiedSeller = verifiedSeller,
+                        status = "active",
+                        viewsCount = 1L,
+                        createdAt = Timestamp.now()
+                    )
+                    _recentLocalListings.value = listOf(optimistic) +
+                        _recentLocalListings.value.filterNot { it.id == newId }.take(9)
+                    _searchQuery.value = ""
+                    _selectedCategory.value = "الكل"
+                    _selectedDistrict.value = "كل الأحياء"
+                    _selectedSortMode.value = "default"
+                }
                 _events.tryEmit(
                     when {
                         pinPaidViaCard -> "تم نشر إعلانك وتثبيته في المقدمة (دفع مباشر بالبطاقة 👑)."
                         pinListing -> "تم نشر إعلانك وتثبيته في المقدمة (خُصم 15 عملة ذهبية 🪙)."
-                        else -> "تم نشر إعلانك بنجاح في حراج الأحساء!"
+                        else -> "تم نشر إعلانك بنجاح في حراج الأحساء 🎉"
                     }
                 )
                 onPublished(newId)
@@ -986,7 +1054,7 @@ class HarajViewModel(
                     onOpened(conv)
                 }
                 .onFailure { e ->
-                    _events.tryEmit(e.localizedMessage ?: "تعذر بدء المحادثة.")
+                    _events.tryEmit(toArabicErrorMessage(e, "تعذر بدء المحادثة، حاول مجدداً."))
                 }
             _isBusy.value = false
         }
@@ -1005,7 +1073,7 @@ class HarajViewModel(
                     onOpened(conv)
                 }
                 .onFailure { e ->
-                    _events.tryEmit(e.localizedMessage ?: "تعذر بدء المحادثة.")
+                    _events.tryEmit(toArabicErrorMessage(e, "تعذر بدء المحادثة، حاول مجدداً."))
                 }
             _isBusy.value = false
         }
@@ -1020,7 +1088,7 @@ class HarajViewModel(
                     onOpened(conv)
                 }
                 .onFailure { e ->
-                    _events.tryEmit(e.localizedMessage ?: "تعذر فتح المحادثة مع العميل.")
+                    _events.tryEmit(toArabicErrorMessage(e, "تعذر فتح المحادثة مع العميل."))
                 }
             _isBusy.value = false
         }
@@ -1030,7 +1098,7 @@ class HarajViewModel(
         viewModelScope.launch {
             repository.sendMessage(conversation, text)
                 .onSuccess { onSent() }
-                .onFailure { e -> _events.tryEmit(e.localizedMessage ?: "تعذر إرسال الرسالة.") }
+                .onFailure { e -> _events.tryEmit(toArabicErrorMessage(e, "تعذر إرسال الرسالة، حاول مجدداً.")) }
         }
     }
 
@@ -1056,7 +1124,7 @@ class HarajViewModel(
             ).onSuccess {
                 onSent()
             }.onFailure { e ->
-                _events.tryEmit(e.localizedMessage ?: "تعذر إرسال الوسائط.")
+                _events.tryEmit(toArabicErrorMessage(e, "تعذر إرسال الوسائط، حاول مجدداً."))
             }
         }
     }
@@ -1469,6 +1537,25 @@ class HarajViewModel(
                     _events.tryEmit(e.localizedMessage ?: "تعذر تحديث حالة المتابعة.")
                 }
             _isBusy.value = false
+        }
+    }
+
+    fun refreshHomeData() {
+        if (_isRefreshingHome.value) return
+        viewModelScope.launch {
+            _isRefreshingHome.value = true
+            repository.refreshListingsAndBannersFromServer()
+                .onSuccess { (freshListings, freshBanners) ->
+                    _serverRefreshedListings.value = freshListings
+                    if (freshBanners.isNotEmpty()) {
+                        _serverRefreshedBanners.value = freshBanners
+                    }
+                    _events.tryEmit("تم تحديث أحدث الإعلانات والبنرات بنجاح ✓")
+                }
+                .onFailure { e ->
+                    _events.tryEmit(toArabicErrorMessage(e, "تم عرض آخر نسخة محفوظة من الإعلانات."))
+                }
+            _isRefreshingHome.value = false
         }
     }
 }

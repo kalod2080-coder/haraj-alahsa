@@ -43,19 +43,24 @@ import androidx.compose.material.icons.filled.TravelExplore
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.launch
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -98,6 +103,7 @@ private data class QuickStory(
  *   Filter bar, Promo Banners (135dp), Merchant Booking CTA, Pinned Listings,
  *   and Latest Listings — zero nested vertical scrolls, zero bouncing NestedScrollConnection.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     searchQuery: String,
@@ -112,6 +118,8 @@ fun HomeScreen(
     nearbyOnly: Boolean = false,
     verifiedSellerIds: Set<String> = emptySet(),
     expiredSellerIds: Set<String> = emptySet(),
+    isRefreshing: Boolean = false,
+    scrollToTopTrigger: Int = 0,
     onSearchQueryChanged: (String) -> Unit,
     onCategorySelected: (String) -> Unit,
     onDistrictSelected: (String) -> Unit,
@@ -124,11 +132,20 @@ fun HomeScreen(
     unreadNotificationsCount: Int = 0,
     onOpenNotifications: () -> Unit = {},
     onOpenBannerBooking: () -> Unit = {},
+    onRefresh: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     var showDistrictMenu by remember { mutableStateOf(false) }
     var showFilterMenu by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
+    var localRefreshing by remember { mutableStateOf(false) }
+    val coroutineScope = rememberCoroutineScope()
+
+    LaunchedEffect(scrollToTopTrigger) {
+        if (scrollToTopTrigger > 0) {
+            listState.animateScrollToItem(0)
+        }
+    }
 
     val quickStories = remember {
         listOf(
@@ -313,13 +330,25 @@ fun HomeScreen(
 
         // Single unified LazyColumn for the entire Home feed (60fps, zero nested vertical scrolls)
         val bottomListPadding = if (adConfig.adsEnabled) 8.dp else 90.dp
-        LazyColumn(
-            state = listState,
-            contentPadding = PaddingValues(top = 0.dp, bottom = bottomListPadding),
+        PullToRefreshBox(
+            isRefreshing = isRefreshing || localRefreshing,
+            onRefresh = {
+                localRefreshing = true
+                onRefresh()
+                coroutineScope.launch {
+                    kotlinx.coroutines.delay(650L)
+                    localRefreshing = false
+                }
+            },
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
         ) {
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(top = 0.dp, bottom = bottomListPadding),
+                modifier = Modifier.fillMaxSize()
+            ) {
             // 1. Compact Quick Stories Strip (72.dp height)
             item(key = "quick_stories", contentType = "stories") {
                 Surface(
@@ -856,6 +885,7 @@ fun HomeScreen(
                     }
                 }
             }
+        }
         }
 
         // Commercial AdMob Banner Strip anchored cleanly above HarajBottomBar

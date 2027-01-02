@@ -20,10 +20,13 @@ import com.google.firebase.firestore.SetOptions
 import com.google.firebase.firestore.Source
 import com.google.firebase.firestore.snapshots
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -100,7 +103,7 @@ class HarajRepository(
         }
         merged.values.sortedWith(
             compareByDescending<Listing> { it.pinned }
-                .thenByDescending { it.createdAt ?: Timestamp(0, 0) }
+                .thenByDescending { it.createdAt ?: Timestamp(253402300799L, 0) }
         )
     }
 
@@ -423,7 +426,9 @@ class HarajRepository(
             listingCollectionById[listingId] = "ads"
 
             val callerEmail = auth.currentUser?.email?.trim()?.lowercase().orEmpty()
-            val callerSnap = runCatching { userRef.get().await() }.getOrNull()
+            val callerSnap = withTimeoutOrNull(10_000L) {
+                runCatching { userRef.get().await() }.getOrNull()
+            } ?: runCatching { userRef.get(Source.CACHE).await() }.getOrNull()
             if (!HarajAdminConfig.isAdminEmail(callerEmail)) {
                 val isBanned = callerSnap?.let {
                     (it.data?.get("isBanned") as? Boolean)
@@ -478,38 +483,7 @@ class HarajRepository(
 
             if (shouldDeductPointsForPin) {
                 try {
-                    db.runTransaction { tx ->
-                        val userSnap = tx.get(userRef)
-                        val currentPoints = userSnap.getLong("walletPoints") ?: userSnap.getLong("points") ?: 0L
-                        if (currentPoints < PIN_COST_POINTS) {
-                            throw IllegalStateException("رصيد محفظتك غير كافٍ لتثبيت الإعلان (المطلوب 15 عملة ذهبية).")
-                        }
-                        tx.update(
-                            userRef,
-                            mapOf(
-                                "walletPoints" to (currentPoints - PIN_COST_POINTS),
-                                "points" to (currentPoints - PIN_COST_POINTS),
-                                "updatedAt" to FieldValue.serverTimestamp()
-                            )
-                        )
-                        val logRef = userRef.collection("wallet_logs").document("pin_$listingId")
-                        tx.set(
-                            logRef,
-                            mapOf(
-                                "userId" to uid,
-                                "title" to "تثبيت إعلان: ${cleanTitle.take(40)}",
-                                "delta" to -PIN_COST_POINTS,
-                                "createdAt" to FieldValue.serverTimestamp()
-                            )
-                        )
-                        tx.set(listingRef, payload)
-                    }.await()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    val isPerm = e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
-                    if (isPerm && payload.containsKey("verifiedSeller")) {
-                        payload.remove("verifiedSeller")
+                    withTimeout(10_000L) {
                         db.runTransaction { tx ->
                             val userSnap = tx.get(userRef)
                             val currentPoints = userSnap.getLong("walletPoints") ?: userSnap.getLong("points") ?: 0L
@@ -529,13 +503,53 @@ class HarajRepository(
                                 logRef,
                                 mapOf(
                                     "userId" to uid,
-                                    "title" to "تثبيت إعلان: ${title.trim().take(40)}",
+                                    "title" to "تثبيت إعلان: ${cleanTitle.take(40)}",
                                     "delta" to -PIN_COST_POINTS,
                                     "createdAt" to FieldValue.serverTimestamp()
                                 )
                             )
                             tx.set(listingRef, payload)
                         }.await()
+                    }
+                } catch (e: TimeoutCancellationException) {
+                    val batch = db.batch()
+                    batch.set(listingRef, payload)
+                    batch.update(userRef, "walletPoints", FieldValue.increment(-PIN_COST_POINTS))
+                    batch.commit()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    val isPerm = e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+                    if (isPerm && payload.containsKey("verifiedSeller")) {
+                        payload.remove("verifiedSeller")
+                        withTimeout(10_000L) {
+                            db.runTransaction { tx ->
+                                val userSnap = tx.get(userRef)
+                                val currentPoints = userSnap.getLong("walletPoints") ?: userSnap.getLong("points") ?: 0L
+                                if (currentPoints < PIN_COST_POINTS) {
+                                    throw IllegalStateException("رصيد محفظتك غير كافٍ لتثبيت الإعلان (المطلوب 15 عملة ذهبية).")
+                                }
+                                tx.update(
+                                    userRef,
+                                    mapOf(
+                                        "walletPoints" to (currentPoints - PIN_COST_POINTS),
+                                        "points" to (currentPoints - PIN_COST_POINTS),
+                                        "updatedAt" to FieldValue.serverTimestamp()
+                                    )
+                                )
+                                val logRef = userRef.collection("wallet_logs").document("pin_$listingId")
+                                tx.set(
+                                    logRef,
+                                    mapOf(
+                                        "userId" to uid,
+                                        "title" to "تثبيت إعلان: ${title.trim().take(40)}",
+                                        "delta" to -PIN_COST_POINTS,
+                                        "createdAt" to FieldValue.serverTimestamp()
+                                    )
+                                )
+                                tx.set(listingRef, payload)
+                            }.await()
+                        }
                     } else if (isOfflineOrTransientError(e)) {
                         // Queue offline write locally without blocking or showing an offline error
                         val batch = db.batch()
@@ -548,25 +562,34 @@ class HarajRepository(
                 }
             } else {
                 try {
-                    listingRef.set(payload).await()
+                    withTimeout(10_000L) {
+                        listingRef.set(payload).await()
+                    }
+                } catch (e: TimeoutCancellationException) {
+                    // Leave write queued in Firestore local persistence so publishing completes instantaneously
+                    listingRef.set(payload)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     val isPerm = e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
                     if (isPerm && payload.containsKey("verifiedSeller")) {
                         payload.remove("verifiedSeller")
-                        listingRef.set(payload).await()
+                        withTimeout(10_000L) {
+                            listingRef.set(payload).await()
+                        }
                     } else if (!isOfflineOrTransientError(e)) {
                         throw e
                     }
                 }
             }
             Result.success(listingId)
+        } catch (e: TimeoutCancellationException) {
+            Result.success("offline_pending")
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             if (isOfflineOrTransientError(e)) {
-                return Result.success("offline_queued")
+                return Result.success("offline_pending")
             }
             handleFirestoreError(e, OperationType.CREATE, path)
             Result.failure(e)
@@ -1247,11 +1270,14 @@ class HarajRepository(
             val welcomeText = "مرحباً، بخصوص إعلان: ${cleanTitle.take(60)}"
 
             val snap = try {
-                convRef.get().await()
+                withTimeoutOrNull(10_000L) {
+                    convRef.get().await()
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                if (isOfflineOrTransientError(e)) null else throw e
+                val isPerm = e is FirebaseFirestoreException && e.code == FirebaseFirestoreException.Code.PERMISSION_DENIED
+                if (isOfflineOrTransientError(e) || isPerm) null else throw e
             }
 
             if (snap == null || !snap.exists()) {
@@ -1270,7 +1296,9 @@ class HarajRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
                 try {
-                    convRef.set(payload).await()
+                    withTimeoutOrNull(10_000L) {
+                        convRef.set(payload).await()
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -1514,7 +1542,36 @@ class HarajRepository(
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
             )
-            batch.commit().await()
+            try {
+                withTimeout(10_000L) {
+                    batch.commit().await()
+                }
+            } catch (e: TimeoutCancellationException) {
+                return Result.success(Unit)
+            } catch (e: FirebaseFirestoreException) {
+                if (e.code == FirebaseFirestoreException.Code.NOT_FOUND) {
+                    val convPayload = mapOf(
+                        "listingId" to conversation.listingId.ifBlank { "listing_chat" },
+                        "listingTitle" to conversation.listingTitle.ifBlank { "محادثة حراج الأحساء" },
+                        "buyerId" to conversation.buyerId.ifBlank { uid },
+                        "buyerName" to conversation.buyerName.ifBlank { senderName },
+                        "sellerId" to conversation.sellerId,
+                        "sellerName" to conversation.sellerName.ifBlank { "معلن حراج الأحساء" },
+                        "participantUids" to conversation.participantUids,
+                        "lastMessage" to cleanText.take(380),
+                        "lastSenderId" to uid,
+                        "lastSenderName" to senderName,
+                        "createdAt" to FieldValue.serverTimestamp(),
+                        "updatedAt" to FieldValue.serverTimestamp()
+                    )
+                    val retryBatch = db.batch()
+                    retryBatch.set(convRef, convPayload, SetOptions.merge())
+                    retryBatch.set(msgRef, msgPayload)
+                    withTimeoutOrNull(10_000L) { retryBatch.commit().await() }
+                } else {
+                    throw e
+                }
+            }
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
@@ -1534,6 +1591,70 @@ class HarajRepository(
                 snap.toObjects(PromoBanner::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
                     .sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
             }
+
+    suspend fun refreshListingsAndBannersFromServer(): Result<Pair<List<Listing>, List<PromoBanner>>> {
+        return try {
+            val result = withTimeoutOrNull(10_000L) {
+                val adsSnap = runCatching {
+                    db.collection("ads")
+                        .whereIn("status", listOf("active", "sold"))
+                        .get(Source.SERVER)
+                        .await()
+                }.getOrNull()
+                val legacySnap = runCatching {
+                    db.collection("listings")
+                        .whereIn("status", listOf("active", "sold"))
+                        .get(Source.SERVER)
+                        .await()
+                }.getOrNull()
+                val bannersSnap = runCatching {
+                    db.collection("banners")
+                        .get(Source.SERVER)
+                        .await()
+                }.getOrNull()
+
+                if (adsSnap == null && legacySnap == null && bannersSnap == null) {
+                    return@withTimeoutOrNull null
+                }
+
+                val merged = linkedMapOf<String, Listing>()
+                adsSnap?.toObjects(Listing::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    ?.forEach { item ->
+                        if (item.id.isNotBlank()) {
+                            listingCollectionById[item.id] = "ads"
+                            merged[item.id] = item
+                        }
+                    }
+                legacySnap?.toObjects(Listing::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    ?.forEach { item ->
+                        if (item.id.isNotBlank() && !merged.containsKey(item.id)) {
+                            listingCollectionById[item.id] = "listings"
+                            merged[item.id] = item
+                        }
+                    }
+                val sortedListings = merged.values.sortedWith(
+                    compareByDescending<Listing> { it.pinned }
+                        .thenByDescending { it.createdAt ?: Timestamp(253402300799L, 0) }
+                )
+                val sortedBanners = bannersSnap
+                    ?.toObjects(PromoBanner::class.java, DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
+                    ?.sortedByDescending { it.createdAt ?: Timestamp(0, 0) }
+                    .orEmpty()
+
+                sortedListings to sortedBanners
+            }
+
+            if (result != null) {
+                Result.success(result)
+            } else {
+                Result.failure(IllegalStateException("تعذر الاتصال بالخادم حالياً، تم عرض النسخة المحفوظة."))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
 
     fun observeAppSettings(): Flow<AppSettings?> =
         db.collection("app_config").document("settings")

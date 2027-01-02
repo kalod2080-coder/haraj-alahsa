@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.content.Intent
 import android.net.Uri
 import android.widget.MediaController
+import android.widget.Toast
 import android.widget.VideoView
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -90,7 +91,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import coil.compose.AsyncImage
 import com.example.core.AdMobConfig
@@ -1007,11 +1010,12 @@ fun ListingDetailScreen(
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = HarajBlue),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("call_seller_button")
+                        contentPadding = PaddingValues(horizontal = 6.dp),
+                        modifier = Modifier.weight(0.78f).height(48.dp).testTag("call_seller_button")
                     ) {
-                        Icon(Icons.Filled.Call, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("اتصال", style = MaterialTheme.typography.labelLarge)
+                        Icon(Icons.Filled.Call, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("اتصال", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
 
                     Button(
@@ -1026,25 +1030,37 @@ fun ListingDetailScreen(
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = HarajWhatsApp),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("whatsapp_seller_button")
+                        contentPadding = PaddingValues(horizontal = 6.dp),
+                        modifier = Modifier.weight(0.84f).height(48.dp).testTag("whatsapp_seller_button")
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("واتساب", style = MaterialTheme.typography.labelLarge)
+                        Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("واتساب", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
                     }
 
                     Button(
                         onClick = {
-                            if (isGuest) onRequireAuth("سجّل دخولك لبدء محادثة مباشرة مع البائع.")
-                            else onStartChat()
+                            when {
+                                isGuest -> onRequireAuth("سجّل دخولك لبدء محادثة مباشرة مع البائع.")
+                                isOwner -> Toast.makeText(context, "هذا إعلانك الشخصي، لا يمكنك مراسلة نفسك.", Toast.LENGTH_SHORT).show()
+                                else -> onStartChat()
+                            }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = HarajBlueDark),
                         shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f).height(48.dp).testTag("chat_seller_button")
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        modifier = Modifier.weight(1.48f).height(48.dp).testTag("chat_seller_button")
                     ) {
-                        Icon(Icons.Filled.Message, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(5.dp))
-                        Text("محادثة", style = MaterialTheme.typography.labelLarge)
+                        Icon(Icons.Filled.Message, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = "مراسلة عبر التطبيق 💬",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
