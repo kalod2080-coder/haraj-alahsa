@@ -1,5 +1,8 @@
 package com.example.ui.screens
 
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -66,6 +69,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -73,6 +77,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.core.AdMobConfig
+import com.example.data.HarajCompanyInfo
 import com.example.data.HarajConstants
 import com.example.data.Listing
 import com.example.data.PromoBanner
@@ -132,9 +137,13 @@ fun HomeScreen(
     unreadNotificationsCount: Int = 0,
     onOpenNotifications: () -> Unit = {},
     onOpenBannerBooking: () -> Unit = {},
+    onOpenAboutApp: () -> Unit = {},
+    onOpenPrivacyPolicy: () -> Unit = {},
+    onOpenDeleteAccountRequest: () -> Unit = {},
     onRefresh: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var showDistrictMenu by remember { mutableStateOf(false) }
     var showFilterMenu by remember { mutableStateOf(false) }
     val listState = rememberLazyListState()
@@ -885,7 +894,97 @@ fun HomeScreen(
                     }
                 }
             }
-        }
+
+            // Official Company Copyright & Compliance Footer
+            item(key = "home_company_footer", contentType = "footer") {
+                    Surface(
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(0.7.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)),
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 14.dp)
+                            .testTag("home_company_footer")
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 12.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = HarajCompanyInfo.COPYRIGHT_TEXT,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                textAlign = TextAlign.Center
+                            )
+                            Text(
+                                text = "الدعم الفني: ${HarajCompanyInfo.SUPPORT_EMAIL}",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = HarajBlue,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        val intent = Intent(Intent.ACTION_SENDTO, Uri.parse("mailto:${HarajCompanyInfo.SUPPORT_EMAIL}"))
+                                        runCatching { context.startActivity(intent) }
+                                            .onFailure {
+                                                Toast.makeText(
+                                                    context,
+                                                    "الدعم الفني: ${HarajCompanyInfo.SUPPORT_EMAIL}",
+                                                    Toast.LENGTH_LONG
+                                                ).show()
+                                            }
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "عن التطبيق",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = HarajBlue,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable(onClick = onOpenAboutApp)
+                                        .padding(horizontal = 6.dp, vertical = 6.dp)
+                                        .testTag("footer_about_link")
+                                )
+                                Text("•", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    text = "سياسة الخصوصية",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = HarajBlue,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable(onClick = onOpenPrivacyPolicy)
+                                        .padding(horizontal = 6.dp, vertical = 6.dp)
+                                        .testTag("footer_privacy_link")
+                                )
+                                Text("•", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    text = "طلب حذف الحساب",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFFB91C1C),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .clickable(onClick = onOpenDeleteAccountRequest)
+                                        .padding(horizontal = 6.dp, vertical = 6.dp)
+                                        .testTag("footer_delete_account_link")
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         // Commercial AdMob Banner Strip anchored cleanly above HarajBottomBar

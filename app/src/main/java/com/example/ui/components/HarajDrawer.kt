@@ -32,7 +32,9 @@ import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Calculate
 import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PrivacyTip
@@ -76,6 +78,7 @@ import androidx.compose.ui.unit.sp
 import com.example.core.SubscriptionTier
 import com.example.data.DEFAULT_COMMISSION_RATE
 import com.example.data.HarajAdminConfig
+import com.example.data.HarajCompanyInfo
 import com.example.data.UserProfile
 import com.example.data.formatCommissionPercent
 import com.example.ui.theme.AppThemeMode
@@ -110,6 +113,8 @@ fun HarajDrawerContent(
     onRequestVerificationWithPoints: () -> Unit = {},
     onOpenWalletRecharge: () -> Unit = {},
     onOpenTermsPrivacy: () -> Unit = {},
+    onOpenDeleteAccountRequest: () -> Unit = {},
+    onOpenAboutApp: () -> Unit = {},
     onRequestAuth: (String) -> Unit,
     onSignOutConfirmed: () -> Unit
 ) {
@@ -469,10 +474,26 @@ fun HarajDrawerContent(
 
             DrawerMenuRow(
                 icon = Icons.Filled.PrivacyTip,
-                label = "سياسة الخصوصية وشروط الاستخدام",
+                label = "سياسة الخصوصية",
                 iconTint = HarajBlue,
                 testTag = "drawer_terms_privacy",
                 onClick = onOpenTermsPrivacy
+            )
+
+            DrawerMenuRow(
+                icon = Icons.Filled.DeleteForever,
+                label = "طلب حذف الحساب",
+                iconTint = Color(0xFFB91C1C),
+                testTag = "drawer_delete_account_request",
+                onClick = onOpenDeleteAccountRequest
+            )
+
+            DrawerMenuRow(
+                icon = Icons.Filled.Info,
+                label = "عن التطبيق",
+                iconTint = HarajBlue,
+                testTag = "drawer_about_app",
+                onClick = onOpenAboutApp
             )
 
             Spacer(Modifier.height(6.dp))
@@ -514,14 +535,14 @@ fun HarajDrawerContent(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = "جميع الحقوق محفوظة لدى إدارة تطبيق حراج الأحساء ©",
+                    text = HarajCompanyInfo.COPYRIGHT_TEXT,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = FontWeight.Medium,
                     textAlign = TextAlign.Center
                 )
                 Text(
-                    text = "yousuf199432@gmail.com",
+                    text = HarajCompanyInfo.SUPPORT_EMAIL,
                     style = MaterialTheme.typography.labelSmall,
                     color = HarajBlue.copy(alpha = 0.85f),
                     fontWeight = FontWeight.SemiBold,

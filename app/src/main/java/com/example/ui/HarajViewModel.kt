@@ -1417,6 +1417,19 @@ class HarajViewModel(
         }
     }
 
+    suspend fun submitAccountDeletionRequest(
+        email: String,
+        contactInfo: String,
+        reason: String
+    ): Result<String> {
+        _isBusy.value = true
+        return try {
+            repository.submitAccountDeletionRequest(email, contactInfo, reason)
+        } finally {
+            _isBusy.value = false
+        }
+    }
+
     fun adminTogglePinListing(listing: Listing) {
         viewModelScope.launch {
             _isBusy.value = true

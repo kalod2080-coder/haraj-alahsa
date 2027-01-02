@@ -132,10 +132,12 @@ import com.example.ui.components.rememberRewardedAdController
 import com.example.ui.screens.AddListingScreen
 import com.example.ui.screens.AdminPanelScreen
 import com.example.ui.screens.AiAssistantScreen
+import com.example.ui.screens.AboutAppScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.ChatRoomScreen
 import com.example.ui.screens.ChatsScreen
 import com.example.ui.screens.CommissionPaymentScreen
+import com.example.ui.screens.DeleteAccountRequestScreen
 import com.example.ui.screens.EditProfileScreen
 import com.example.ui.screens.FavoritesScreen
 import com.example.ui.screens.HomeScreen
@@ -179,6 +181,8 @@ sealed interface AppOverlay {
     data object CommissionPayment : AppOverlay
     data object EditProfile : AppOverlay
     data object TermsPrivacy : AppOverlay
+    data object AboutApp : AppOverlay
+    data object DeleteAccountRequest : AppOverlay
     data class PublicSeller(
         val sellerKey: String,
         val sellerName: String,
@@ -530,6 +534,14 @@ private fun HarajGuestShell(
                     scope.launch { drawerState.close() }
                     overlay = AppOverlay.TermsPrivacy
                 },
+                onOpenDeleteAccountRequest = {
+                    scope.launch { drawerState.close() }
+                    overlay = AppOverlay.DeleteAccountRequest
+                },
+                onOpenAboutApp = {
+                    scope.launch { drawerState.close() }
+                    overlay = AppOverlay.AboutApp
+                },
                 onRequestAuth = { msg ->
                     scope.launch { drawerState.close() }
                     onRequireAuth(msg)
@@ -703,6 +715,22 @@ private fun HarajGuestShell(
                     is AppOverlay.TermsPrivacy -> {
                         TermsPrivacyScreen(
                             commissionRate = commissionRate,
+                            onBack = { overlay = AppOverlay.None },
+                            onOpenDeleteAccountRequest = { overlay = AppOverlay.DeleteAccountRequest }
+                        )
+                    }
+
+                    is AppOverlay.AboutApp -> {
+                        AboutAppScreen(
+                            onBack = { overlay = AppOverlay.None },
+                            onOpenPrivacyPolicy = { overlay = AppOverlay.TermsPrivacy },
+                            onOpenDeleteAccountRequest = { overlay = AppOverlay.DeleteAccountRequest }
+                        )
+                    }
+
+                    is AppOverlay.DeleteAccountRequest -> {
+                        DeleteAccountRequestScreen(
+                            isGuest = true,
                             onBack = { overlay = AppOverlay.None }
                         )
                     }
@@ -751,6 +779,9 @@ private fun HarajGuestShell(
                                     onRequireAuth("سجّل دخولك أولاً لحجز بنرك الإعلاني في الصفحة الرئيسية.")
                                 },
                                 isRefreshing = isRefreshingGuest,
+                                onOpenAboutApp = { overlay = AppOverlay.AboutApp },
+                                onOpenPrivacyPolicy = { overlay = AppOverlay.TermsPrivacy },
+                                onOpenDeleteAccountRequest = { overlay = AppOverlay.DeleteAccountRequest },
                                 onRefresh = {
                                     if (!isRefreshingGuest) {
                                         scope.launch {
@@ -1448,6 +1479,14 @@ private fun HarajMainShell(
                     scope.launch { drawerState.close() }
                     overlay = AppOverlay.TermsPrivacy
                 },
+                onOpenDeleteAccountRequest = {
+                    scope.launch { drawerState.close() }
+                    overlay = AppOverlay.DeleteAccountRequest
+                },
+                onOpenAboutApp = {
+                    scope.launch { drawerState.close() }
+                    overlay = AppOverlay.AboutApp
+                },
                 onRequestAuth = {},
                 onSignOutConfirmed = {
                     scope.launch {
@@ -1934,7 +1973,63 @@ private fun HarajMainShell(
                     is AppOverlay.TermsPrivacy -> {
                         TermsPrivacyScreen(
                             commissionRate = commissionRate,
-                            onBack = { overlay = AppOverlay.None }
+                            onBack = { overlay = AppOverlay.None },
+                            onOpenDeleteAccountRequest = { overlay = AppOverlay.DeleteAccountRequest }
+                        )
+                    }
+
+                    is AppOverlay.AboutApp -> {
+                        AboutAppScreen(
+                            onBack = { overlay = AppOverlay.None },
+                            onOpenPrivacyPolicy = { overlay = AppOverlay.TermsPrivacy },
+                            onOpenDeleteAccountRequest = { overlay = AppOverlay.DeleteAccountRequest }
+                        )
+                    }
+
+                    is AppOverlay.DeleteAccountRequest -> {
+                        DeleteAccountRequestScreen(
+                            isGuest = false,
+                            initialEmail = userEmail.orEmpty(),
+                            initialContact = profile?.phone?.ifBlank { profile?.effectiveName().orEmpty() }.orEmpty(),
+                            isBusy = isBusy,
+                            onBack = { overlay = AppOverlay.None },
+                            onSubmitRequest = { mail, contact, reqReason ->
+                                viewModel.submitAccountDeletionRequest(mail, contact, reqReason)
+                            },
+                            onDeleteAccountNow = {
+                                scope.launch {
+                                    val reauthOk = reauthenticateGoogleIfNeeded(context, credentialManager)
+                                    if (!reauthOk) {
+                                        snackbarHostState.showSnackbar("يرجى تأكيد هويتك بحساب Google لإتمام حذف الحساب.")
+                                        return@launch
+                                    }
+                                    val deleteRes = viewModel.deleteCurrentAccountData()
+                                    deleteRes.onSuccess { deletedListingIds ->
+                                        deletedListingIds.forEach { adId ->
+                                            runCatching { ListingMediaStore.deleteMedia(context, adId) }
+                                        }
+                                        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                                            .edit()
+                                            .remove(KEY_VERIFIED_PREFIX + currentUserId)
+                                            .apply()
+                                        deleteCurrentAuthUserAndClearCredentials(context, credentialManager)
+                                            .onSuccess {
+                                                val doneMsg = "تم حذف حسابك وجميع بياناتك بنجاح"
+                                                Toast.makeText(context, doneMsg, Toast.LENGTH_LONG).show()
+                                                onAccountDeleted(doneMsg)
+                                            }
+                                            .onFailure { authErr ->
+                                                snackbarHostState.showSnackbar(
+                                                    toArabicErrorMessage(authErr, "تعذر حذف حساب المصادقة، يرجى إعادة المحاولة.")
+                                                )
+                                            }
+                                    }.onFailure { dbErr ->
+                                        snackbarHostState.showSnackbar(
+                                            toArabicErrorMessage(dbErr, "تعذر حذف بيانات الحساب من الخادم.")
+                                        )
+                                    }
+                                }
+                            }
                         )
                     }
 
@@ -1972,6 +2067,9 @@ private fun HarajMainShell(
                                 onOpenBannerBooking = { showBannerBookingDialog = true },
                                 isRefreshing = isRefreshingHome,
                                 scrollToTopTrigger = homeScrollToTopTrigger,
+                                onOpenAboutApp = { overlay = AppOverlay.AboutApp },
+                                onOpenPrivacyPolicy = { overlay = AppOverlay.TermsPrivacy },
+                                onOpenDeleteAccountRequest = { overlay = AppOverlay.DeleteAccountRequest },
                                 onRefresh = viewModel::refreshHomeData
                             )
 

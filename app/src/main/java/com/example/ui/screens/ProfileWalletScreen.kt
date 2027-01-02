@@ -1731,14 +1731,14 @@ fun ProfileWalletScreen(
                     verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     Text(
-                        text = "جميع الحقوق محفوظة لدى إدارة تطبيق حراج الأحساء ©",
+                        text = com.example.data.HarajCompanyInfo.COPYRIGHT_TEXT,
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontWeight = FontWeight.Medium,
                         textAlign = TextAlign.Center
                     )
                     Text(
-                        text = "yousuf199432@gmail.com",
+                        text = com.example.data.HarajCompanyInfo.SUPPORT_EMAIL,
                         style = MaterialTheme.typography.labelSmall,
                         color = HarajBlue.copy(alpha = 0.88f),
                         fontWeight = FontWeight.SemiBold,

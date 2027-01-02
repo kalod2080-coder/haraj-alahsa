@@ -880,3 +880,10 @@ data class CustomerNotification(
     }
 }
 
+object HarajCompanyInfo {
+    const val APP_NAME_AR = "حراج الأحساء"
+    const val COMPANY_NAME = "YOUSEF DIGITAL VENTURES LLC"
+    const val COPYRIGHT_TEXT = "جميع الحقوق محفوظة © 2027 لشركة YOUSEF DIGITAL VENTURES LLC"
+    const val SUPPORT_EMAIL = "yousefdigitalventures@gmail.com"
+}
+

@@ -2905,4 +2905,50 @@ class HarajRepository(
             Result.failure(e)
         }
     }
+
+    suspend fun submitAccountDeletionRequest(
+        email: String,
+        contactInfo: String,
+        reason: String
+    ): Result<String> {
+        val uid = auth.currentUser?.uid
+            ?: return Result.failure(IllegalStateException("يجب تسجيل الدخول لحفظ الطلب داخل النظام، أو يمكنك الإرسال عبر البريد الإلكتروني للدعم."))
+        val cleanEmail = email.trim().take(160)
+        require(cleanEmail.contains("@") && cleanEmail.length in 3..160) {
+            "يرجى إدخال بريد إلكتروني صحيح مرتبط بالحساب."
+        }
+        val requestId = "del_${UUID.randomUUID().toString().replace("-", "").take(14)}"
+        val ref = db.collection("deletion_requests").document(requestId)
+        return try {
+            val payload = mapOf(
+                "uid" to uid,
+                "email" to cleanEmail,
+                "contactInfo" to contactInfo.trim().take(120),
+                "reason" to reason.trim().take(500),
+                "status" to "pending",
+                "createdAt" to FieldValue.serverTimestamp()
+            )
+            withTimeout(10_000L) {
+                ref.set(payload).await()
+            }
+            Result.success(requestId)
+        } catch (e: TimeoutCancellationException) {
+            ref.set(
+                mapOf(
+                    "uid" to uid,
+                    "email" to cleanEmail,
+                    "contactInfo" to contactInfo.trim().take(120),
+                    "reason" to reason.trim().take(500),
+                    "status" to "pending",
+                    "createdAt" to FieldValue.serverTimestamp()
+                )
+            )
+            Result.success(requestId)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            handleFirestoreError(e, OperationType.CREATE, ref.path)
+            Result.failure(e)
+        }
+    }
 }

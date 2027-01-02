@@ -676,5 +676,24 @@ service cloud.firestore {
                        incoming().isRead is bool;
       allow delete: if isValidId(notifId) && isAdmin();
     }
+
+    // --- /deletion_requests/{requestId} (Google Play account deletion requests) ---
+    match /deletion_requests/{requestId} {
+      allow get: if isValidId(requestId) && (isAdmin() || (isSignedIn() && existing().uid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && resource.data.uid == request.auth.uid);
+      allow create: if isValidId(requestId) && isSignedIn() &&
+                       incoming().uid is string && incoming().uid == request.auth.uid &&
+                       incoming().status == 'pending' &&
+                       incoming().keys().hasAll(['uid', 'email', 'contactInfo', 'reason', 'status', 'createdAt']) &&
+                       incoming().keys().hasOnly(['uid', 'email', 'contactInfo', 'reason', 'status', 'createdAt']) &&
+                       incoming().email is string && incoming().email.size() >= 3 && incoming().email.size() <= 160 &&
+                       incoming().contactInfo is string && incoming().contactInfo.size() <= 120 &&
+                       incoming().reason is string && incoming().reason.size() <= 500 &&
+                       isValidFlexibleTimestamp(incoming().createdAt);
+      allow update: if isValidId(requestId) && isAdmin() &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['status', 'processedAt', 'processedBy']) &&
+                       incoming().status in ['pending', 'completed', 'rejected'];
+      allow delete: if isValidId(requestId) && isAdmin();
+    }
   }
 }

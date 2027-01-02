@@ -20,6 +20,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Block
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Gavel
 import androidx.compose.material.icons.filled.Handshake
 import androidx.compose.material.icons.filled.Policy
@@ -30,6 +31,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -43,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.data.DEFAULT_COMMISSION_RATE
+import com.example.data.HarajCompanyInfo
 import com.example.data.calculateCommissionSar
 import com.example.data.formatCommissionPercent
 import com.example.ui.theme.HarajBackground
@@ -59,7 +62,8 @@ import com.example.ui.theme.HarajTextSecondary
 fun TermsPrivacyScreen(
     commissionRate: Double = DEFAULT_COMMISSION_RATE,
     onBack: () -> Unit,
-    onAcceptAndBack: (() -> Unit)? = null
+    onAcceptAndBack: (() -> Unit)? = null,
+    onOpenDeleteAccountRequest: (() -> Unit)? = null
 ) {
     BackHandler(onBack = onBack)
     val rateLabel = formatCommissionPercent(commissionRate)
@@ -197,14 +201,57 @@ fun TermsPrivacyScreen(
             PolicySectionCard(
                 icon = Icons.Filled.SupportAgent,
                 tint = HarajBlue,
-                title = "5. طريقة حذف الحساب والبيانات والتواصل",
+                title = "5. حقوق المستخدم وطلب حذف الحساب والدعم الفني",
                 bullets = listOf(
-                    "حذف الحساب نهائياً في أي وقت: يمكنك مسح حسابك وجميع بياناتك وإعلاناتك وعملاتك الذهبية بشكل دائم وفوري من داخل التطبيق عبر التوجه إلى صفحة «حسابي والمحفظة» ثم الضغط على «حذف الحساب نهائياً 🗑️» في أسفل الصفحة وتأكيد الحذف.",
-                    "عند تأكيد الحذف، يتم حذف ملفك الشخصي من قاعدة البيانات، وإزالة جميع إعلاناتك النشطة والسابقة، وحذف بيانات المصادقة الخاصة بك نهائياً دون إمكانية الاسترجاع.",
-                    "للاستفسارات أو طلب المساعدة حول الخصوصية، يمكنك التواصل مع إدارة حراج الأحساء مباشرة عبر واتساب من صفحة المحفظة.",
+                    "حذف الحساب نهائياً في أي وقت: يمكنك مسح حسابك وجميع بياناتك وإعلاناتك وعملاتك الذهبية من خلال صفحة «طلب حذف الحساب» أو من أسفل صفحة «حسابي والمحفظة».",
+                    "عند تأكيد الحذف الفوري، يتم حذف ملفك الشخصي من قاعدة البيانات وإزالة جميع إعلاناتك وحذف بيانات المصادقة نهائياً، كما تُعالج طلبات الحذف اليدوية خلال 48 ساعة عمل كحد أقصى.",
+                    "الجهة المالكة والمشغلة للتطبيق: ${HarajCompanyInfo.COMPANY_NAME}.",
+                    "البريد الإلكتروني الرسمي للدعم الفني وحقوق الخصوصية: ${HarajCompanyInfo.SUPPORT_EMAIL}.",
                     "آخر تحديث لهذه السياسة: 2027."
                 )
             )
+
+            if (onOpenDeleteAccountRequest != null) {
+                OutlinedButton(
+                    onClick = onOpenDeleteAccountRequest,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, Color(0xFFFCA5A5)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color(0xFFFEF2F2),
+                        contentColor = Color(0xFFB91C1C)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("privacy_open_delete_request_button")
+                ) {
+                    Icon(Icons.Filled.DeleteForever, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text("الانتقال إلى صفحة «طلب حذف الحساب»", fontWeight = FontWeight.Bold)
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Text(
+                    text = HarajCompanyInfo.COPYRIGHT_TEXT,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = HarajTextSecondary,
+                    textAlign = TextAlign.Center
+                )
+                Text(
+                    text = HarajCompanyInfo.SUPPORT_EMAIL,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = HarajBlue,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center
+                )
+            }
 
             Spacer(Modifier.height(8.dp))
         }
